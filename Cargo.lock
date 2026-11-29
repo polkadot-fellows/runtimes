@@ -11754,9 +11754,9 @@ dependencies = [
  "pallet-tx-pause",
  "parity-scale-codec",
  "scale-info",
- "sp-api 44.0.0",
- "sp-io 49.0.0",
- "sp-runtime 49.0.0",
+ "sp-api 45.0.0",
+ "sp-io 50.0.0",
+ "sp-runtime 50.0.0",
 ]
 
 [[package]]
@@ -12686,9 +12686,9 @@ dependencies = [
 
 [[package]]
 name = "pallet-tx-pause"
-version = "31.0.0"
+version = "32.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f402500c3caf6dfd3b8188853e5f4b3e2e9f27835f4a570493035456a2e2c78"
+checksum = "07062d885d7017163dbafddd7a8d9218090bfbcb26b3be7c757e0dd2a3fb8734"
 dependencies = [
  "docify",
  "parity-scale-codec",
