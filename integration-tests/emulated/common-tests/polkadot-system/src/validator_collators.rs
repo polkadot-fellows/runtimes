@@ -13,7 +13,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Every chain in `ValidatorCollatorChains` must call each function from its emulated tests.
+//! Validator collation tests shared by the Polkadot system chains.
+//!
+//! Each chain in `ValidatorCollatorChains` runs all of them from its emulated test crate.
 
 use asset_hub_polkadot_runtime::{
 	governance::pallet_custom_origins::Origin as AssetHubOrigin,
@@ -27,9 +29,11 @@ use emulated_integration_tests_common::xcm_emulator::{
 use frame_support::{
 	assert_ok, sp_runtime::traits::Dispatchable, traits::Hooks, weights::WeightMeter,
 };
+use frame_system::Pallet as System;
+use pallet_session::Pallet as Session;
 use pallet_staking_async::OnEraStart;
 use pallet_validator_collators::{
-	CollatorDraw, DrawnCollators, ExternalValidatorSet, MaxCollators,
+	CollatorDraw, DrawnCollators, ExternalValidatorSet, MaxCollators, Pallet as ValidatorCollators,
 };
 use parachains_common::AccountId;
 use polkadot_system_emulated_network::{AssetHubPolkadotPara as AssetHub, PolkadotMockNet};
@@ -129,8 +133,8 @@ where
 	let (session_index, collators) = CollatingChain::execute_with(|| {
 		assert_eq!(MaxCollators::<RuntimeOf<CollatingChain>>::get(), CollatorDraw::None);
 		(
-			pallet_session::Pallet::<RuntimeOf<CollatingChain>>::current_index(),
-			pallet_session::Pallet::<RuntimeOf<CollatingChain>>::validators(),
+			Session::<RuntimeOf<CollatingChain>>::current_index(),
+			Session::<RuntimeOf<CollatingChain>>::validators(),
 		)
 	});
 
@@ -156,27 +160,24 @@ where
 		);
 	});
 
-	// AND the chain stores it
+	// AND the chain stores it, and the first forced rotation draws no validator
 	CollatingChain::execute_with(|| {
 		assert_eq!(
 			ExternalValidatorSet::<RuntimeOf<CollatingChain>>::get()
 				.map(|set| (set.era, set.validators.len())),
 			Some((1, 2))
 		);
-	});
-	// AND after two forced rotations, one per `execute_with`, the same collators collate
-	CollatingChain::execute_with(|| {});
-	CollatingChain::execute_with(|| {
+		assert_eq!(Session::<RuntimeOf<CollatingChain>>::current_index(), session_index + 1);
 		assert_eq!(
 			DrawnCollators::<RuntimeOf<CollatingChain>>::get()
 				.map(|drawn| (drawn.era, drawn.collators.len())),
 			Some((1, 0))
 		);
-		assert_eq!(
-			pallet_session::Pallet::<RuntimeOf<CollatingChain>>::current_index(),
-			session_index + 2
-		);
-		assert_eq!(pallet_session::Pallet::<RuntimeOf<CollatingChain>>::validators(), collators);
+	});
+	// AND the second enacts the empty draw, so the session keeps the existing collators
+	CollatingChain::execute_with(|| {
+		assert_eq!(Session::<RuntimeOf<CollatingChain>>::current_index(), session_index + 2);
+		assert_eq!(Session::<RuntimeOf<CollatingChain>>::validators(), collators);
 	});
 }
 
@@ -216,13 +217,13 @@ where
 	let report_three_blocks_of_alice = || {
 		CollatingChain::execute_with(|| {
 			for _ in 0..3 {
-				<pallet_validator_collators::Pallet<RuntimeOf<CollatingChain>> as pallet_authorship::EventHandler<
+				<ValidatorCollators<RuntimeOf<CollatingChain>> as pallet_authorship::EventHandler<
 					_,
 					_,
 				>>::note_author(alice.clone());
 			}
 			// The emulator does not run `on_poll`.
-			<pallet_validator_collators::Pallet<RuntimeOf<CollatingChain>> as Hooks<_>>::on_poll(
+			<ValidatorCollators<RuntimeOf<CollatingChain>> as Hooks<_>>::on_poll(
 				pallet_validator_collators::ReportPeriod::<RuntimeOf<CollatingChain>>::get(),
 				&mut WeightMeter::new(),
 			);
@@ -234,13 +235,11 @@ where
 	assert_eq!(collation_points_on_asset_hub(), vec![]);
 	// AND the chain stores a set with Alice
 	CollatingChain::execute_with(|| {
-		assert_ok!(
-			pallet_validator_collators::Pallet::<RuntimeOf<CollatingChain>>::set_validators(
-				pallet_xcm::Origin::Xcm(asset_hub).into(),
-				1,
-				[alice.clone()].into_iter().collect::<BTreeSet<_>>().try_into().unwrap(),
-			)
-		);
+		assert_ok!(ValidatorCollators::<RuntimeOf<CollatingChain>>::set_validators(
+			pallet_xcm::Origin::Xcm(asset_hub).into(),
+			1,
+			[alice.clone()].into_iter().collect::<BTreeSet<_>>().try_into().unwrap(),
+		));
 	});
 
 	// WHEN the chain reports Alice's blocks under the default points
@@ -343,14 +342,12 @@ where
 	);
 	// THEN the message is processed and the cap stays
 	CollatingChain::execute_with(|| {
-		assert!(frame_system::Pallet::<RuntimeOf<CollatingChain>>::events().into_iter().any(
-			|record| matches!(
-				TryInto::<pallet_message_queue::Event<RuntimeOf<CollatingChain>>>::try_into(
-					record.event
-				),
-				Ok(pallet_message_queue::Event::Processed { success: true, .. })
-			)
-		));
+		assert!(System::<RuntimeOf<CollatingChain>>::events().into_iter().any(|record| matches!(
+			TryInto::<pallet_message_queue::Event<RuntimeOf<CollatingChain>>>::try_into(
+				record.event
+			),
+			Ok(pallet_message_queue::Event::Processed { success: true, .. })
+		)));
 		assert_eq!(MaxCollators::<RuntimeOf<CollatingChain>>::get(), CollatorDraw::None);
 	});
 
