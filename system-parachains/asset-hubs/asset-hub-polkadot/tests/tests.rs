@@ -1806,26 +1806,25 @@ mod validator_collators {
 				}
 
 				// WHEN Root or the StakingAdmin sets them THEN both take effect
-				for origin in
-					[RuntimeOrigin::root(), pallet_custom_origins::Origin::StakingAdmin.into()]
-				{
-					hypothetically!({
-						assert_ok!(ValidatorCollators::set_max_collators(
-							origin.clone(),
-							CollatorDraw::UpTo(1)
-						));
-						assert_ok!(StakingPointsConverter::set_points_per_service(
-							origin,
-							own,
-							ServiceKind::Collation,
-							1
-						));
-						assert_eq!(MaxCollators::<Runtime>::get(), CollatorDraw::UpTo(1));
-						assert_eq!(
-							PointsPerService::<Runtime>::get(own, ServiceKind::Collation),
-							1
-						);
-					});
+				for (value, origin) in [
+					(1, RuntimeOrigin::root()),
+					(2, pallet_custom_origins::Origin::StakingAdmin.into()),
+				] {
+					assert_ok!(ValidatorCollators::set_max_collators(
+						origin.clone(),
+						CollatorDraw::UpTo(value)
+					));
+					assert_ok!(StakingPointsConverter::set_points_per_service(
+						origin,
+						own,
+						ServiceKind::Collation,
+						value
+					));
+					assert_eq!(MaxCollators::<Runtime>::get(), CollatorDraw::UpTo(value));
+					assert_eq!(
+						PointsPerService::<Runtime>::get(own, ServiceKind::Collation),
+						value
+					);
 				}
 			});
 		}
@@ -1986,8 +1985,34 @@ mod validator_collators {
 		}
 
 		#[test]
-		fn staking_era_start_announces_the_elected_set_only_while_collation_is_on() {
-			let validators = vec![AccountId::from(ALICE), AccountId::from(BOB)];
+		fn staking_era_start_stores_and_sends_nothing_while_collation_is_off() {
+			let alice = AccountId::from(ALICE);
+			let bob = AccountId::from(BOB);
+			ExtBuilder::<Runtime>::default()
+				.with_safe_xcm_version(xcm::latest::VERSION)
+				.build()
+				.execute_with(|| {
+					// GIVEN validator collation off and open channels
+					open_channels_to_collating_chains();
+
+					// WHEN staking starts era 1 with Alice and Bob
+					start_era_one_through_staking(vec![alice, bob]);
+
+					// THEN no set is stored and nothing is sent
+					assert!(!pallet_validator_collators::ExternalValidatorSet::<Runtime>::exists());
+					assert_eq!(
+						pallet_validator_collators::PendingRotation::<Runtime>::get(),
+						pallet_validator_collators::RotationState::Idle
+					);
+					assert_eq!(announcements(), vec![]);
+					assert_eq!(XcmpQueue::take_outbound_messages(usize::MAX, &[]), vec![]);
+				});
+		}
+
+		#[test]
+		fn staking_era_start_announces_the_elected_set_once_collation_is_on() {
+			let alice = AccountId::from(ALICE);
+			let bob = AccountId::from(BOB);
 			ExtBuilder::<Runtime>::default()
 				.with_safe_xcm_version(xcm::latest::VERSION)
 				.build()
@@ -2002,25 +2027,12 @@ mod validator_collators {
 						pallet_validator_collators::PendingRotation::<Runtime>::get(),
 						pallet_validator_collators::RotationState::Idle
 					);
-
-					hypothetically!({
-						// WHEN staking starts era 1 while validator collation is off
-						start_era_one_through_staking(validators.clone());
-						// THEN no set is stored and nothing is sent
-						assert!(
-							!pallet_validator_collators::ExternalValidatorSet::<Runtime>::exists()
-						);
-						assert_eq!(
-							pallet_validator_collators::PendingRotation::<Runtime>::get(),
-							pallet_validator_collators::RotationState::Idle
-						);
-						assert_eq!(announcements(), vec![]);
-						assert_eq!(XcmpQueue::take_outbound_messages(usize::MAX, &[]), vec![]);
-					});
-
-					// WHEN validator collation is on and staking starts era 1
+					// AND validator collation on
 					enable_validator_collation();
-					start_era_one_through_staking(validators);
+
+					// WHEN staking starts era 1 with Alice and Bob
+					start_era_one_through_staking(vec![alice, bob]);
+
 					// THEN the set is stored and sent to each collating chain
 					assert_eq!(
 						pallet_validator_collators::ExternalValidatorSet::<Runtime>::get()
