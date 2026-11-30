@@ -1673,6 +1673,7 @@ dependencies = [
  "polkadot-runtime-common",
  "polkadot-runtime-constants",
  "polkadot-system-emulated-network",
+ "polkadot-system-integration-tests-common",
  "sp-runtime 50.0.0",
  "sp-tracing",
  "staging-xcm",
@@ -3209,6 +3210,7 @@ dependencies = [
  "parachains-common",
  "people-polkadot-runtime",
  "polkadot-system-emulated-network",
+ "polkadot-system-integration-tests-common",
  "staging-xcm",
  "staging-xcm-executor",
 ]
@@ -13395,16 +13397,10 @@ dependencies = [
  "indiv-support",
  "integration-tests-helpers",
  "pallet-assets",
- "pallet-authorship",
  "pallet-balances",
  "pallet-identity",
  "pallet-message-queue",
  "pallet-parameters",
- "pallet-session",
- "pallet-staking-async",
- "pallet-staking-async-points-converter",
- "pallet-validator-collators",
- "pallet-validator-set-announcer",
  "pallet-xcm",
  "parachains-common",
  "parity-scale-codec",
@@ -13414,10 +13410,9 @@ dependencies = [
  "polkadot-runtime-common",
  "polkadot-runtime-constants",
  "polkadot-system-emulated-network",
+ "polkadot-system-integration-tests-common",
  "sp-io 50.0.0",
- "sp-keyring",
  "sp-runtime 50.0.0",
- "sp-staking",
  "staging-xcm",
  "staging-xcm-executor",
  "verifiable",
@@ -14128,6 +14123,30 @@ dependencies = [
  "penpal-emulated-chain",
  "people-polkadot-emulated-chain",
  "polkadot-emulated-chain",
+]
+
+[[package]]
+name = "polkadot-system-integration-tests-common"
+version = "1.0.0"
+dependencies = [
+ "asset-hub-polkadot-runtime",
+ "emulated-integration-tests-common",
+ "frame-support",
+ "frame-system",
+ "pallet-authorship",
+ "pallet-message-queue",
+ "pallet-session",
+ "pallet-staking-async",
+ "pallet-staking-async-points-converter",
+ "pallet-validator-collators",
+ "pallet-validator-set-announcer",
+ "pallet-xcm",
+ "parachains-common",
+ "parity-scale-codec",
+ "polkadot-system-emulated-network",
+ "sp-keyring",
+ "sp-staking",
+ "staging-xcm",
 ]
 
 [[package]]

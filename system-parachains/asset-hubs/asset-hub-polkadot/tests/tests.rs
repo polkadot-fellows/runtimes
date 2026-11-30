@@ -1789,8 +1789,9 @@ mod validator_collators {
 				);
 			}
 		});
-		// AND the collating chains are pinned. Add a chain here once it starts collating. Asset
-		// Hub credits its own blocks locally, so it is never listed.
+		// AND the collating chains are pinned. A chain added here calls every function of
+		// `polkadot_system_integration_tests_common::validator_collators` from its emulated tests.
+		// Asset Hub credits its own blocks locally, so it is never listed.
 		assert_eq!(ValidatorCollatorChains::get(), vec![PEOPLE_ID.into(), BULLETIN_ID.into()]);
 	}
 

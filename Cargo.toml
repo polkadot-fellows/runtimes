@@ -248,6 +248,7 @@ polkadot-runtime = { path = "relay/polkadot" }
 polkadot-runtime-common = { version = "35.0.0", default-features = false }
 polkadot-runtime-constants = { path = "relay/polkadot/constants", default-features = false }
 polkadot-system-emulated-network = { path = "integration-tests/emulated/networks/polkadot-system" }
+polkadot-system-integration-tests-common = { path = "integration-tests/emulated/common-tests/polkadot-system" }
 primitive-types = { version = "0.13.1", default-features = false }
 frame-metadata-hash-extension = { version = "0.18.0", default-features = false }
 remote-externalities = { version = "0.64.0", package = "frame-remote-externalities" }
@@ -348,6 +349,7 @@ members = [
 	"integration-tests/emulated/chains/parachains/testing/penpal",
 	"integration-tests/emulated/chains/relays/kusama",
 	"integration-tests/emulated/chains/relays/polkadot",
+	"integration-tests/emulated/common-tests/polkadot-system",
 	"integration-tests/emulated/helpers",
 	"integration-tests/emulated/networks/kusama-polkadot-system",
 	"integration-tests/emulated/networks/kusama-system",

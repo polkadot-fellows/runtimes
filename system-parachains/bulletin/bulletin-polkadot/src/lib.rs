@@ -532,8 +532,9 @@ impl pallet_validator_collators::Config for Runtime {
 	type WeightInfo = weights::pallet_validator_collators::WeightInfo<Runtime>;
 }
 
-// `people-polkadot-integration-tests` decodes this encoding on the Asset Hub Polkadot runtime and
-// fails if it drifts.
+// The Asset Hub Polkadot runtime decodes this encoding. This chain's emulated tests call
+// `validator_collators::report_decodes_on_asset_hub` of
+// `polkadot-system-integration-tests-common`, which fails if it drifts.
 #[derive(Encode)]
 enum AssetHubRuntimePallets {
 	// index of `StakingPointsConverter` in the Asset Hub Polkadot runtime.
