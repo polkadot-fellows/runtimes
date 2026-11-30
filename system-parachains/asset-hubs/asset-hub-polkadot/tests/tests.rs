@@ -2319,7 +2319,7 @@ mod validator_collators {
 		fn aura_authorities_fit_the_relay_head_data() {
 			system_parachains_test_utils::validator_collators::aura_authorities_fit_the_relay_head_data::<
 				Runtime,
-			>(system_parachains_constants::polkadot::consensus::MAX_HEAD_DATA_SIZE);
+			>();
 		}
 
 		#[test]

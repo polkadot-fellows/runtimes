@@ -205,7 +205,10 @@ where
 	});
 }
 
-pub fn aura_authorities_fit_the_relay_head_data<Runtime>(max_head_data_size: u32)
+/// The Polkadot relay chain's `max_head_data_size`, set by relay governance.
+const MAX_HEAD_DATA_SIZE: u32 = 20_480;
+
+pub fn aura_authorities_fit_the_relay_head_data<Runtime>()
 where
 	Runtime: BasicParachainRuntime + pallet_aura::Config,
 	ValidatorIdOf<Runtime>: From<AccountIdOf<Runtime>>,
@@ -239,7 +242,7 @@ where
 		// Digests and block number of a live header, about 150 bytes, missing from the test block.
 		const ALLOWANCE: u32 = 256;
 		let size = header.encode().len() as u32 + ALLOWANCE;
-		assert!(size <= max_head_data_size, "a header with {max} authorities is {size} bytes");
+		assert!(size <= MAX_HEAD_DATA_SIZE, "a header with {max} authorities is {size} bytes");
 	});
 }
 
