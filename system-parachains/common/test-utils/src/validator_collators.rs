@@ -64,11 +64,11 @@ pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalle
 	let without_keys: AccountIdOf<Runtime> = [3u8; 32].into();
 	let ed = <Runtime as pallet_balances::Config>::ExistentialDeposit::get();
 	let funds = <Runtime as pallet_session::Config>::KeyDeposit::get() + ed;
-	// Genesis keys are not checked for ownership.
 
 	let mut ext = ExtBuilder::<Runtime>::default()
 		.with_balances(vec![(with_keys.clone(), funds)])
 		.with_collators(invulnerables.clone())
+		// Genesis keys are not checked for ownership.
 		.with_session_keys(
 			invulnerables
 				.iter()
@@ -187,6 +187,9 @@ where
 	BlockNumberFor<Runtime>: From<u32>,
 {
 	use pallet_session::ShouldEndSession;
+	let should_end = |block: u32| {
+		<Runtime as pallet_session::Config>::ShouldEndSession::should_end_session(block.into())
+	};
 
 	ExtBuilder::<Runtime>::default().build().execute_with(|| {
 		// GIVEN no rotation is forced
@@ -195,26 +198,9 @@ where
 			let end = offset + session * period;
 			// WHEN the session period ends
 			// THEN the session rotates, not a block earlier or later
-			assert!(
-				<Runtime as pallet_session::Config>::ShouldEndSession::should_end_session(
-					end.into()
-				),
-				"block {end}"
-			);
-			assert!(
-				!<Runtime as pallet_session::Config>::ShouldEndSession::should_end_session(
-					(end - 1).into()
-				),
-				"block {}",
-				end - 1
-			);
-			assert!(
-				!<Runtime as pallet_session::Config>::ShouldEndSession::should_end_session(
-					(end + 1).into()
-				),
-				"block {}",
-				end + 1
-			);
+			assert!(should_end(end), "block {end}");
+			assert!(!should_end(end - 1), "block {}", end - 1);
+			assert!(!should_end(end + 1), "block {}", end + 1);
 		}
 	});
 }
@@ -225,7 +211,6 @@ where
 	ValidatorIdOf<Runtime>: From<AccountIdOf<Runtime>>,
 	AccountIdOf<Runtime>: From<[u8; 32]>,
 {
-	use codec::Encode;
 	let max = <Runtime as pallet_aura::Config>::MaxAuthorities::get();
 	let entry = |i: u32| {
 		let mut bytes = [0u8; 32];
@@ -250,7 +235,7 @@ where
 		assert_eq!(authorities.len() as u32, max);
 		assert_eq!(authorities.first(), collators.first().map(|(_, key)| key));
 		// AND the header stays under the relay chain's head-data limit
-		let header = frame_system::Pallet::<Runtime>::finalize();
+		let header = System::<Runtime>::finalize();
 		// Digests and block number of a live header, about 150 bytes, missing from the test block.
 		const ALLOWANCE: u32 = 256;
 		let size = header.encode().len() as u32 + ALLOWANCE;
