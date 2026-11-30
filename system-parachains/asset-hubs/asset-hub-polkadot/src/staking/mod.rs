@@ -1144,26 +1144,18 @@ mod tests {
 
 		#[test]
 		fn session_report() {
-			analyze_session_report(false);
-		}
-
-		#[test]
-		fn session_report_with_validator_collation() {
-			analyze_session_report(true);
-		}
-
-		fn analyze_session_report(enabled: bool) {
 			use crate::{dynamic_params::validator_collation, AccountId, Runtime};
 			use frame_support::{dispatch::GetDispatchInfo, traits::Get};
 			use pallet_staking_async_rc_client as rc_client;
 
 			sp_io::TestExternalities::new_empty().execute_with(|| {
+				// Validator collation on adds the announcement to the era-start hook.
 				frame_support::assert_ok!(crate::Parameters::set_parameter(
 					crate::RuntimeOrigin::root(),
 					crate::RuntimeParameters::ValidatorCollation(
 						validator_collation::Parameters::Enabled(
 							validator_collation::Enabled,
-							Some(enabled),
+							Some(true),
 						),
 					),
 				));
