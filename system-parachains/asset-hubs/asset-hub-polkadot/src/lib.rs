@@ -1102,7 +1102,8 @@ impl pallet_validator_set_announcer::Config for Runtime {
 parameter_types! {
 	pub const MaxBlocksPerEntry: u32 =
 		(2 * EXPECTED_ERA_DURATION_MILLIS / PARA_MILLISECS_PER_BLOCK) as u32;
-	/// The sibling chains that report their authored blocks here.
+	/// The sibling chains that report their authored blocks here. Each runs the shared tests of
+	/// `polkadot_system_emulated_common_tests::validator_collators` in its emulated test crate.
 	pub ValidatorCollatorChains: Vec<ParaId> = vec![
 		polkadot_runtime_constants::system_parachain::PEOPLE_ID.into(),
 		polkadot_runtime_constants::system_parachain::BULLETIN_ID.into(),

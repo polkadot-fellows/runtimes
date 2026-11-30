@@ -1783,21 +1783,34 @@ mod validator_collators {
 				);
 			}
 		});
-		// AND the collating chains are pinned, each must call every function of
-		// `polkadot_system_emulated_common_tests::validator_collators`
+		// AND only these chains collate
 		assert_eq!(ValidatorCollatorChains::get(), vec![PEOPLE_ID.into(), BULLETIN_ID.into()]);
 	}
 
 	fn open_channels_to_collating_chains() {
-		let mut destinations = ValidatorCollatorChains::get();
-		// Parachain system binary searches the channels.
-		destinations.sort();
-		ParachainSystem::open_outbound_hrmp_channel_for_benchmarks_or_tests(destinations[0]);
-		cumulus_pallet_parachain_system::RelevantMessagingState::<Runtime>::mutate(|state| {
-			let state = state.as_mut().expect("a channel was just opened");
-			let channel = state.egress_channels[0].1.clone();
-			state.egress_channels =
-				destinations.into_iter().map(|id| (id, channel.clone())).collect();
+		use cumulus_pallet_parachain_system::{
+			relay_state_snapshot::MessagingStateSnapshot, RelevantMessagingState,
+		};
+		use cumulus_primitives_core::relay_chain::AbridgedHrmpChannel;
+
+		let channel = AbridgedHrmpChannel {
+			max_capacity: 1000,
+			max_total_size: 1_000_000,
+			max_message_size: 100_000,
+			msg_count: 0,
+			total_size: 0,
+			mqc_head: None,
+		};
+		let mut egress_channels: Vec<_> = ValidatorCollatorChains::get()
+			.into_iter()
+			.map(|id| (id, channel.clone()))
+			.collect();
+		egress_channels.sort_by_key(|(id, _)| *id);
+		RelevantMessagingState::<Runtime>::put(MessagingStateSnapshot {
+			dmq_mqc_head: Default::default(),
+			relay_dispatch_queue_remaining_capacity: Default::default(),
+			ingress_channels: Vec::new(),
+			egress_channels,
 		});
 	}
 
@@ -2257,12 +2270,9 @@ mod validator_collators {
 
 	#[test]
 	fn aura_authorities_fit_the_relay_head_data() {
-		const MAX_HEAD_DATA_SIZE: u32 = 20_480;
-		// Seal, digests and block number, about 200 bytes, missing from the test block.
-		const ALLOWANCE: u32 = 256;
 		system_parachains_test_utils::validator_collators::aura_authorities_fit_the_relay_head_data::<
 			Runtime,
-		>(MAX_HEAD_DATA_SIZE, ALLOWANCE);
+		>(system_parachains_constants::polkadot::consensus::MAX_HEAD_DATA_SIZE);
 	}
 
 	#[test]

@@ -214,8 +214,7 @@ where
 	});
 }
 
-/// `allowance` covers what the test block lacks, the seal, digests and block number.
-pub fn aura_authorities_fit_the_relay_head_data<Runtime>(max_head_data_size: u32, allowance: u32)
+pub fn aura_authorities_fit_the_relay_head_data<Runtime>(max_head_data_size: u32)
 where
 	Runtime: BasicParachainRuntime + pallet_aura::Config,
 	ValidatorIdOf<Runtime>: From<AccountIdOf<Runtime>>,
@@ -247,7 +246,9 @@ where
 		assert_eq!(authorities.first(), collators.first().map(|(_, key)| key));
 		// AND the header stays under the relay chain's head-data limit
 		let header = frame_system::Pallet::<Runtime>::finalize();
-		let size = header.encode().len() as u32 + allowance;
+		// Digests and block number of a live header, about 150 bytes, missing from the test block.
+		const ALLOWANCE: u32 = 256;
+		let size = header.encode().len() as u32 + ALLOWANCE;
 		assert!(size <= max_head_data_size, "a header with {max} authorities is {size} bytes");
 	});
 }

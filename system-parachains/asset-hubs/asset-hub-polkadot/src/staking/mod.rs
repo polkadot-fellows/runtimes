@@ -68,7 +68,7 @@ parameter_types! {
 	/// Number of nominators per page of the snapshot, and consequently number of backers in the solution.
 	pub VoterSnapshotPerBlock: u32 = MaxElectingVoters::get().div_ceil(Pages::get());
 
-	/// Maximum number of validators that we may want to elect. 1000 is the end target.
+	/// Upper bound of the elected set. `ValidatorCount` sets its size.
 	pub const MaxValidatorSet: u32 = MAX_VALIDATOR_SET;
 
 	/// In each page, we may observe up to all of the validators.

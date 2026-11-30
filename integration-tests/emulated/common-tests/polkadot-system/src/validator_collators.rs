@@ -180,7 +180,7 @@ where
 	});
 }
 
-/// Asset Hub runs it too, so the chain need not be listed.
+/// The chain caches the relay chain epoch randomness from its next block.
 pub fn relay_epoch_randomness_is_cached_from_the_next_block<CollatingChain>()
 where
 	CollatingChain: Parachain,
@@ -273,7 +273,7 @@ where
 	assert_eq!(collation_points_on_asset_hub(), vec![(alice, 15)]);
 }
 
-/// `encoded_report` must be the report call of the chain's runtime, nothing checks it.
+/// The largest report the chain encodes with `encoded_report` decodes on Asset Hub.
 pub fn report_decodes_on_asset_hub<CollatingChain: Parachain>(
 	encoded_report: impl Fn(&[(AccountId, u32)]) -> Vec<u8>,
 ) {

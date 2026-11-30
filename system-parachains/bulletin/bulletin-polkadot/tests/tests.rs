@@ -2309,12 +2309,9 @@ mod validator_collators {
 
 	#[test]
 	fn aura_authorities_fit_the_relay_head_data() {
-		const MAX_HEAD_DATA_SIZE: u32 = 20_480;
-		// Seal, digests and block number, about 200 bytes, missing from the test block.
-		const ALLOWANCE: u32 = 256;
 		system_parachains_test_utils::validator_collators::aura_authorities_fit_the_relay_head_data::<
 			Runtime,
-		>(MAX_HEAD_DATA_SIZE, ALLOWANCE);
+		>(system_parachains_constants::polkadot::consensus::MAX_HEAD_DATA_SIZE);
 	}
 
 	#[test]

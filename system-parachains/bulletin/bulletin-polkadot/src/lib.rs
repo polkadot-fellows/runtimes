@@ -505,7 +505,6 @@ parameter_types! {
 		+ <<Runtime as pallet_collator_selection::Config>::MaxCandidates as frame_support::traits::Get<u32>>::get()
 		+ LEFT_AUTHORS_BUFFER;
 	// Validators contribute no collators until governance raises the cap.
-	// A drawn validator without the data stored for `RetentionPeriod` produces no block.
 	pub const DefaultMaxCollators: pallet_validator_collators::CollatorDraw =
 		pallet_validator_collators::CollatorDraw::None;
 }
