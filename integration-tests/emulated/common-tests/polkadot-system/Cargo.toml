@@ -20,7 +20,7 @@ pallet-staking-async = { workspace = true, default-features = true }
 pallet-staking-async-points-converter = { workspace = true, default-features = true }
 pallet-validator-collators = { workspace = true, default-features = true }
 pallet-validator-set-announcer = { workspace = true, default-features = true }
-sp-keyring = { workspace = true, default-features = true }
+sp-keyring = { workspace = true }
 sp-staking = { workspace = true, default-features = true }
 
 # Polkadot
