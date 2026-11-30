@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Download PR number artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: actions/download-artifact@v8.0.2
         with:
           name: pr_number
           github-token: ${{ github.token }}
@@ -34,7 +34,7 @@ jobs:
           echo "content=$pr_number" >> "$GITHUB_OUTPUT"
       - name: Generate token
         id: team_token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@v3.4.0
         with:
           app-id: ${{ secrets.REVIEW_APP_ID }}
           private-key: ${{ secrets.REVIEW_APP_KEY }}
