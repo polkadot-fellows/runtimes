@@ -475,7 +475,6 @@ pub type CollatorSelectionUpdateOrigin = EitherOfDiverse<
 >;
 
 parameter_types! {
-	/// The blocks the chain authors in one Aura slot.
 	pub const BlocksPerAuraSlot: u32 =
 		(SLOT_DURATION / RELAY_CHAIN_SLOT_DURATION_MILLIS as u64) as u32 * BLOCK_PROCESSING_VELOCITY;
 }
@@ -488,6 +487,7 @@ impl pallet_collator_selection::Config for Runtime {
 	type MaxCandidates = ConstU32<100>;
 	type MinEligibleCollators = ConstU32<4>;
 	type MaxInvulnerables = ConstU32<20>;
+	// should be a multiple of session or things will get inconsistent
 	type KickThreshold = system_parachains_common::validator_collators::KickThreshold<
 		Runtime,
 		BlocksPerAuraSlot,
@@ -500,22 +500,17 @@ impl pallet_collator_selection::Config for Runtime {
 }
 
 parameter_types! {
-	/// The validators of a set, the invulnerables and candidates of collator selection, and
-	/// [`LEFT_AUTHORS_BUFFER`].
 	pub MaxEntriesPerReport: u32 = MAX_VALIDATOR_SET
 		+ <<Runtime as pallet_collator_selection::Config>::MaxInvulnerables as frame_support::traits::Get<u32>>::get()
 		+ <<Runtime as pallet_collator_selection::Config>::MaxCandidates as frame_support::traits::Get<u32>>::get()
 		+ LEFT_AUTHORS_BUFFER;
 	// Validators contribute no collators until governance raises the cap.
-	// A drawn validator's collator must hold the data stored for `RetentionPeriod`. Without it, its
-	// blocks lack the storage proof that `pallet-bulletin-transaction-storage` checks in
-	// `on_finalize`, so its slots produce no block.
+	// A drawn validator without the data stored for `RetentionPeriod` produces no block.
 	pub const DefaultMaxCollators: pallet_validator_collators::CollatorDraw =
 		pallet_validator_collators::CollatorDraw::None;
 }
 
 impl pallet_validator_collators::Config for Runtime {
-	// Only Asset Hub announces the validator set.
 	type SetOrigin = EnsureXcm<Equals<AssetHubLocation>>;
 	type UpdateOrigin = CollatorSelectionUpdateOrigin;
 	type ValidatorRegistration = Session;
@@ -532,9 +527,6 @@ impl pallet_validator_collators::Config for Runtime {
 	type WeightInfo = weights::pallet_validator_collators::WeightInfo<Runtime>;
 }
 
-// The Asset Hub Polkadot runtime decodes this encoding. This chain's emulated tests call
-// `report_decodes_on_asset_hub` of
-// `polkadot_system_emulated_common_tests::validator_collators`, which fails if it drifts.
 #[derive(Encode)]
 enum AssetHubRuntimePallets {
 	// index of `StakingPointsConverter` in the Asset Hub Polkadot runtime.
@@ -549,12 +541,10 @@ enum StakingPointsConverterCalls {
 	ReportAuthoredBlocks { blocks: Vec<(AccountId, u32)> },
 }
 
-/// Sends the block counts to Asset Hub as an unpaid `Transact` of `report_authored_blocks`, which
-/// Asset Hub dispatches with this chain's sibling parachain origin.
+/// Reports the block counts to Asset Hub as an unpaid `Transact`.
 pub struct ReportBlocksToAssetHub;
 
 impl ReportBlocksToAssetHub {
-	/// The encoded Asset Hub call that reports `blocks`.
 	pub fn encoded_call(blocks: &[(AccountId, u32)]) -> Vec<u8> {
 		AssetHubRuntimePallets::StakingPointsConverter(
 			StakingPointsConverterCalls::ReportAuthoredBlocks { blocks: blocks.to_vec() },
@@ -586,8 +576,6 @@ impl pallet_validator_collators::ReportAuthoredBlocks<AccountId> for ReportBlock
 
 	#[cfg(feature = "std")]
 	fn max_message_size() -> Option<usize> {
-		// The receiving message queue holds a message in pages of this size, a tighter bound than
-		// the HRMP channel.
 		Some(<<Runtime as pallet_message_queue::Config>::HeapSize as frame_support::traits::Get<
 			u32,
 		>>::get() as usize)

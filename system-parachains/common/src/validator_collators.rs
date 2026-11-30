@@ -21,15 +21,7 @@ use frame_support::traits::Get;
 use frame_system::pallet_prelude::BlockNumberFor;
 use pallet_validator_collators::MaxCollators;
 
-/// The `KickThreshold` of `pallet-collator-selection` on a chain where validators collate.
-///
-/// With the cap `None` it is `SessionLength`, so collator selection kicks as it did before
-/// validators could collate. With a cap, it is `parachains_common::impls::KickThreshold` for
-/// [`CollatorCap`] extra collators, so it grows with the cap without a runtime upgrade.
-///
-/// Governance is expected to set `UpTo(n)` with n at most the active validator set. A stored set
-/// smaller than the cap only lengthens the threshold, which is safe. Lowering the cap shortens it
-/// at once, while the previously drawn validators still take their turns for up to two sessions.
+/// `SessionLength` under no cap, otherwise grows with the cap.
 pub struct KickThreshold<Runtime, BlocksPerAuraSlot, SessionLength>(
 	PhantomData<(Runtime, BlocksPerAuraSlot, SessionLength)>,
 );
@@ -54,8 +46,6 @@ where
 	}
 }
 
-/// The cap stored in `pallet-validator-collators`, at most
-/// [`pallet_validator_collators::Config::MaxValidators`].
 pub struct CollatorCap<Runtime>(PhantomData<Runtime>);
 
 impl<Runtime: pallet_validator_collators::Config> Get<u32> for CollatorCap<Runtime> {

@@ -2309,10 +2309,8 @@ mod validator_collators {
 
 	#[test]
 	fn aura_authorities_fit_the_relay_head_data() {
-		// The relay chain's `max_head_data_size`.
 		const MAX_HEAD_DATA_SIZE: u32 = 20_480;
-		// The seal, the collator's pre-runtime digests, the relay-parent storage root digest and a
-		// four byte block number, about 200 bytes, which the test block lacks.
+		// Seal, digests and block number, about 200 bytes, missing from the test block.
 		const ALLOWANCE: u32 = 256;
 		system_parachains_test_utils::validator_collators::aura_authorities_fit_the_relay_head_data::<
 			Runtime,

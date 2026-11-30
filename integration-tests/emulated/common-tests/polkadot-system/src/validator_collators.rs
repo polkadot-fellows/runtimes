@@ -13,11 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Test cases for the chains where validators collate through `pallet-validator-collators`.
-//!
-//! A chain in `ValidatorCollatorChains` of Asset Hub must call every function from a `#[test]` of
-//! its emulated test crate. The functions that exchange XCM with Asset Hub require `C` on
-//! `PolkadotMockNet`, the network of that Asset Hub.
+//! Every chain in `ValidatorCollatorChains` must call each function from its emulated tests.
 
 use asset_hub_polkadot_runtime::{
 	governance::pallet_custom_origins::Origin as AssetHubOrigin,
@@ -46,32 +42,18 @@ use xcm::prelude::{
 };
 
 type AssetHubRuntime = <AssetHub as Chain>::Runtime;
-type RuntimeOf<C> = <C as Chain>::Runtime;
-type CallOf<C> = <RuntimeOf<C> as frame_system::Config>::RuntimeCall;
-type OriginOf<C> = <RuntimeOf<C> as frame_system::Config>::RuntimeOrigin;
-type EventOf<C> = <RuntimeOf<C> as frame_system::Config>::RuntimeEvent;
+type RuntimeOf<Para> = <Para as Chain>::Runtime;
+type CallOf<Para> = <RuntimeOf<Para> as frame_system::Config>::RuntimeCall;
+type OriginOf<Para> = <RuntimeOf<Para> as frame_system::Config>::RuntimeOrigin;
 
-/// Asset Hub sends its validator set to `C` and accepts the blocks `C` reports.
-fn assert_listed_by_asset_hub<C: Parachain>() {
-	let para_id = C::para_id();
+fn assert_listed_by_asset_hub<CollatingChain: Parachain>() {
+	let para_id = CollatingChain::para_id();
 	assert!(
 		ValidatorCollatorChains::get().contains(&para_id),
 		"{para_id:?} is not in `ValidatorCollatorChains`"
 	);
 }
 
-/// The events of pallet `E` since the last block of the chain ended.
-fn events_of<R: frame_system::Config, E>() -> Vec<E>
-where
-	R::RuntimeEvent: TryInto<E>,
-{
-	frame_system::Pallet::<R>::events()
-		.into_iter()
-		.filter_map(|record| record.event.try_into().ok())
-		.collect()
-}
-
-/// Era 1 is active on Asset Hub with `who` exposed, so credited points reach `who`.
 fn activate_era_one_on_asset_hub_with(who: &AccountId) {
 	AssetHub::execute_with(|| {
 		pallet_staking_async::ActiveEra::<AssetHubRuntime>::put(
@@ -97,7 +79,6 @@ fn collation_points_on_asset_hub() -> Vec<(AccountId, u32)> {
 	})
 }
 
-/// The largest list of blocks a chain reports, one entry per validator of a full set.
 fn full_report() -> Vec<(AccountId, u32)> {
 	(0..MaxValidatorSet::get())
 		.map(|i| {
@@ -108,8 +89,6 @@ fn full_report() -> Vec<(AccountId, u32)> {
 		.collect()
 }
 
-/// Sends `call` from Asset Hub to `destination` for `origin` to execute there, as a
-/// referendum's `pallet_xcm::send` does.
 fn send_transact_from_asset_hub(
 	origin: <AssetHub as Chain>::RuntimeOrigin,
 	destination: Location,
@@ -131,29 +110,31 @@ fn send_transact_from_asset_hub(
 	});
 }
 
-/// An era start on Asset Hub stores the set on `C`, and `C` draws no validator under no cap.
-pub fn era_start_on_asset_hub_reaches_the_chain_without_drawing_collators_under_no_cap<C>()
+/// An era start on Asset Hub sets the validators of the chain, which draws none under no cap.
+pub fn era_start_on_asset_hub_reaches_the_chain_without_drawing_collators_under_no_cap<
+	CollatingChain,
+>()
 where
-	C: Parachain<Network = PolkadotMockNet>,
-	RuntimeOf<C>: pallet_validator_collators::Config + pallet_session::Config,
+	CollatingChain: Parachain<Network = PolkadotMockNet>,
+	RuntimeOf<CollatingChain>: pallet_validator_collators::Config + pallet_session::Config,
 {
-	assert_listed_by_asset_hub::<C>();
-	let para_id = C::para_id();
+	assert_listed_by_asset_hub::<CollatingChain>();
+	let para_id = CollatingChain::para_id();
 	let validators: Vec<AccountId> = [Sr25519Keyring::Alice, Sr25519Keyring::Bob]
 		.into_iter()
 		.map(|keyring| keyring.to_account_id())
 		.collect();
 
-	// GIVEN the default cap and the collators of `C`
-	let (session_index, collators) = C::execute_with(|| {
-		assert_eq!(MaxCollators::<RuntimeOf<C>>::get(), CollatorDraw::None);
+	// GIVEN the default cap and the collators of the chain
+	let (session_index, collators) = CollatingChain::execute_with(|| {
+		assert_eq!(MaxCollators::<RuntimeOf<CollatingChain>>::get(), CollatorDraw::None);
 		(
-			pallet_session::Pallet::<RuntimeOf<C>>::current_index(),
-			pallet_session::Pallet::<RuntimeOf<C>>::validators(),
+			pallet_session::Pallet::<RuntimeOf<CollatingChain>>::current_index(),
+			pallet_session::Pallet::<RuntimeOf<CollatingChain>>::validators(),
 		)
 	});
 
-	// WHEN governance has turned validator collation on and Asset Hub starts era 1
+	// WHEN validator collation is on and Asset Hub starts era 1
 	AssetHub::execute_with(|| {
 		use asset_hub_polkadot_runtime::dynamic_params::validator_collation;
 		type RuntimeEvent = <AssetHub as Chain>::RuntimeEvent;
@@ -164,7 +145,7 @@ where
 			),
 		));
 		AnnounceValidatorSet::on_era_start(1, &validators);
-		// THEN it sends the set to `C`
+		// THEN it sends the set to the chain
 		assert_expected_events!(
 			AssetHub,
 			vec![
@@ -175,90 +156,96 @@ where
 		);
 	});
 
-	// AND `C` stores it
-	C::execute_with(|| {
+	// AND the chain stores it
+	CollatingChain::execute_with(|| {
 		assert_eq!(
-			ExternalValidatorSet::<RuntimeOf<C>>::get().map(|set| (set.era, set.validators.len())),
+			ExternalValidatorSet::<RuntimeOf<CollatingChain>>::get()
+				.map(|set| (set.era, set.validators.len())),
 			Some((1, 2))
 		);
 	});
-	// AND after the two forced rotations no validator is drawn and the same collators collate.
-	// Every `execute_with` runs one block.
-	C::execute_with(|| {});
-	C::execute_with(|| {
+	// AND after two forced rotations, one per `execute_with`, the same collators collate
+	CollatingChain::execute_with(|| {});
+	CollatingChain::execute_with(|| {
 		assert_eq!(
-			DrawnCollators::<RuntimeOf<C>>::get().map(|drawn| (drawn.era, drawn.collators.len())),
+			DrawnCollators::<RuntimeOf<CollatingChain>>::get()
+				.map(|drawn| (drawn.era, drawn.collators.len())),
 			Some((1, 0))
 		);
-		assert_eq!(pallet_session::Pallet::<RuntimeOf<C>>::current_index(), session_index + 2);
-		assert_eq!(pallet_session::Pallet::<RuntimeOf<C>>::validators(), collators);
+		assert_eq!(
+			pallet_session::Pallet::<RuntimeOf<CollatingChain>>::current_index(),
+			session_index + 2
+		);
+		assert_eq!(pallet_session::Pallet::<RuntimeOf<CollatingChain>>::validators(), collators);
 	});
 }
 
-/// `C` caches the relay chain epoch randomness in the block after one with none cached. Asset Hub
-/// runs it too, so it does not require `C` in `ValidatorCollatorChains`.
-pub fn relay_epoch_randomness_is_cached_from_the_next_block<C>()
+/// Asset Hub runs it too, so the chain need not be listed.
+pub fn relay_epoch_randomness_is_cached_from_the_next_block<CollatingChain>()
 where
-	C: Parachain,
-	RuntimeOf<C>: pallet_validator_collators::Config,
+	CollatingChain: Parachain,
+	RuntimeOf<CollatingChain>: pallet_validator_collators::Config,
 {
-	// GIVEN `C` has no cached relay chain epoch randomness
-	C::execute_with(pallet_validator_collators::EpochRandomness::<RuntimeOf<C>>::kill);
+	// GIVEN no cached randomness
+	CollatingChain::execute_with(
+		pallet_validator_collators::EpochRandomness::<RuntimeOf<CollatingChain>>::kill,
+	);
 
-	// WHEN the next block processes its relay chain state proof
-	// THEN the pallet, wired as `OnSystemEvent`, caches the randomness, which is a zero value in
-	// the emulator's relay state proof
-	C::execute_with(|| {
+	// WHEN the next block runs
+	// THEN it caches the zero randomness of the emulator's relay state proof
+	CollatingChain::execute_with(|| {
 		assert_eq!(
-			pallet_validator_collators::EpochRandomness::<RuntimeOf<C>>::get(),
+			pallet_validator_collators::EpochRandomness::<RuntimeOf<CollatingChain>>::get(),
 			Some([0; 32])
 		)
 	});
 }
 
-/// Blocks that validators author on `C` earn collation points on Asset Hub only after
-/// governance sets the points per service of `C`.
-pub fn blocks_earn_points_on_asset_hub_only_after_governance_sets_them<C>()
+/// Blocks of the chain earn collation points on Asset Hub once governance sets them.
+pub fn blocks_earn_points_on_asset_hub_only_after_governance_sets_them<CollatingChain>()
 where
-	C: Parachain<Network = PolkadotMockNet>,
-	RuntimeOf<C>: pallet_validator_collators::Config + frame_system::Config<AccountId = AccountId>,
-	OriginOf<C>: From<pallet_xcm::Origin>,
+	CollatingChain: Parachain<Network = PolkadotMockNet>,
+	RuntimeOf<CollatingChain>:
+		pallet_validator_collators::Config + frame_system::Config<AccountId = AccountId>,
+	OriginOf<CollatingChain>: From<pallet_xcm::Origin>,
 {
-	assert_listed_by_asset_hub::<C>();
-	let para_id = C::para_id();
-	let asset_hub = C::sibling_location_of(AssetHub::para_id());
+	assert_listed_by_asset_hub::<CollatingChain>();
+	let para_id = CollatingChain::para_id();
+	let asset_hub = CollatingChain::sibling_location_of(AssetHub::para_id());
 	let alice = Sr25519Keyring::Alice.to_account_id();
 	let report_three_blocks_of_alice = || {
-		C::execute_with(|| {
+		CollatingChain::execute_with(|| {
 			for _ in 0..3 {
-				<pallet_validator_collators::Pallet<RuntimeOf<C>> as pallet_authorship::EventHandler<
+				<pallet_validator_collators::Pallet<RuntimeOf<CollatingChain>> as pallet_authorship::EventHandler<
 					_,
 					_,
 				>>::note_author(alice.clone());
 			}
 			// The emulator does not run `on_poll`.
-			<pallet_validator_collators::Pallet<RuntimeOf<C>> as Hooks<_>>::on_poll(
-				pallet_validator_collators::ReportPeriod::<RuntimeOf<C>>::get(),
+			<pallet_validator_collators::Pallet<RuntimeOf<CollatingChain>> as Hooks<_>>::on_poll(
+				pallet_validator_collators::ReportPeriod::<RuntimeOf<CollatingChain>>::get(),
 				&mut WeightMeter::new(),
 			);
 		});
 	};
 
-	// GIVEN era 1 is active on Asset Hub with Alice exposed and no collation points of era 1
+	// GIVEN Alice exposed in era 1 on Asset Hub, with no collation points
 	activate_era_one_on_asset_hub_with(&alice);
 	assert_eq!(collation_points_on_asset_hub(), vec![]);
-	// AND `C` stores a set with Alice
-	C::execute_with(|| {
-		assert_ok!(pallet_validator_collators::Pallet::<RuntimeOf<C>>::set_validators(
-			pallet_xcm::Origin::Xcm(asset_hub).into(),
-			1,
-			[alice.clone()].into_iter().collect::<BTreeSet<_>>().try_into().unwrap(),
-		));
+	// AND the chain stores a set with Alice
+	CollatingChain::execute_with(|| {
+		assert_ok!(
+			pallet_validator_collators::Pallet::<RuntimeOf<CollatingChain>>::set_validators(
+				pallet_xcm::Origin::Xcm(asset_hub).into(),
+				1,
+				[alice.clone()].into_iter().collect::<BTreeSet<_>>().try_into().unwrap(),
+			)
+		);
 	});
 
-	// WHEN `C` reports Alice's blocks with the default points per service
+	// WHEN the chain reports Alice's blocks under the default points
 	report_three_blocks_of_alice();
-	// THEN Asset Hub executes the report and credits nothing
+	// THEN Asset Hub credits nothing
 	AssetHub::execute_with(|| {
 		type RuntimeEvent = <AssetHub as Chain>::RuntimeEvent;
 		assert_expected_events!(
@@ -272,7 +259,7 @@ where
 	});
 	assert_eq!(collation_points_on_asset_hub(), vec![]);
 
-	// WHEN governance sets 5 points per block of `C` and `C` reports again
+	// WHEN governance sets 5 points per block and the chain reports again
 	AssetHub::execute_with(|| {
 		assert_ok!(pallet_staking_async_points_converter::Pallet::<AssetHubRuntime>::set_points_per_service(
 			<AssetHub as Chain>::RuntimeOrigin::root(),
@@ -282,24 +269,20 @@ where
 		));
 	});
 	report_three_blocks_of_alice();
-	// THEN Asset Hub credits Alice's blocks as collation points
+	// THEN Asset Hub credits Alice
 	assert_eq!(collation_points_on_asset_hub(), vec![(alice, 15)]);
 }
 
-/// The largest report `C` sends decodes on Asset Hub as `report_authored_blocks`.
-///
-/// `encoded_report` is the encoded Asset Hub call that `C` sends to report a list of blocks. It
-/// must be the one of the runtime of `C`, nothing checks it.
-pub fn report_decodes_on_asset_hub<C: Parachain>(
+/// `encoded_report` must be the report call of the chain's runtime, nothing checks it.
+pub fn report_decodes_on_asset_hub<CollatingChain: Parachain>(
 	encoded_report: impl Fn(&[(AccountId, u32)]) -> Vec<u8>,
 ) {
-	assert_listed_by_asset_hub::<C>();
-	// GIVEN the largest call `C` sends to report blocks
+	assert_listed_by_asset_hub::<CollatingChain>();
+	// GIVEN the largest report of the chain
 	let blocks = full_report();
 	let encoded = encoded_report(&blocks);
 	// WHEN Asset Hub decodes it
-	// THEN it is `report_authored_blocks` of `pallet-staking-async-points-converter` with the same
-	// entries
+	// THEN it is the same `report_authored_blocks`
 	let expected: asset_hub_polkadot_runtime::RuntimeCall =
 		pallet_staking_async_points_converter::Call::report_authored_blocks { blocks }.into();
 	assert_eq!(
@@ -308,44 +291,49 @@ pub fn report_decodes_on_asset_hub<C: Parachain>(
 	);
 }
 
-/// The largest validator set Asset Hub sends decodes on `C` as `set_validators`.
-pub fn validator_set_of_asset_hub_decodes<C>()
+/// The largest validator set Asset Hub sends decodes on the chain as `set_validators`.
+pub fn validator_set_of_asset_hub_decodes<CollatingChain>()
 where
-	C: Parachain,
-	RuntimeOf<C>: pallet_validator_collators::Config + frame_system::Config<AccountId = AccountId>,
-	CallOf<C>: From<pallet_validator_collators::Call<RuntimeOf<C>>>,
+	CollatingChain: Parachain,
+	RuntimeOf<CollatingChain>:
+		pallet_validator_collators::Config + frame_system::Config<AccountId = AccountId>,
+	CallOf<CollatingChain>: From<pallet_validator_collators::Call<RuntimeOf<CollatingChain>>>,
 {
-	assert_listed_by_asset_hub::<C>();
+	assert_listed_by_asset_hub::<CollatingChain>();
 	// GIVEN the largest validator set Asset Hub sends
 	let validators: Vec<AccountId> = full_report().into_iter().map(|(who, _)| who).collect();
 	let encoded = ValidatorSetToSystemChains::encoded_call(7, &validators);
-	// WHEN `C` decodes it
-	// THEN it is `set_validators` of `pallet-validator-collators` with the same set
-	let expected: CallOf<C> = pallet_validator_collators::Call::set_validators {
+	// WHEN the chain decodes it
+	// THEN it is the same `set_validators`
+	let expected: CallOf<CollatingChain> = pallet_validator_collators::Call::set_validators {
 		era: 7,
 		validators: validators.into_iter().collect::<BTreeSet<_>>().try_into().unwrap_or_else(
 			|_| panic!("the largest set of Asset Hub fits `MaxValidators` of the chain"),
 		),
 	}
 	.into();
-	assert_eq!(CallOf::<C>::decode_all(&mut &encoded[..]), Ok(expected));
+	assert_eq!(CallOf::<CollatingChain>::decode_all(&mut &encoded[..]), Ok(expected));
 }
 
-/// Asset Hub's `StakingAdmin` sets the cap of `C` over XCM, and `GeneralAdmin` does not.
-pub fn asset_hub_staking_admin_sets_the_cap<C>()
+/// Asset Hub's `StakingAdmin` sets the cap of the chain over XCM, and `GeneralAdmin` does not.
+pub fn asset_hub_staking_admin_sets_the_cap<CollatingChain>()
 where
-	C: Parachain<Network = PolkadotMockNet>,
-	RuntimeOf<C>: pallet_validator_collators::Config + pallet_message_queue::Config,
-	CallOf<C>: From<pallet_validator_collators::Call<RuntimeOf<C>>>,
-	EventOf<C>: TryInto<pallet_message_queue::Event<RuntimeOf<C>>>,
+	CollatingChain: Parachain<Network = PolkadotMockNet>,
+	RuntimeOf<CollatingChain>: pallet_validator_collators::Config + pallet_message_queue::Config,
+	CallOf<CollatingChain>: From<pallet_validator_collators::Call<RuntimeOf<CollatingChain>>>,
+	<RuntimeOf<CollatingChain> as frame_system::Config>::RuntimeEvent:
+		TryInto<pallet_message_queue::Event<RuntimeOf<CollatingChain>>>,
 {
-	assert_listed_by_asset_hub::<C>();
+	assert_listed_by_asset_hub::<CollatingChain>();
 	let set_cap = |max| {
-		CallOf::<C>::from(pallet_validator_collators::Call::set_max_collators { max }).encode()
+		CallOf::<CollatingChain>::from(pallet_validator_collators::Call::set_max_collators { max })
+			.encode()
 	};
-	let destination = AssetHub::sibling_location_of(C::para_id());
+	let destination = AssetHub::sibling_location_of(CollatingChain::para_id());
 	// GIVEN the default cap
-	C::execute_with(|| assert_eq!(MaxCollators::<RuntimeOf<C>>::get(), CollatorDraw::None));
+	CollatingChain::execute_with(|| {
+		assert_eq!(MaxCollators::<RuntimeOf<CollatingChain>>::get(), CollatorDraw::None)
+	});
 
 	// WHEN Asset Hub's GeneralAdmin sends a cap
 	send_transact_from_asset_hub(
@@ -353,23 +341,27 @@ where
 		destination.clone(),
 		set_cap(CollatorDraw::UpTo(1)),
 	);
-	// THEN `C` executes the message, `Transact` fails without failing it, and the cap stays
-	C::execute_with(|| {
-		assert!(events_of::<RuntimeOf<C>, pallet_message_queue::Event<RuntimeOf<C>>>()
-			.iter()
-			.any(|event| matches!(
-				event,
-				pallet_message_queue::Event::Processed { success: true, .. }
-			)));
-		assert_eq!(MaxCollators::<RuntimeOf<C>>::get(), CollatorDraw::None);
+	// THEN the message is processed and the cap stays
+	CollatingChain::execute_with(|| {
+		assert!(frame_system::Pallet::<RuntimeOf<CollatingChain>>::events().into_iter().any(
+			|record| matches!(
+				TryInto::<pallet_message_queue::Event<RuntimeOf<CollatingChain>>>::try_into(
+					record.event
+				),
+				Ok(pallet_message_queue::Event::Processed { success: true, .. })
+			)
+		));
+		assert_eq!(MaxCollators::<RuntimeOf<CollatingChain>>::get(), CollatorDraw::None);
 	});
 
-	// WHEN Asset Hub's StakingAdmin, the track of the enabling referenda, sends a cap
+	// WHEN Asset Hub's StakingAdmin sends a cap
 	send_transact_from_asset_hub(
 		AssetHubOrigin::StakingAdmin.into(),
 		destination,
 		set_cap(CollatorDraw::UpTo(3)),
 	);
-	// THEN `C` stores it
-	C::execute_with(|| assert_eq!(MaxCollators::<RuntimeOf<C>>::get(), CollatorDraw::UpTo(3)));
+	// THEN the chain stores it
+	CollatingChain::execute_with(|| {
+		assert_eq!(MaxCollators::<RuntimeOf<CollatingChain>>::get(), CollatorDraw::UpTo(3))
+	});
 }

@@ -529,24 +529,17 @@ impl pallet_staking_async_rc_client::Config for Runtime {
 	type WeightInfo = weights::pallet_staking_async_rc_client::WeightInfo<Runtime>;
 }
 
-/// Announces the validators of every new era to this chain and to the other system chains, once
-/// governance turns on [`dynamic_params::validator_collation::Enabled`].
-///
-/// [`OnEraStart::enabled`](pallet_staking_async::OnEraStart::enabled) stays `true`, so staking
-/// keeps the elected set and the first era start after the switch turns on announces it.
+/// Announces each era's validators while [`dynamic_params::validator_collation::Enabled`] is on.
 pub struct AnnounceValidatorSet;
 impl pallet_staking_async::OnEraStart<AccountId> for AnnounceValidatorSet {
 	fn on_era_start(era: EraIndex, validators: &[AccountId]) {
 		if !dynamic_params::validator_collation::Enabled::get() {
 			return;
 		}
-		// A rejected set is reported by the announcer with `AnnouncementRejected`.
 		let _ = ValidatorSetAnnouncer::announce(era, validators);
 	}
 
 	fn weight(validators: u32) -> Weight {
-		// The switch is read when the session report is weighed and again when it is applied, in
-		// the same state.
 		let switch = <Runtime as frame_system::Config>::DbWeight::get().reads(1);
 		match dynamic_params::validator_collation::Enabled::get() {
 			true => switch.saturating_add(ValidatorSetAnnouncer::announce_weight(validators)),
@@ -555,10 +548,6 @@ impl pallet_staking_async::OnEraStart<AccountId> for AnnounceValidatorSet {
 	}
 }
 
-// Every chain in `ValidatorCollatorChains` decodes this encoding. Each of them must call
-// `validator_set_of_asset_hub_decodes` of
-// `polkadot_system_emulated_common_tests::validator_collators` from its emulated tests, which
-// fails if it drifts.
 #[derive(Encode)]
 enum ReceivingChainPallets {
 	// index of `ValidatorCollators` on every receiving chain.
@@ -573,12 +562,10 @@ enum ValidatorCollatorsCalls {
 	SetValidators { era: EraIndex, validators: Vec<AccountId> },
 }
 
-/// Sends the validator set to a system chain as an unpaid `Transact` of `set_validators`, which the
-/// destination dispatches with Asset Hub's location as an XCM origin.
+/// Sends the set as an unpaid `Transact` with Asset Hub's location as XCM origin.
 pub struct ValidatorSetToSystemChains;
 
 impl ValidatorSetToSystemChains {
-	/// The encoded call that stores the validator set of `era` on a receiving chain.
 	pub fn encoded_call(era: EraIndex, validators: &[AccountId]) -> Vec<u8> {
 		ReceivingChainPallets::ValidatorCollators(ValidatorCollatorsCalls::SetValidators {
 			era,
@@ -608,8 +595,6 @@ impl pallet_validator_set_announcer::SendValidatorSet<AccountId> for ValidatorSe
 
 	#[cfg(feature = "std")]
 	fn max_message_size(_: &ParaId) -> Option<usize> {
-		// The receiving message queues hold a message in pages of this size, a tighter bound than
-		// the HRMP channels.
 		Some(<<Runtime as pallet_message_queue::Config>::HeapSize as frame_support::traits::Get<
 			u32,
 		>>::get() as usize)
@@ -621,8 +606,7 @@ impl pallet_validator_set_announcer::SendValidatorSet<AccountId> for ValidatorSe
 	}
 }
 
-/// Accepts the sibling parachain origin of one of the `Reporters`, the system chains allowed to
-/// report the blocks authored on them, and returns its parachain id.
+/// Accepts the sibling parachain origin of one of `Reporters`.
 pub struct EnsureReportingSiblings<Reporters>(core::marker::PhantomData<Reporters>);
 impl<Reporters: Get<Vec<ParaId>>> EnsureOrigin<RuntimeOrigin>
 	for EnsureReportingSiblings<Reporters>
@@ -645,7 +629,6 @@ impl<Reporters: Get<Vec<ParaId>>> EnsureOrigin<RuntimeOrigin>
 	}
 }
 
-/// Credits the block counts of this chain's own blocks.
 pub struct CreditBlocksLocally;
 impl pallet_validator_collators::ReportAuthoredBlocks<AccountId> for CreditBlocksLocally {
 	fn report(blocks: &[(AccountId, u32)]) -> Result<(), ()> {
@@ -658,8 +641,6 @@ impl pallet_validator_collators::ReportAuthoredBlocks<AccountId> for CreditBlock
 
 	#[cfg(feature = "runtime-benchmarks")]
 	fn ensure_successful_report(blocks: &[(AccountId, u32)]) {
-		// Weight this chain's blocks and expose every account in an active era, so that the
-		// credit reaches staking and accrues every entry.
 		pallet_staking_async_points_converter::PointsPerService::<Runtime>::insert(
 			ParachainInfo::parachain_id(),
 			sp_staking::ServiceKind::Collation,
@@ -1166,8 +1147,6 @@ mod tests {
 			analyze_session_report(false);
 		}
 
-		/// The era-start hook charges the announcer weight once governance turns on validator
-		/// collation, so the report must still fit the message-queue bound.
 		#[test]
 		fn session_report_with_validator_collation() {
 			analyze_session_report(true);

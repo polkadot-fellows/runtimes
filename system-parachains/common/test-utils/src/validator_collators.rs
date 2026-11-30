@@ -43,11 +43,7 @@ use std::collections::BTreeSet;
 use xcm::{latest::prelude::*, VersionedXcm, MAX_XCM_DECODE_DEPTH};
 use xcm_executor::traits::ConvertLocation;
 
-/// Validators that register keys do not collate until governance raises the cap, and then
-/// collate without a runtime upgrade.
-///
-/// `generate_keys` returns fresh session keys and the proof that the account controls them.
-/// `deliver` hands the validator set of an era to the chain the way it arrives there.
+/// `generate_keys` returns session keys and their ownership proof, `deliver` hands over a set.
 pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalletsWithoutSystem>(
 	generate_keys: impl Fn(&AccountIdOf<Runtime>) -> (SessionKeysOf<Runtime>, Vec<u8>),
 	deliver: impl Fn(u32, Vec<AccountIdOf<Runtime>>),
@@ -71,7 +67,7 @@ pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalle
 	let without_keys: AccountIdOf<Runtime> = [3u8; 32].into();
 	let ed = <Runtime as pallet_balances::Config>::ExistentialDeposit::get();
 	let funds = <Runtime as pallet_session::Config>::KeyDeposit::get() + ed + ed;
-	// Genesis keys are not checked for ownership, so any distinct bytes will do.
+	// Genesis keys are not checked for ownership.
 
 	let mut ext = ExtBuilder::<Runtime>::default()
 		.with_balances(vec![(with_keys.clone(), funds)])
@@ -118,7 +114,7 @@ pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalle
 				.collect::<Vec<_>>()
 		};
 
-		// GIVEN no stored cap, two invulnerables, and a validator with registered keys
+		// GIVEN no cap, two invulnerables and a validator with keys
 		assert!(!MaxCollators::<Runtime>::exists());
 		assert_eq!(MaxCollators::<Runtime>::get(), CollatorDraw::None);
 		let session_before = Session::<Runtime>::current_index();
@@ -129,11 +125,9 @@ pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalle
 		assert_eq!(ExternalValidatorSet::<Runtime>::get().map(|set| set.era), Some(1));
 		next_two_blocks();
 
-		// THEN the two forced rotations draw no validator, and the collator-selection list collates
-		// unchanged, in its order
+		// THEN two forced rotations draw no validator and the invulnerables collate unchanged
 		assert_eq!(Session::<Runtime>::current_index(), session_before + 2);
-		// AND each of the two blocks counted its author through `pallet-authorship`, so reports
-		// can credit the blocks validators author
+		// AND both blocks counted their author
 		assert_eq!(
 			pallet_validator_collators::AuthoredBlocks::<Runtime>::iter_values().sum::<u32>(),
 			2
@@ -155,7 +149,7 @@ pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalle
 		));
 		next_two_blocks();
 
-		// THEN the validator with keys collates after the collator-selection list
+		// THEN the validator with keys collates after the invulnerables
 		assert_eq!(Session::<Runtime>::current_index(), session_before + 4);
 		let mut expected = collator_selection();
 		expected.push(with_keys.clone().into());
@@ -163,10 +157,6 @@ pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalle
 	});
 }
 
-/// Collator selection's kick threshold is one session while no validator may collate, and
-/// otherwise covers two Aura rounds of the capped validators, the invulnerables and the
-/// candidates.
-///
 /// Each case is a cap and the expected threshold.
 pub fn kick_threshold_follows_the_cap<Runtime>(
 	session_length: BlockNumberFor<Runtime>,
@@ -179,23 +169,20 @@ pub fn kick_threshold_follows_the_cap<Runtime>(
 
 	ExtBuilder::<Runtime>::default().build().execute_with(|| {
 		// GIVEN no validator may collate
-		// WHEN a candidate waits for its slot
-		// THEN it is kicked as stale after one session, as before validators could collate
+		// THEN the kick threshold is one session
 		assert_eq!(MaxCollators::<Runtime>::get(), CollatorDraw::None);
 		assert_eq!(threshold(), session_length);
 
 		for (cap, expected) in cases {
 			// GIVEN governance sets a cap
 			MaxCollators::<Runtime>::put(*cap);
-			// THEN the candidate gets two Aura rounds of that many validators, at most
-			// `MaxValidators`, plus the invulnerables and candidates, rounded up to whole sessions
+			// THEN the threshold covers two Aura rounds of the capped validators and all collators
 			assert_eq!(threshold(), *expected, "cap {cap:?}");
 		}
 	});
 }
 
-/// The regular session rotation keeps its period and offset while no rotation is forced, so
-/// changes of invulnerables and candidates and stale-candidate kicks still take effect.
+/// Collator selection changes and kicks need the regular rotation.
 pub fn regular_rotation_keeps_its_period<Runtime>(period: u32, offset: u32)
 where
 	Runtime: BasicParachainRuntime + pallet_validator_collators::Config,
@@ -211,7 +198,7 @@ where
 		for session in 1..=3 {
 			let end = offset + session * period;
 			// WHEN the session period ends
-			// THEN the session rotates, and not a block earlier or later
+			// THEN the session rotates, not a block earlier or later
 			assert!(ShouldEnd::<Runtime>::should_end_session(end.into()), "block {end}");
 			assert!(
 				!ShouldEnd::<Runtime>::should_end_session((end - 1).into()),
@@ -227,9 +214,7 @@ where
 	});
 }
 
-/// The largest header the relay chain accepts carries the Aura authorities when they change.
-/// `allowance` covers what the test block lacks, the seal, the collator's digests and a large
-/// block number.
+/// `allowance` covers what the test block lacks, the seal, digests and block number.
 pub fn aura_authorities_fit_the_relay_head_data<Runtime>(max_head_data_size: u32, allowance: u32)
 where
 	Runtime: BasicParachainRuntime + pallet_aura::Config,
@@ -248,7 +233,7 @@ where
 	let collators = (0..max + 100).map(entry).collect::<Vec<_>>();
 
 	ExtBuilder::<Runtime>::default().build().execute_with(|| {
-		// GIVEN more collators than `MaxAuthorities`, as a large validator cap may draw
+		// GIVEN more collators than `MaxAuthorities`
 		// WHEN a session enacts them
 		let iter = || collators.iter().map(|(who, key)| (who, key.clone()));
 		<pallet_aura::Pallet<Runtime> as OneSessionHandler<AccountIdOf<Runtime>>>::on_new_session(
@@ -256,21 +241,18 @@ where
 			iter(),
 			iter(),
 		);
-		// THEN Aura keeps the first `MaxAuthorities`, so collator selection's collators, which
-		// come first, keep collating
+		// THEN Aura keeps the first `MaxAuthorities`, the invulnerables first
 		let authorities = pallet_aura::Authorities::<Runtime>::get();
 		assert_eq!(authorities.len() as u32, max);
 		assert_eq!(authorities.first(), collators.first().map(|(_, key)| key));
-		// AND the header that announces them stays under the relay chain's head-data limit
+		// AND the header stays under the relay chain's head-data limit
 		let header = frame_system::Pallet::<Runtime>::finalize();
 		let size = header.encode().len() as u32 + allowance;
 		assert!(size <= max_head_data_size, "a header with {max} authorities is {size} bytes");
 	});
 }
 
-/// Only Asset Hub's location as an XCM origin sets the validator set. Root, the relay chain, a
-/// sibling parachain origin of Asset Hub, Asset Hub's sovereign account and each of `others` as an
-/// XCM origin are rejected.
+/// `others` are XCM origin locations that must be rejected.
 pub fn only_asset_hub_sets_the_validator_set<Runtime, LocationToAccountId>(
 	asset_hub: Location,
 	others: Vec<Location>,
@@ -289,8 +271,7 @@ pub fn only_asset_hub_sets_the_validator_set<Runtime, LocationToAccountId>(
 	// WHEN it sets the validator set THEN it is accepted
 	assert!(SetOrigin::<Runtime>::try_origin(as_xcm(asset_hub.clone())).is_ok());
 
-	// GIVEN root, the relay chain, one of `others`, a sibling parachain origin of Asset Hub, or
-	// Asset Hub's sovereign account
+	// GIVEN any other origin
 	let Some(Parachain(asset_hub_id)) = asset_hub.last() else {
 		panic!("Asset Hub is a sibling parachain")
 	};
@@ -308,7 +289,6 @@ pub fn only_asset_hub_sets_the_validator_set<Runtime, LocationToAccountId>(
 	}
 }
 
-/// The call Asset Hub sends to store the validator set of era 1.
 fn set_validators<Runtime: pallet_validator_collators::Config>(
 	validators: Vec<AccountIdOf<Runtime>>,
 ) -> pallet_validator_collators::Call<Runtime> {
@@ -322,9 +302,7 @@ fn set_validators<Runtime: pallet_validator_collators::Config>(
 	}
 }
 
-/// Asset Hub's unpaid `Transact` of `set_validators` passes the barrier and stores the set, while
-/// another sibling's is stopped at the barrier. `rejected_by_call` passes the barrier and the call
-/// rejects its origin.
+/// `rejected_by_call` passes the barrier and the call rejects its origin.
 pub fn asset_hub_message_sets_the_validator_set_unpaid<Runtime, XcmConfig>(
 	mut ext: TestExternalities,
 	asset_hub: Location,
@@ -378,8 +356,7 @@ pub fn asset_hub_message_sets_the_validator_set_unpaid<Runtime, XcmConfig>(
 	});
 }
 
-/// The report block sends Asset Hub the blocks of the stored set's validators, as an unpaid
-/// `Transact` of `encoded_report` with this chain's native origin.
+/// Only the stored set's validators are reported.
 pub fn report_reaches_asset_hub_as_an_unpaid_transact<Runtime, OutboundMessages>(
 	asset_hub: Location,
 	encoded_report: impl Fn(&[(AccountIdOf<Runtime>, u32)]) -> Vec<u8>,
@@ -403,8 +380,7 @@ pub fn report_reaches_asset_hub_as_an_unpaid_transact<Runtime, OutboundMessages>
 		.with_safe_xcm_version(xcm::latest::VERSION)
 		.build()
 		.execute_with(|| {
-			// GIVEN a stored set with Alice, an open channel to Asset Hub, and Alice and an
-			// invulnerable outside the set authored blocks
+			// GIVEN a set with Alice, and blocks of Alice and of an invulnerable
 			cumulus_pallet_parachain_system::Pallet::<Runtime>::open_outbound_hrmp_channel_for_benchmarks_or_tests(
 				asset_hub_id.into(),
 			);
@@ -439,8 +415,7 @@ pub fn report_reaches_asset_hub_as_an_unpaid_transact<Runtime, OutboundMessages>
 				}
 				.into();
 			assert!(System::<Runtime>::events().iter().any(|record| record.event == reported));
-			// AND it is queued for Asset Hub as an unpaid `Transact` with this chain's native
-			// origin
+			// AND it is queued for Asset Hub as an unpaid `Transact`
 			let messages = OutboundMessages::take_outbound_messages(usize::MAX, &[]);
 			assert_eq!(messages.len(), 1);
 			let (destination, page) = &messages[0];
@@ -467,8 +442,7 @@ pub fn report_reaches_asset_hub_as_an_unpaid_transact<Runtime, OutboundMessages>
 		});
 }
 
-/// The largest validator set Asset Hub sends fits `service_weight`, the message queue's service
-/// weight, so it is not set aside as overweight.
+/// `service_weight` is the message queue's service weight.
 pub fn full_validator_set_fits_the_message_queue<Runtime>(service_weight: Weight)
 where
 	Runtime: pallet_validator_collators::Config,
@@ -485,22 +459,19 @@ where
 			})
 			.collect(),
 	);
-	// WHEN this chain processes it from its message queue
-	// THEN it fits the service weight, so it is not set aside as overweight
+	// WHEN this chain processes it
+	// THEN it fits the service weight
 	let weight = call.get_dispatch_info().call_weight;
 	assert!(service_weight.all_gte(weight), "a set of {max} validators weighs {weight:?}");
 }
 
-/// The relay chain keys a collator proves include the epoch randomness that
-/// `pallet-validator-collators` reads from every relay chain state proof.
+/// `pallet-validator-collators` reads the epoch randomness from every relay chain state proof.
 pub fn relay_proof_request_includes_the_validator_collators_randomness_key<Runtime, Block>()
 where
 	Block: BlockT,
 	Runtime: KeyToIncludeInRelayProofV1<Block>,
 {
-	// GIVEN the runtime wires pallet-validator-collators, which reads the relay chain epoch
-	// randomness from every relay chain state proof
-	// WHEN a collator asks the runtime which relay chain keys to prove
+	// WHEN a collator asks which relay chain keys to prove
 	let keys = Runtime::keys_to_prove().keys;
 	// THEN the randomness key is requested
 	assert!(keys.contains(&RelayStorageKey::Top(ONE_EPOCH_AGO_RANDOMNESS.to_vec())));

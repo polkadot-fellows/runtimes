@@ -1042,7 +1042,6 @@ pub type CollatorSelectionUpdateOrigin = EitherOfDiverse<
 >;
 
 parameter_types! {
-	/// The blocks the chain authors in one Aura slot.
 	pub const BlocksPerAuraSlot: u32 =
 		(SLOT_DURATION / RELAY_CHAIN_SLOT_DURATION_MILLIS as u64) as u32 * BLOCK_PROCESSING_VELOCITY;
 }
@@ -1055,6 +1054,7 @@ impl pallet_collator_selection::Config for Runtime {
 	type MaxCandidates = ConstU32<100>;
 	type MinEligibleCollators = ConstU32<4>;
 	type MaxInvulnerables = ConstU32<20>;
+	// should be a multiple of session or things will get inconsistent
 	type KickThreshold = system_parachains_common::validator_collators::KickThreshold<
 		Runtime,
 		BlocksPerAuraSlot,
@@ -1067,8 +1067,6 @@ impl pallet_collator_selection::Config for Runtime {
 }
 
 parameter_types! {
-	/// The validators of a set, the invulnerables and candidates of collator selection, and
-	/// [`LEFT_AUTHORS_BUFFER`].
 	pub MaxEntriesPerReport: u32 = MAX_VALIDATOR_SET
 		+ <<Runtime as pallet_collator_selection::Config>::MaxInvulnerables as Get<u32>>::get()
 		+ <<Runtime as pallet_collator_selection::Config>::MaxCandidates as Get<u32>>::get()
@@ -1102,11 +1100,9 @@ impl pallet_validator_set_announcer::Config for Runtime {
 }
 
 parameter_types! {
-	/// Twice the blocks the fastest reporting chain can author in an expected era duration.
 	pub const MaxBlocksPerEntry: u32 =
 		(2 * EXPECTED_ERA_DURATION_MILLIS / PARA_MILLISECS_PER_BLOCK) as u32;
-	/// The sibling system chains that run `pallet-validator-collators` and report their authored
-	/// blocks here.
+	/// The sibling chains that report their authored blocks here.
 	pub ValidatorCollatorChains: Vec<ParaId> = vec![
 		polkadot_runtime_constants::system_parachain::PEOPLE_ID.into(),
 		polkadot_runtime_constants::system_parachain::BULLETIN_ID.into(),
@@ -1118,8 +1114,6 @@ impl pallet_staking_async_points_converter::Config for Runtime {
 	type ReportOrigin = staking::EnsureReportingSiblings<ValidatorCollatorChains>;
 	type PointsOrigin = CollatorSelectionUpdateOrigin;
 	type RewardPoints = Staking;
-	// A relay chain block earns 20 era points. The cap leaves governance room above the per-unit
-	// value that matches it, while an era's total stays far from saturating.
 	type MaxPointsPerService = ConstU32<1_000>;
 	type MaxBlocksPerEntry = MaxBlocksPerEntry;
 	type WeightInfo = weights::pallet_staking_async_points_converter::WeightInfo<Runtime>;
@@ -1641,13 +1635,10 @@ pub mod dynamic_params {
 		pub static MaxStaleAliasBatch: u32 = 32;
 	}
 
-	/// Collation by validators on the system chains.
 	#[dynamic_pallet_params]
 	#[codec(index = 4)]
 	pub mod validator_collation {
-		/// Whether an era start hands the validator set to `pallet-validator-collators` here and
-		/// on the chains in `ValidatorCollatorChains`. Off, no set is stored or sent, so no
-		/// session rotation is forced.
+		/// Off, no set is stored or sent.
 		#[codec(index = 0)]
 		pub static Enabled: bool = false;
 	}

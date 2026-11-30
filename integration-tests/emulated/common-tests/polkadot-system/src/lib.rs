@@ -13,6 +13,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Emulated test cases that the test crates of several Polkadot system chains run.
+//! Emulated tests shared by Polkadot system chains.
 
 pub mod validator_collators;

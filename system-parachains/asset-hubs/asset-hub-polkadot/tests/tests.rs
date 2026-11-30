@@ -1684,7 +1684,6 @@ mod validator_collators {
 		frame_system::Pallet::<Runtime>::events().into_iter().map(|r| r.event).collect()
 	}
 
-	/// Era 1 is active with `who` exposed, so credited points reach `who`.
 	fn activate_era_one_with(who: &AccountId) {
 		pallet_staking_async::ActiveEra::<Runtime>::put(pallet_staking_async::ActiveEraInfo {
 			index: 1,
@@ -1697,7 +1696,6 @@ mod validator_collators {
 		);
 	}
 
-	/// Governance turns on validator collation, through the parameter's admin origin.
 	fn enable_validator_collation() {
 		use asset_hub_polkadot_runtime::dynamic_params::validator_collation;
 		assert_ok!(asset_hub_polkadot_runtime::Parameters::set_parameter(
@@ -1708,9 +1706,7 @@ mod validator_collators {
 		));
 	}
 
-	/// Era 0 is active and era 1 is planned with `validators` elected. The relay chain then
-	/// reports the session that activates era 1, so staking starts it and calls its era-start
-	/// hook.
+	/// Starts era 1 through a relay chain session report, which calls the era-start hook.
 	fn start_era_one_through_staking(validators: Vec<AccountId>) {
 		pallet_staking_async::ActiveEra::<Runtime>::put(pallet_staking_async::ActiveEraInfo {
 			index: 0,
@@ -1769,10 +1765,8 @@ mod validator_collators {
 	#[test]
 	fn no_genesis_preset_gives_points_per_service() {
 		use asset_hub_polkadot_runtime::{genesis_config_presets, RuntimeGenesisConfig};
-		// GIVEN the default genesis and every genesis preset of the runtime
-		// WHEN the chain starts from one of them
-		// THEN no source earns points until governance sets them
-		// The presets read storage, so they run in externalities.
+		// GIVEN the default genesis and every preset
+		// THEN no source earns points
 		sp_io::TestExternalities::new_empty().execute_with(|| {
 			assert!(RuntimeGenesisConfig::default()
 				.staking_points_converter
@@ -1789,16 +1783,14 @@ mod validator_collators {
 				);
 			}
 		});
-		// AND the collating chains are pinned. A chain added here must call every function of
-		// `polkadot_system_emulated_common_tests::validator_collators` from its emulated tests,
-		// nothing else checks it. Asset Hub credits its own blocks locally, so it is never listed.
+		// AND the collating chains are pinned, each must call every function of
+		// `polkadot_system_emulated_common_tests::validator_collators`
 		assert_eq!(ValidatorCollatorChains::get(), vec![PEOPLE_ID.into(), BULLETIN_ID.into()]);
 	}
 
-	/// Opens a channel to every chain in `ValidatorCollatorChains`.
 	fn open_channels_to_collating_chains() {
 		let mut destinations = ValidatorCollatorChains::get();
-		// Parachain system binary searches the channels by para id.
+		// Parachain system binary searches the channels.
 		destinations.sort();
 		ParachainSystem::open_outbound_hrmp_channel_for_benchmarks_or_tests(destinations[0]);
 		cumulus_pallet_parachain_system::RelevantMessagingState::<Runtime>::mutate(|state| {
@@ -1820,12 +1812,11 @@ mod validator_collators {
 				// GIVEN open channels to the collating chains
 				open_channels_to_collating_chains();
 
-				// WHEN governance has turned validator collation on and era 1 starts with Alice
-				// and Bob
+				// WHEN validator collation is on and era 1 starts with Alice and Bob
 				enable_validator_collation();
 				AnnounceValidatorSet::on_era_start(1, &[alice.clone(), bob.clone()]);
 
-				// THEN the set is stored here and sent to each collating chain
+				// THEN the set is stored and sent to each collating chain
 				let events = events();
 				assert!(events.contains(&RuntimeEvent::ValidatorCollators(
 					pallet_validator_collators::Event::ValidatorSetReceived { era: 1, count: 2 }
@@ -1843,8 +1834,7 @@ mod validator_collators {
 					);
 				}
 
-				// AND each chain gets an unpaid `Transact` of `set_validators` with Asset Hub's
-				// location as an XCM origin
+				// AND each gets an unpaid `Transact` of `set_validators`
 				let expected_call =
 					ValidatorSetToSystemChains::encoded_call(1, &[alice.clone(), bob.clone()]);
 				let mut messages = XcmpQueue::take_outbound_messages(usize::MAX, &[]);
@@ -1887,14 +1877,13 @@ mod validator_collators {
 			.with_safe_xcm_version(xcm::latest::VERSION)
 			.build()
 			.execute_with(|| {
-				// GIVEN validator collation is off, as by default, and channels to the collating
-				// chains are open
+				// GIVEN validator collation off and open channels
 				open_channels_to_collating_chains();
 
 				// WHEN staking starts era 1 with Alice and Bob
 				start_era_one_through_staking(vec![alice, bob]);
 
-				// THEN no set is stored, so no session rotation is forced, and nothing is sent
+				// THEN no set is stored and nothing is sent
 				assert!(!pallet_validator_collators::ExternalValidatorSet::<Runtime>::exists());
 				assert_eq!(
 					pallet_validator_collators::PendingRotation::<Runtime>::get(),
@@ -1910,7 +1899,7 @@ mod validator_collators {
 		let alice = AccountId::from(ALICE);
 		let bob = AccountId::from(BOB);
 		ExtBuilder::<Runtime>::default().build().execute_with(|| {
-			// GIVEN governance set the cap first, which forces no rotation while no set is stored
+			// GIVEN a cap set while no set is stored
 			assert_ok!(ValidatorCollators::set_max_collators(
 				RuntimeOrigin::root(),
 				pallet_validator_collators::CollatorDraw::UpTo(2),
@@ -1919,13 +1908,13 @@ mod validator_collators {
 				pallet_validator_collators::PendingRotation::<Runtime>::get(),
 				pallet_validator_collators::RotationState::Idle
 			);
-			// AND then turned validator collation on
+			// AND validator collation on
 			enable_validator_collation();
 
 			// WHEN staking starts era 1 with Alice and Bob
 			start_era_one_through_staking(vec![alice, bob]);
 
-			// THEN the hook stores the set here and announces it to each collating chain
+			// THEN the set is stored and announced to each collating chain
 			assert_eq!(
 				pallet_validator_collators::ExternalValidatorSet::<Runtime>::get()
 					.map(|set| (set.era, set.validators.len())),
@@ -1960,15 +1949,14 @@ mod validator_collators {
 			for n in [0, 320, 1000] {
 				// GIVEN validator collation is off
 				// WHEN staking weighs the era-start hook
-				// THEN it charges only the read of the switch, as the hook does nothing else
+				// THEN it charges only the read of the switch
 				assert_eq!(hook_weight(n), read);
 			}
 
 			// GIVEN governance turned validator collation on
 			enable_validator_collation();
 			for n in [0, 320, 1000] {
-				// THEN it charges the read of the switch and announcing `n` validators, so the
-				// session report that starts an era is weighed for the announcement
+				// THEN it also charges announcing `n` validators
 				assert_eq!(
 					hook_weight(n),
 					read.saturating_add(ValidatorSetAnnouncer::announce_weight(n))
@@ -2007,15 +1995,14 @@ mod validator_collators {
 		use pallet_staking_async_points_converter::PointsPerService;
 		use pallet_validator_collators::{CollatorDraw, MaxCollators};
 		use sp_runtime::DispatchError::BadOrigin;
-		// The referenda that enable validator collation run on the StakingAdmin track.
 		ExtBuilder::<Runtime>::default().build().execute_with(|| {
 			let own = ParachainInfo::parachain_id();
-			// GIVEN the default cap and no points for this chain's blocks
+			// GIVEN the default cap and points
 			assert_eq!(MaxCollators::<Runtime>::get(), CollatorDraw::None);
 			assert_eq!(PointsPerService::<Runtime>::get(own, ServiceKind::Collation), 0);
 
 			// WHEN a signed account, GeneralAdmin or WhitelistedCaller sets them
-			// THEN both calls are rejected
+			// THEN both are rejected
 			for origin in [
 				RuntimeOrigin::signed(AccountId::from(ALICE)),
 				pallet_custom_origins::Origin::GeneralAdmin.into(),
@@ -2036,7 +2023,7 @@ mod validator_collators {
 				);
 			}
 
-			// WHEN Root or the StakingAdmin sets them THEN both calls take effect
+			// WHEN Root or the StakingAdmin sets them THEN both take effect
 			for (value, origin) in [
 				(1, RuntimeOrigin::root()),
 				(2, pallet_custom_origins::Origin::StakingAdmin.into()),
@@ -2059,8 +2046,7 @@ mod validator_collators {
 
 	#[test]
 	fn no_origin_sets_the_validator_set_of_asset_hub() {
-		// Asset Hub stores the set staking elects, from the era start hook. A call that sets it
-		// would let one origin choose who collates on every chain that draws from the set.
+		// Only the era-start hook stores the set, no origin chooses who collates.
 		ExtBuilder::<Runtime>::default().build().execute_with(|| {
 			// GIVEN a set of one validator
 			let validators = [AccountId::from(ALICE)]
@@ -2083,7 +2069,6 @@ mod validator_collators {
 			let alice = AccountId::from(ALICE);
 			let own = ParachainInfo::parachain_id();
 			let report = || {
-				// Alice authored 3 blocks here and the report block comes.
 				for _ in 0..3 {
 					<ValidatorCollators as pallet_authorship::EventHandler<_, _>>::note_author(
 						alice.clone(),
@@ -2100,7 +2085,7 @@ mod validator_collators {
 			activate_era_one_with(&alice);
 			assert_ok!(ValidatorCollators::receive_validator_set(1, [alice.clone()]));
 
-			// WHEN this chain reports Alice's blocks with the default points per service
+			// WHEN Alice's blocks are reported under the default points
 			report();
 			// THEN they earn no points
 			assert!(events().contains(&RuntimeEvent::StakingPointsConverter(
@@ -2111,8 +2096,7 @@ mod validator_collators {
 			)));
 			assert_eq!(collation_points(1), vec![]);
 
-			// WHEN governance sets 5 points per block of this chain and Alice's next blocks are
-			// reported
+			// WHEN governance sets 5 points per block and Alice's blocks are reported
 			assert_ok!(StakingPointsConverter::set_points_per_service(
 				RuntimeOrigin::root(),
 				own,
@@ -2120,7 +2104,7 @@ mod validator_collators {
 				5
 			));
 			report();
-			// THEN they reach staking as collation points of this chain, with no message sent
+			// THEN they are credited locally, with no message sent
 			assert!(events().contains(&RuntimeEvent::StakingPointsConverter(
 				pallet_staking_async_points_converter::Event::BlocksCredited {
 					source: own,
@@ -2142,8 +2126,7 @@ mod validator_collators {
 		for id in &chains {
 			assert_eq!(EnsureReportingSibling::try_origin(sibling((*id).into())).ok(), Some(*id));
 		}
-		// GIVEN another system or non-system sibling, the relay chain, a collating chain's
-		// location as an XCM origin, its sovereign account, or root
+		// GIVEN any other origin
 		let account_of = |location| LocationToAccountId::convert_location(&location).unwrap();
 		let others = [1000, 1001, 1005, 2000]
 			.into_iter()
@@ -2182,9 +2165,8 @@ mod validator_collators {
 			let chains: Vec<u32> =
 				ValidatorCollatorChains::get().into_iter().map(Into::into).collect();
 			for &id in &chains {
-				// WHEN a non-system sibling, or an account on the chain, sends the message the
-				// chain sends to report its blocks
-				// THEN the barrier rejects it, since only system chains execute without paying
+				// WHEN a non-system sibling or an account sends the report message
+				// THEN the barrier rejects it
 				for origin in [
 					Location::new(1, Parachain(2000)),
 					Location::new(1, [Parachain(id), AccountId32 { network: None, id: ALICE }]),
@@ -2201,8 +2183,8 @@ mod validator_collators {
 					);
 				}
 
-				// WHEN the chain sends it, an unpaid `Transact` with its native origin
-				// THEN it executes, and with the default points per service earns nothing
+				// WHEN the chain sends it
+				// THEN it executes and earns nothing under the default points
 				frame_system::Pallet::<Runtime>::reset_events();
 				assert_ok!(RuntimeHelper::execute_as_origin(
 					(Location::new(1, Parachain(id)), OriginKind::Native),
@@ -2220,7 +2202,7 @@ mod validator_collators {
 			assert_eq!(collation_points(1), vec![]);
 
 			for (reported, &id) in (1..).zip(&chains) {
-				// WHEN governance sets 5 points per block of the chain and the chain reports again
+				// WHEN governance sets 5 points per block and the chain reports again
 				assert_ok!(StakingPointsConverter::set_points_per_service(
 					RuntimeOrigin::root(),
 					id.into(),
@@ -2233,7 +2215,7 @@ mod validator_collators {
 					None,
 				)
 				.ensure_complete());
-				// THEN Alice's blocks are credited as the chain's collation points
+				// THEN Alice's blocks are credited
 				assert_eq!(collation_points(1), vec![(alice.clone(), 15 * reported)]);
 			}
 		});
@@ -2245,8 +2227,8 @@ mod validator_collators {
 			// GIVEN the largest report a chain sends, all credited
 			let entries = <staking::MaxValidatorSet as Get<u32>>::get();
 			let message = StakingPointsConverter::report_authored_blocks_weight(entries);
-			// WHEN Asset Hub processes it from its message queue
-			// THEN it fits the service weight, so it is not set aside as overweight
+			// WHEN Asset Hub processes it
+			// THEN it fits the service weight
 			let service_weight =
 				asset_hub_polkadot_runtime::dynamic_params::message_queue::MaxOnInitWeight::get()
 					.expect("the message queue has a service weight");
@@ -2275,10 +2257,8 @@ mod validator_collators {
 
 	#[test]
 	fn aura_authorities_fit_the_relay_head_data() {
-		// The relay chain's `max_head_data_size`.
 		const MAX_HEAD_DATA_SIZE: u32 = 20_480;
-		// The seal, the collator's pre-runtime digests, the relay-parent storage root digest and a
-		// four byte block number, about 200 bytes, which the test block lacks.
+		// Seal, digests and block number, about 200 bytes, missing from the test block.
 		const ALLOWANCE: u32 = 256;
 		system_parachains_test_utils::validator_collators::aura_authorities_fit_the_relay_head_data::<
 			Runtime,
@@ -2292,9 +2272,7 @@ mod validator_collators {
 			runtime_decl_for_key_to_include_in_relay_proof::KeyToIncludeInRelayProofV1,
 			RelayStorageKey,
 		};
-		// GIVEN the runtime wires pallet-validator-collators, which reads the relay chain epoch
-		// randomness from every relay chain state proof
-		// WHEN a collator asks the runtime which relay chain keys to prove
+		// WHEN a collator asks which relay chain keys to prove
 		let keys = Runtime::keys_to_prove().keys;
 		// THEN the randomness key is requested
 		assert!(keys.contains(&RelayStorageKey::Top(ONE_EPOCH_AGO_RANDOMNESS.to_vec())));
@@ -2309,8 +2287,7 @@ mod validator_collators {
 		let era = staking::SessionsPerEra::get() as u64 *
 			staking::RelaySessionDuration::get() as u64 *
 			RELAY_CHAIN_SLOT_DURATION_MILLIS as u64;
-		// WHEN system chains expect the end of an era after the arrival of its set
-		// THEN they expect it after one era, so they report shortly before the rotation
+		// THEN the expected era duration of system chains matches it
 		assert_eq!(
 			EXPECTED_ERA_DURATION_MILLIS, era,
 			"update `system_parachains_constants::polkadot::staking::EXPECTED_ERA_DURATION_MILLIS` \
