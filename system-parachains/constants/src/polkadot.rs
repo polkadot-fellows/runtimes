@@ -89,7 +89,7 @@ pub mod staking {
 	/// Room in a report for authors that left the collators.
 	pub const LEFT_AUTHORS_BUFFER: u32 = 30;
 
-	/// One era of Asset Hub's staking, checked by its runtime tests.
+	/// One era of Asset Hub's staking, in milliseconds.
 	pub const EXPECTED_ERA_DURATION_MILLIS: u64 = 24 * 60 * 60 * 1000;
 }
 
