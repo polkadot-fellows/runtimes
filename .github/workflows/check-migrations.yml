@@ -31,7 +31,7 @@ jobs:
       snapshot-date: ${{ steps.snapshot-date.outputs.today }}
     name: Extract tasks from matrix
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
       - id: snapshot-date
         run: echo "today=$(/bin/date -u '+%Y%m%d')" >> "$GITHUB_OUTPUT"
       - id: runtime
@@ -59,7 +59,7 @@ jobs:
         runtime: ${{ fromJSON(needs.runtime-matrix.outputs.runtime) }}
     steps:
       - name: Checkout sources
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@v7
 
       - name: Remove any stale snapshot from self-hosted runner
         run: rm -f snapshot.raw
@@ -67,7 +67,7 @@ jobs:
       - name: Check if snapshot exists in cache
         id: cache-restore
         if: github.event_name != 'schedule'
-        uses: actions/cache/restore@v6.1.0
+        uses: actions/cache/restore@v6
         with:
           lookup-only: true
           path: snapshot.raw
@@ -108,7 +108,7 @@ jobs:
 
       - name: Save snapshot to cache
         if: steps.cache-restore.outputs.cache-matched-key == '' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v6.1.0
+        uses: actions/cache/save@v6
         with:
           path: snapshot.raw
           key: try-runtime-snapshot-${{ matrix.runtime.name }}-${{ needs.runtime-matrix.outputs.snapshot-date }}
@@ -118,7 +118,7 @@ jobs:
           steps.cache-restore.outputs.cache-matched-key == '' &&
           github.event_name != 'schedule' &&
           github.event_name != 'workflow_dispatch'
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@v7
         with:
           name: try-runtime-snapshot-${{ matrix.runtime.name }}
           path: snapshot.raw
@@ -181,7 +181,7 @@ jobs:
         runtime: ${{ fromJSON(needs.runtime-matrix.outputs.runtime) }}
     steps:
       - name: Checkout sources
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@v7
 
       - name: Remove any stale snapshot from self-hosted runner
         run: rm -f snapshot.raw
@@ -257,7 +257,7 @@ jobs:
 
       - name: Restore snapshot from cache
         id: cache-restore
-        uses: actions/cache/restore@v6.1.0
+        uses: actions/cache/restore@v6
         with:
           path: snapshot.raw
           key: try-runtime-snapshot-${{ matrix.runtime.name }}-
@@ -265,7 +265,7 @@ jobs:
 
       - name: Download snapshot artifact
         if: steps.cache-restore.outputs.cache-matched-key == ''
-        uses: actions/download-artifact@v8.0.2
+        uses: actions/download-artifact@v8
         with:
           name: try-runtime-snapshot-${{ matrix.runtime.name }}
 

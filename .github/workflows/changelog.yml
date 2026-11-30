@@ -30,7 +30,7 @@ jobs:
       - name: Get Changed Files
         if: github.event_name == 'pull_request'
         id: changed
-        uses: tj-actions/changed-files@v47.0.6
+        uses: tj-actions/changed-files@v47
         with:
           use_rest_api: true
           files: |
@@ -47,7 +47,7 @@ jobs:
       GITHUB_TOKEN: ${{ github.token }}
     steps:
       - name: Checkout sources
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@v7
 
       # We need to fetch the upstream tags, as they are used to determine the latest release
       - name: "Fetch upstream tags"
