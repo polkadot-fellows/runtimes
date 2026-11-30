@@ -28,10 +28,11 @@ use frame_support::{
 	traits::{EnsureOrigin, Get, Hooks, OnFinalize, OnInitialize, OneSessionHandler},
 	weights::Weight,
 };
-use frame_system::{pallet_prelude::BlockNumberFor, RawOrigin};
+use frame_system::{pallet_prelude::BlockNumberFor, Pallet as System, RawOrigin};
+use pallet_session::Pallet as Session;
 use pallet_validator_collators::{
-	CollatorDraw, DrawnCollators, ExternalValidatorSet, MaxCollators, PendingRotation,
-	RotationState,
+	CollatorDraw, DrawnCollators, ExternalValidatorSet, MaxCollators, Pallet as ValidatorCollators,
+	PendingRotation, RotationState,
 };
 use parachains_runtimes_test_utils::{
 	AccountIdOf, BasicParachainRuntime, ExtBuilder, RuntimeHelper, SessionKeysOf, ValidatorIdOf,
@@ -58,15 +59,11 @@ pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalle
 	AllPalletsWithoutSystem:
 		OnInitialize<BlockNumberFor<Runtime>> + OnFinalize<BlockNumberFor<Runtime>>,
 {
-	type Session<R> = pallet_session::Pallet<R>;
-	type System<R> = frame_system::Pallet<R>;
-	type Helper<R, P> = RuntimeHelper<R, P>;
-
 	let invulnerables: Vec<AccountIdOf<Runtime>> = vec![[4u8; 32].into(), [1u8; 32].into()];
 	let with_keys: AccountIdOf<Runtime> = [2u8; 32].into();
 	let without_keys: AccountIdOf<Runtime> = [3u8; 32].into();
 	let ed = <Runtime as pallet_balances::Config>::ExistentialDeposit::get();
-	let funds = <Runtime as pallet_session::Config>::KeyDeposit::get() + ed + ed;
+	let funds = <Runtime as pallet_session::Config>::KeyDeposit::get() + ed;
 	// Genesis keys are not checked for ownership.
 
 	let mut ext = ExtBuilder::<Runtime>::default()
@@ -101,7 +98,7 @@ pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalle
 			let now: u32 = System::<Runtime>::block_number()
 				.try_into()
 				.unwrap_or_else(|_| panic!("the block number fits a u32"));
-			Helper::<Runtime, AllPalletsWithoutSystem>::run_to_block(
+			RuntimeHelper::<Runtime, AllPalletsWithoutSystem>::run_to_block(
 				now + 2,
 				invulnerables[0].clone(),
 			);
@@ -189,7 +186,6 @@ where
 	ValidatorIdOf<Runtime>: From<AccountIdOf<Runtime>>,
 	BlockNumberFor<Runtime>: From<u32>,
 {
-	type ShouldEnd<R> = <R as pallet_session::Config>::ShouldEndSession;
 	use pallet_session::ShouldEndSession;
 
 	ExtBuilder::<Runtime>::default().build().execute_with(|| {
@@ -199,14 +195,23 @@ where
 			let end = offset + session * period;
 			// WHEN the session period ends
 			// THEN the session rotates, not a block earlier or later
-			assert!(ShouldEnd::<Runtime>::should_end_session(end.into()), "block {end}");
 			assert!(
-				!ShouldEnd::<Runtime>::should_end_session((end - 1).into()),
+				<Runtime as pallet_session::Config>::ShouldEndSession::should_end_session(
+					end.into()
+				),
+				"block {end}"
+			);
+			assert!(
+				!<Runtime as pallet_session::Config>::ShouldEndSession::should_end_session(
+					(end - 1).into()
+				),
 				"block {}",
 				end - 1
 			);
 			assert!(
-				!ShouldEnd::<Runtime>::should_end_session((end + 1).into()),
+				!<Runtime as pallet_session::Config>::ShouldEndSession::should_end_session(
+					(end + 1).into()
+				),
 				"block {}",
 				end + 1
 			);
@@ -264,29 +269,37 @@ pub fn only_asset_hub_sets_the_validator_set<Runtime, LocationToAccountId>(
 		+ From<RawOrigin<AccountIdOf<Runtime>>>,
 	LocationToAccountId: ConvertLocation<AccountIdOf<Runtime>>,
 {
-	type SetOrigin<R> = <R as pallet_validator_collators::Config>::SetOrigin;
-	type Origin<R> = <R as frame_system::Config>::RuntimeOrigin;
-	let as_xcm = |location: Location| Origin::<Runtime>::from(pallet_xcm::Origin::Xcm(location));
+	let as_xcm = |location: Location| {
+		<Runtime as frame_system::Config>::RuntimeOrigin::from(pallet_xcm::Origin::Xcm(location))
+	};
 
 	// GIVEN Asset Hub's location as an XCM origin
 	// WHEN it sets the validator set THEN it is accepted
-	assert!(SetOrigin::<Runtime>::try_origin(as_xcm(asset_hub.clone())).is_ok());
+	assert!(<Runtime as pallet_validator_collators::Config>::SetOrigin::try_origin(as_xcm(
+		asset_hub.clone()
+	))
+	.is_ok());
 
 	// GIVEN any other origin
 	let Some(Parachain(asset_hub_id)) = asset_hub.last() else {
 		panic!("Asset Hub is a sibling parachain")
 	};
 	let sovereign = LocationToAccountId::convert_location(&asset_hub).unwrap();
-	let rejected = [Origin::<Runtime>::from(RawOrigin::Root), as_xcm(Location::parent())]
-		.into_iter()
-		.chain(others.into_iter().map(as_xcm))
-		.chain([
-			cumulus_pallet_xcm::Origin::SiblingParachain((*asset_hub_id).into()).into(),
-			RawOrigin::Signed(sovereign).into(),
-		]);
+	let rejected = [
+		<Runtime as frame_system::Config>::RuntimeOrigin::from(RawOrigin::Root),
+		as_xcm(Location::parent()),
+	]
+	.into_iter()
+	.chain(others.into_iter().map(as_xcm))
+	.chain([
+		cumulus_pallet_xcm::Origin::SiblingParachain((*asset_hub_id).into()).into(),
+		RawOrigin::Signed(sovereign).into(),
+	]);
 	for origin in rejected {
 		// WHEN it sets the validator set THEN it is rejected
-		assert!(SetOrigin::<Runtime>::try_origin(origin).is_err());
+		assert!(
+			<Runtime as pallet_validator_collators::Config>::SetOrigin::try_origin(origin).is_err()
+		);
 	}
 }
 
@@ -303,7 +316,8 @@ fn set_validators<Runtime: pallet_validator_collators::Config>(
 	}
 }
 
-/// `rejected_by_call` passes the barrier and the call rejects its origin.
+/// `rejected_by_call` is a location whose unpaid messages pass the barrier but cannot set the
+/// validators.
 pub fn asset_hub_message_sets_the_validator_set_unpaid<Runtime, XcmConfig>(
 	mut ext: TestExternalities,
 	asset_hub: Location,
@@ -370,8 +384,6 @@ pub fn report_reaches_asset_hub_as_an_unpaid_transact<Runtime, OutboundMessages>
 	ValidatorIdOf<Runtime>: From<AccountIdOf<Runtime>>,
 	AccountIdOf<Runtime>: From<[u8; 32]>,
 {
-	type System<R> = frame_system::Pallet<R>;
-	type ValidatorCollators<R> = pallet_validator_collators::Pallet<R>;
 	let alice = AccountIdOf::<Runtime>::from([1u8; 32]);
 	let invulnerable = AccountIdOf::<Runtime>::from([9u8; 32]);
 	let Some(Parachain(asset_hub_id)) = asset_hub.last().cloned() else {
