@@ -555,9 +555,10 @@ impl pallet_staking_async::OnEraStart<AccountId> for AnnounceValidatorSet {
 	}
 }
 
-// Every chain in `ValidatorCollatorChains` decodes this encoding. The emulated tests of each of
-// them call `validator_collators::validator_set_of_asset_hub_decodes` of
-// `polkadot-system-integration-tests-common`, which fails if it drifts.
+// Every chain in `ValidatorCollatorChains` decodes this encoding. Each of them must call
+// `validator_set_of_asset_hub_decodes` of
+// `polkadot_system_emulated_common_tests::validator_collators` from its emulated tests, which
+// fails if it drifts.
 #[derive(Encode)]
 enum ReceivingChainPallets {
 	// index of `ValidatorCollators` on every receiving chain.

@@ -48,8 +48,8 @@ polkadot-runtime-constants = { workspace = true, default-features = true }
 polkadot-runtime = { workspace = true }
 integration-tests-helpers = { workspace = true }
 people-polkadot-runtime = { workspace = true }
+polkadot-system-emulated-common-tests = { workspace = true }
 polkadot-system-emulated-network = { workspace = true }
-polkadot-system-integration-tests-common = { workspace = true }
 
 [features]
 runtime-benchmarks = [
@@ -78,8 +78,8 @@ runtime-benchmarks = [
 	"polkadot-runtime-common/runtime-benchmarks",
 	"polkadot-runtime-constants/runtime-benchmarks",
 	"polkadot-runtime/runtime-benchmarks",
+	"polkadot-system-emulated-common-tests/runtime-benchmarks",
 	"polkadot-system-emulated-network/runtime-benchmarks",
-	"polkadot-system-integration-tests-common/runtime-benchmarks",
 	"sp-runtime/runtime-benchmarks",
 	"xcm-executor/runtime-benchmarks",
 	"xcm-runtime-apis/runtime-benchmarks",

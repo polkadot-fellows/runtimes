@@ -15,7 +15,7 @@
 
 use crate::*;
 use people_polkadot_runtime::ReportBlocksToAssetHub;
-use polkadot_system_integration_tests_common::validator_collators as shared;
+use polkadot_system_emulated_common_tests::validator_collators as shared;
 
 #[test]
 fn era_start_on_asset_hub_reaches_the_chain_without_drawing_collators_under_no_cap() {

@@ -15,8 +15,9 @@
 
 //! Test cases for the chains where validators collate through `pallet-validator-collators`.
 //!
-//! A chain in `ValidatorCollatorChains` of Asset Hub calls every function from a `#[test]` of its
-//! emulated test crate.
+//! A chain in `ValidatorCollatorChains` of Asset Hub must call every function from a `#[test]` of
+//! its emulated test crate. The functions that exchange XCM with Asset Hub require `C` on
+//! `PolkadotMockNet`, the network of that Asset Hub.
 
 use asset_hub_polkadot_runtime::{
 	governance::pallet_custom_origins::Origin as AssetHubOrigin,
@@ -50,7 +51,7 @@ type CallOf<C> = <RuntimeOf<C> as frame_system::Config>::RuntimeCall;
 type OriginOf<C> = <RuntimeOf<C> as frame_system::Config>::RuntimeOrigin;
 type EventOf<C> = <RuntimeOf<C> as frame_system::Config>::RuntimeEvent;
 
-/// Asset Hub sends its validator set to `C` and credits the blocks `C` reports.
+/// Asset Hub sends its validator set to `C` and accepts the blocks `C` reports.
 fn assert_listed_by_asset_hub<C: Parachain>() {
 	let para_id = C::para_id();
 	assert!(
@@ -59,7 +60,7 @@ fn assert_listed_by_asset_hub<C: Parachain>() {
 	);
 }
 
-/// The events of pallet `E` in the current block of the chain.
+/// The events of pallet `E` since the last block of the chain ended.
 fn events_of<R: frame_system::Config, E>() -> Vec<E>
 where
 	R::RuntimeEvent: TryInto<E>,
@@ -194,14 +195,15 @@ where
 	});
 }
 
-/// `C` caches the relay chain epoch randomness from the block after it is missing.
+/// `C` caches the relay chain epoch randomness in the block after one with none cached. Asset Hub
+/// runs it too, so it does not require `C` in `ValidatorCollatorChains`.
 pub fn relay_epoch_randomness_is_cached_from_the_next_block<C>()
 where
 	C: Parachain,
 	RuntimeOf<C>: pallet_validator_collators::Config,
 {
 	// GIVEN `C` has no cached relay chain epoch randomness
-	C::execute_with(|| pallet_validator_collators::EpochRandomness::<RuntimeOf<C>>::kill());
+	C::execute_with(pallet_validator_collators::EpochRandomness::<RuntimeOf<C>>::kill);
 
 	// WHEN the next block processes its relay chain state proof
 	// THEN the pallet, wired as `OnSystemEvent`, caches the randomness, which is a zero value in
@@ -286,7 +288,8 @@ where
 
 /// The largest report `C` sends decodes on Asset Hub as `report_authored_blocks`.
 ///
-/// `encoded_report` is the encoded Asset Hub call that `C` sends to report a list of blocks.
+/// `encoded_report` is the encoded Asset Hub call that `C` sends to report a list of blocks. It
+/// must be the one of the runtime of `C`, nothing checks it.
 pub fn report_decodes_on_asset_hub<C: Parachain>(
 	encoded_report: impl Fn(&[(AccountId, u32)]) -> Vec<u8>,
 ) {

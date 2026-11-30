@@ -533,8 +533,8 @@ impl pallet_validator_collators::Config for Runtime {
 }
 
 // The Asset Hub Polkadot runtime decodes this encoding. This chain's emulated tests call
-// `validator_collators::report_decodes_on_asset_hub` of
-// `polkadot-system-integration-tests-common`, which fails if it drifts.
+// `report_decodes_on_asset_hub` of
+// `polkadot_system_emulated_common_tests::validator_collators`, which fails if it drifts.
 #[derive(Encode)]
 enum AssetHubRuntimePallets {
 	// index of `StakingPointsConverter` in the Asset Hub Polkadot runtime.

@@ -1672,8 +1672,8 @@ dependencies = [
  "polkadot-runtime",
  "polkadot-runtime-common",
  "polkadot-runtime-constants",
+ "polkadot-system-emulated-common-tests",
  "polkadot-system-emulated-network",
- "polkadot-system-integration-tests-common",
  "sp-runtime 50.0.0",
  "sp-tracing",
  "staging-xcm",
@@ -3209,8 +3209,8 @@ dependencies = [
  "pallet-xcm",
  "parachains-common",
  "people-polkadot-runtime",
+ "polkadot-system-emulated-common-tests",
  "polkadot-system-emulated-network",
- "polkadot-system-integration-tests-common",
  "staging-xcm",
  "staging-xcm-executor",
 ]
@@ -13409,8 +13409,8 @@ dependencies = [
  "polkadot-runtime",
  "polkadot-runtime-common",
  "polkadot-runtime-constants",
+ "polkadot-system-emulated-common-tests",
  "polkadot-system-emulated-network",
- "polkadot-system-integration-tests-common",
  "sp-io 50.0.0",
  "sp-runtime 50.0.0",
  "staging-xcm",
@@ -14111,22 +14111,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "polkadot-system-emulated-network"
-version = "1.0.0"
-dependencies = [
- "asset-hub-polkadot-emulated-chain",
- "bridge-hub-polkadot-emulated-chain",
- "bulletin-polkadot-emulated-chain",
- "collectives-polkadot-emulated-chain",
- "coretime-polkadot-emulated-chain",
- "emulated-integration-tests-common",
- "penpal-emulated-chain",
- "people-polkadot-emulated-chain",
- "polkadot-emulated-chain",
-]
-
-[[package]]
-name = "polkadot-system-integration-tests-common"
+name = "polkadot-system-emulated-common-tests"
 version = "1.0.0"
 dependencies = [
  "asset-hub-polkadot-runtime",
@@ -14147,6 +14132,21 @@ dependencies = [
  "sp-keyring",
  "sp-staking",
  "staging-xcm",
+]
+
+[[package]]
+name = "polkadot-system-emulated-network"
+version = "1.0.0"
+dependencies = [
+ "asset-hub-polkadot-emulated-chain",
+ "bridge-hub-polkadot-emulated-chain",
+ "bulletin-polkadot-emulated-chain",
+ "collectives-polkadot-emulated-chain",
+ "coretime-polkadot-emulated-chain",
+ "emulated-integration-tests-common",
+ "penpal-emulated-chain",
+ "people-polkadot-emulated-chain",
+ "polkadot-emulated-chain",
 ]
 
 [[package]]

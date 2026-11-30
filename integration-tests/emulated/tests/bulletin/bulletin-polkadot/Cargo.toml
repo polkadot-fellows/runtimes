@@ -29,8 +29,8 @@ people-polkadot-runtime = { workspace = true }
 indiv-support = { workspace = true, default-features = true }
 indiv-pallet-resources = { workspace = true, default-features = true }
 pallet-bulletin-transaction-storage = { workspace = true, default-features = true }
+polkadot-system-emulated-common-tests = { workspace = true }
 polkadot-system-emulated-network = { workspace = true }
-polkadot-system-integration-tests-common = { workspace = true }
 
 [features]
 runtime-benchmarks = [
@@ -46,8 +46,8 @@ runtime-benchmarks = [
 	"pallet-xcm/runtime-benchmarks",
 	"parachains-common/runtime-benchmarks",
 	"people-polkadot-runtime/runtime-benchmarks",
+	"polkadot-system-emulated-common-tests/runtime-benchmarks",
 	"polkadot-system-emulated-network/runtime-benchmarks",
-	"polkadot-system-integration-tests-common/runtime-benchmarks",
 	"xcm-executor/runtime-benchmarks",
 	"xcm/runtime-benchmarks",
 ]

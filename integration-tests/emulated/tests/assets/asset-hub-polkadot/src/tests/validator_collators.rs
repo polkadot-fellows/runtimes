@@ -14,7 +14,7 @@
 // limitations under the License.
 
 use crate::*;
-use polkadot_system_integration_tests_common::validator_collators as shared;
+use polkadot_system_emulated_common_tests::validator_collators as shared;
 
 #[test]
 fn relay_epoch_randomness_is_cached_from_the_next_block() {

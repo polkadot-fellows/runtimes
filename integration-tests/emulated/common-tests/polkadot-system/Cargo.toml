@@ -1,5 +1,5 @@
 [package]
-name = "polkadot-system-integration-tests-common"
+name = "polkadot-system-emulated-common-tests"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
