@@ -523,6 +523,10 @@ pub mod pallet {
 		PotSwept { who: T::AccountId, amount: u128 },
 		/// Unclaimed on-demand revenue was cleared from the on-demand pallet's record.
 		OnDemandRevenueCleared { amount: u128 },
+		/// The total issuance no longer equals the balance this pallet recorded as kept: something
+		/// else minted or burned balance after `AccountsInit`. Emitted in every block while they
+		/// differ, except while paused.
+		IssuanceMismatch { kept: u128, total_issuance: u128 },
 	}
 
 	#[pallet::hooks]
@@ -724,16 +728,18 @@ pub mod pallet {
 		/// Execute one block of the stage machine.
 		// TODO(ahm-v2): proper benchmark
 		fn progress_migration(now: BlockNumberFor<T>) -> Weight {
+			if Paused::<T>::get() {
+				return T::DbWeight::get().reads(1);
+			}
 			let stage = RcMigrationStage::<T>::get();
 			// `AccountsInit` sets `kept`, so the check starts after it. A rewind to the warm-up
-			// lets XCM change the issuance until `AccountsInit` runs again.
+			// lets XCM change the issuance until `AccountsInit` runs again. The check waits out a
+			// pause, so a long one does not repeat its event every block; the first block after
+			// the pause reports any change made during it.
 			if stage.phase() == MigrationPhase::DataMigration &&
 				!matches!(stage, MigrationStage::AccountsInit)
 			{
 				Self::check_kept_equals_issuance();
-			}
-			if Paused::<T>::get() {
-				return T::DbWeight::get().reads(4);
 			}
 			match stage {
 				// The scheduled start is compared against the clock, which at `on_initialize` still
@@ -934,12 +940,18 @@ pub mod pallet {
 		}
 
 		/// Check that `RcMigratedBalance::kept` equals total issuance, as required by the invariant
-		/// at the `AccountsInit` arm of `progress_migration`. A mismatch is logged and triggers a
-		/// debug assertion. The check cannot identify or fix its cause.
+		/// at the `AccountsInit` arm of `progress_migration`. A mismatch emits
+		/// [`Event::IssuanceMismatch`], is logged and triggers a debug assertion. On-chain builds
+		/// drop the log and the assertion, so there only the event reports it. The check cannot
+		/// identify or fix its cause.
 		fn check_kept_equals_issuance() {
 			let Ok(migrated) = RcMigratedBalance::<T>::try_get() else { return };
 			let issuance = pallet_balances::TotalIssuance::<T>::get();
 			if migrated.kept != issuance {
+				Self::deposit_event(Event::IssuanceMismatch {
+					kept: migrated.kept,
+					total_issuance: issuance,
+				});
 				log::error!(
 					target: LOG_TARGET,
 					"Total issuance changed without this pallet recording it: kept {}, total \
