@@ -458,8 +458,8 @@ pub fn dmp_sink<P: Para>(
 /// Walk both chains from `Pending` to `MigrationDone` over their real queues.
 ///
 /// The data stages get at most `max_blocks` relay-chain blocks. Deliver their messages to Coretime
-/// and the destinations in `others`. After the cool-off, deliver the unlock signal to Coretime,
-/// then run the manager reap and deliver its payout.
+/// and the destinations in `others`. After the cool-off, run the manager reap and deliver its
+/// payout, then deliver the unlock signal to Coretime.
 ///
 /// `probe_rc` runs inside the relay chain at every stage the walk passes, `probe_ct` inside the
 /// Coretime chain at each of its stages. Each probe runs in a storage layer that is rolled back,
@@ -566,26 +566,16 @@ pub fn walk_migration(
 	};
 	ct.execute_with(drain_dmp::<CoretimePara>);
 
-	// Coretime can end its lockdown as soon as the cool-off elapses.
-	let dmp = rc.execute_with(|| {
+	// The relay reaps the manager while Coretime is still locked.
+	let to_others: Vec<_> = rc.execute_with(|| {
 		set_block_number_rc(cool_off_end - 1);
 		next_block_rc();
 		assert_eq!(rc_stage(), RcStage::ReapManager { retries: 0 });
 		probe_rc();
-		take_dmp(ct_para)
-	});
-	ct.execute_with(|| {
-		enqueue_dmp::<CoretimePara>(dmp);
-		next_block_para::<CoretimePara>();
-		assert_eq!(ct_stage(), CtStage::MigrationDone);
-		probe_ct();
-	});
-
-	// The next relay block reaps the manager and sends its balance to Asset Hub.
-	let to_others: Vec<_> = rc.execute_with(|| {
 		next_block_rc();
-		assert_eq!(rc_stage(), RcStage::MigrationDone);
+		assert_eq!(rc_stage(), RcStage::SendEndLockdown);
 		probe_rc();
+		assert!(take_dmp(ct_para).is_empty());
 		other_paras.iter().map(|para| take_dmp(*para)).collect()
 	});
 	for ((_, deliver), dmp) in others.iter_mut().zip(to_others) {
@@ -593,6 +583,20 @@ pub fn walk_migration(
 			deliver(dmp);
 		}
 	}
+
+	let dmp = rc.execute_with(|| {
+		next_block_rc();
+		assert_eq!(rc_stage(), RcStage::MigrationDone);
+		probe_rc();
+		take_dmp(ct_para)
+	});
+	ct.execute_with(|| {
+		assert_eq!(ct_stage(), CtStage::DataMigrationOngoing);
+		enqueue_dmp::<CoretimePara>(dmp);
+		next_block_para::<CoretimePara>();
+		assert_eq!(ct_stage(), CtStage::MigrationDone);
+		probe_ct();
+	});
 }
 
 /// Run blocks on parachain `P` until its downward queue has nothing left to process. Pages that

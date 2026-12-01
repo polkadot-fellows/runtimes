@@ -235,9 +235,7 @@ pub enum MigrationStage<AccountId, BlockNumber, Moment> {
 	},
 	/// Burn the audited issuance that no account holds.
 	TiCorrection,
-	/// Wait for the cool-off to end, then tell the Coretime chain to end its lockdown. Retry a
-	/// failed send on the next unpaused block. Once the signal is sent, enter
-	/// [`Self::ReapManager`].
+	/// Wait for the cool-off to end before reaping the manager.
 	CoolOff {
 		/// The block number at which the post migration cool-off period will end. It is absolute
 		/// and a pause does not move it.
@@ -245,11 +243,13 @@ pub enum MigrationStage<AccountId, BlockNumber, Moment> {
 	},
 	/// Burn the manager's free balance and teleport it to Asset Hub. If the initial attempt and
 	/// all [`Config::MaxManagerReapRetries`] retries fail, leave the balance on the Relay Chain.
-	/// In either case, clear [`Manager`] and advance to [`Self::MigrationDone`].
+	/// In either case, clear [`Manager`] and advance to [`Self::SendEndLockdown`].
 	ReapManager {
 		/// Retry number for this attempt. Zero is the initial attempt.
 		retries: u32,
 	},
+	/// Tell Coretime to end its lockdown. Retry a failed send on the next unpaused block.
+	SendEndLockdown,
 	/// The migration is done.
 	MigrationDone,
 }
@@ -265,7 +265,7 @@ pub enum MigrationPhase {
 	/// been told to start and only [`Config::IntraMigrationCalls`] pass. Inbound messages and
 	/// teleports still execute, so what other chains sent before the start drains.
 	WarmUp,
-	/// [`MigrationStage::AccountsInit`] through [`MigrationStage::ReapManager`]: the data is
+	/// [`MigrationStage::AccountsInit`] through [`MigrationStage::SendEndLockdown`]: the data is
 	/// snapshotted and sent to the Coretime chain. Inbound messages are refused unless they come
 	/// from the Coretime chain or Asset Hub, and no teleport is trusted.
 	DataMigration,
@@ -571,8 +571,8 @@ pub mod pallet {
 		ManagerReaped { who: T::AccountId, amount: u128 },
 		/// The manager reap rolled back. The next unpaused block will make the numbered retry.
 		ManagerReapRetryScheduled { retry: u32, error: DispatchError },
-		/// The final reap attempt rolled back. The migration finished and cleared the manager
-		/// role, leaving the account's balance on the Relay Chain.
+		/// The final reap attempt rolled back. The relay cleared the manager role and left the
+		/// account's balance on the Relay Chain.
 		ManagerReapRetriesExhausted { retries: u32, error: DispatchError },
 	}
 
@@ -932,14 +932,12 @@ pub mod pallet {
 					T::DbWeight::get().reads_writes(2, 2)
 				},
 				MigrationStage::CoolOff { end_at } if now >= end_at => {
-					if Self::send_to_ct(CtMigratorCall::EndLockdown).is_ok() {
-						Self::transition(MigrationStage::ReapManager { retries: 0 });
-					}
-					T::DbWeight::get().reads_writes(3, 3)
+					Self::transition(MigrationStage::ReapManager { retries: 0 });
+					T::DbWeight::get().reads_writes(1, 1)
 				},
 				MigrationStage::ReapManager { retries } => {
 					match with_storage_layer(Self::reap_manager) {
-						Ok(()) => Self::transition(MigrationStage::MigrationDone),
+						Ok(()) => Self::transition(MigrationStage::SendEndLockdown),
 						Err(error) => {
 							log::error!(target: LOG_TARGET, "Reaping the manager failed: {error:?}");
 							if retries < T::MaxManagerReapRetries::get() {
@@ -957,11 +955,17 @@ pub mod pallet {
 									retries,
 									error,
 								});
-								Self::transition(MigrationStage::MigrationDone);
+								Self::transition(MigrationStage::SendEndLockdown);
 							}
 						},
 					}
 					T::DbWeight::get().reads_writes(9, 9)
+				},
+				MigrationStage::SendEndLockdown => {
+					if Self::send_to_ct(CtMigratorCall::EndLockdown).is_ok() {
+						Self::transition(MigrationStage::MigrationDone);
+					}
+					T::DbWeight::get().reads_writes(3, 3)
 				},
 				// Waiting on the clock or a block height.
 				MigrationStage::Scheduled { .. } |

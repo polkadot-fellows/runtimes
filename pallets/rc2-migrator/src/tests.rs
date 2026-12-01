@@ -66,7 +66,12 @@ fn all_stages() -> Vec<Stage> {
 	]
 	.into_iter()
 	.chain(data_stages())
-	.chain([Stage::CoolOff { end_at: 10 }, Stage::ReapManager { retries: 0 }, Stage::MigrationDone])
+	.chain([
+		Stage::CoolOff { end_at: 10 },
+		Stage::ReapManager { retries: 0 },
+		Stage::SendEndLockdown,
+		Stage::MigrationDone,
+	])
 	.collect()
 }
 
@@ -428,22 +433,25 @@ fn cool_off_holds_for_its_period_and_then_finishes() {
 		assert_stage(Stage::CoolOff { end_at });
 		assert_eq!(sent().len(), 0);
 
-		// WHEN it elapses. THEN the relay signals Coretime and enters the manager reap stage.
+		// WHEN it elapses. THEN the relay enters the manager reap stage.
 		run_blocks(1);
 		assert_stage(Stage::ReapManager { retries: 0 });
-		assert_eq!(sent().len(), 1);
-		assert_eq!(sent_call(0), CtRuntimeCall::CtMigrator(CtMigratorCall::EndLockdown));
+		assert!(sent().is_empty());
 
-		// With no manager, the next block finishes the migration.
+		// With no manager, only the signal remains.
+		run_blocks(1);
+		assert_stage(Stage::SendEndLockdown);
+		assert!(sent().is_empty());
+		assert!(reaped_events().is_empty());
 		run_blocks(1);
 		assert_stage(Stage::MigrationDone);
 		assert_eq!(sent().len(), 1);
-		assert!(reaped_events().is_empty());
+		assert_eq!(sent_call(0), CtRuntimeCall::CtMigrator(CtMigratorCall::EndLockdown));
 	});
 }
 
 #[test]
-fn a_failed_send_leaves_the_stage_alone_for_a_retry() {
+fn a_failed_start_signal_leaves_the_migration_scheduled_for_a_retry() {
 	// GIVEN a scheduled migration and a router that refuses everything.
 	new_test_ext().execute_with(|| {
 		let start = now_ms() + BLOCK_TIME_MS;
@@ -466,22 +474,6 @@ fn a_failed_send_leaves_the_stage_alone_for_a_retry() {
 		run_blocks(1);
 		assert_stage(Stage::WaitingForCt);
 		assert_eq!(sent().len(), 1);
-
-		// GIVEN a machine in its verification window. WHEN the completion signal is the one that
-		// cannot be sent. THEN the window stays open rather than closing on a signal the Coretime
-		// chain never received.
-		let end_at = System::block_number() + COOL_OFF;
-		set_stage(Stage::CoolOff { end_at });
-		SendFails::set(true);
-		run_blocks(COOL_OFF + 5);
-		assert_stage(Stage::CoolOff { end_at });
-		assert_eq!(sent().len(), 1);
-
-		// WHEN the router recovers. THEN the completion goes out and the reap can start.
-		SendFails::set(false);
-		run_blocks(1);
-		assert_stage(Stage::ReapManager { retries: 0 });
-		assert_eq!(sent_call(1), CtRuntimeCall::CtMigrator(CtMigratorCall::EndLockdown));
 	});
 }
 
@@ -510,7 +502,7 @@ fn reaped_events() -> Vec<(AccountId, u128)> {
 }
 
 #[test]
-fn the_manager_is_reaped_after_the_end_lockdown_signal() {
+fn retrying_end_lockdown_does_not_repeat_the_manager_payout() {
 	new_test_ext().execute_with(|| {
 		// GIVEN a manager with balance, in the cool-off.
 		fund(&ALICE, 100);
@@ -523,16 +515,16 @@ fn the_manager_is_reaped_after_the_end_lockdown_signal() {
 		assert_eq!(Manager::<Test>::get(), Some(ALICE));
 		assert!(sent().is_empty());
 
-		// The relay queues EndLockdown while the manager is still funded.
+		// The manager stays funded through the cool-off.
 		run_blocks(1);
 		assert_stage(Stage::ReapManager { retries: 0 });
-		assert_eq!(sent().len(), 1);
-		assert_eq!(sent_call(0), CtRuntimeCall::CtMigrator(CtMigratorCall::EndLockdown));
+		assert!(sent().is_empty());
 		assert_eq!(free(&ALICE), 100);
 		assert_eq!(Manager::<Test>::get(), Some(ALICE));
 
 		// The next block burns the manager's balance, teleports it and clears the role.
 		run_blocks(1);
+		assert_stage(Stage::SendEndLockdown);
 		assert!(!frame_system::Account::<Test>::contains_key(&ALICE));
 		assert_eq!(Manager::<Test>::get(), None);
 		assert_eq!(reaped_events(), vec![(ALICE, 100)]);
@@ -541,9 +533,19 @@ fn the_manager_is_reaped_after_the_end_lockdown_signal() {
 			RcMigratedBalance::<Test>::get(),
 			MigratedBalances { kept: 0, ah_free: 100, ..Default::default() }
 		);
-		assert_eq!(sent().len(), 2);
-		assert_eq!(sent()[1], teleport(&[(ALICE, 100)]));
+		assert_eq!(sent(), vec![teleport(&[(ALICE, 100)])]);
+
+		SendFails::set(true);
+		run_blocks(3);
+		assert_stage(Stage::SendEndLockdown);
+		assert_eq!(sent(), vec![teleport(&[(ALICE, 100)])]);
+		SendFails::set(false);
+		run_blocks(1);
 		assert_stage(Stage::MigrationDone);
+		run_blocks(1);
+		assert_eq!(reaped_events(), vec![(ALICE, 100)]);
+		assert_eq!(sent().len(), 2);
+		assert_eq!(sent_call(1), CtRuntimeCall::CtMigrator(CtMigratorCall::EndLockdown));
 	});
 }
 
@@ -554,9 +556,12 @@ fn a_manager_with_nothing_left_is_cleared_without_a_teleport() {
 		cool_off_with_manager();
 
 		run_blocks(COOL_OFF + 1);
-		assert_stage(Stage::MigrationDone);
+		assert_stage(Stage::SendEndLockdown);
 		assert_eq!(Manager::<Test>::get(), None);
 		assert_eq!(reaped_events(), vec![(ALICE, 0)]);
+		assert!(sent().is_empty());
+		run_blocks(1);
+		assert_stage(Stage::MigrationDone);
 		assert_eq!(sent().len(), 1);
 		assert_eq!(sent_call(0), CtRuntimeCall::CtMigrator(CtMigratorCall::EndLockdown));
 	});
@@ -577,15 +582,14 @@ fn a_failed_burn_can_reap_the_manager_on_retry() {
 		assert_eq!(Manager::<Test>::get(), Some(ALICE));
 		assert_eq!(total_issuance(), 100);
 		assert!(reaped_events().is_empty());
-		assert_eq!(sent().len(), 1);
-		assert_eq!(sent_call(0), CtRuntimeCall::CtMigrator(CtMigratorCall::EndLockdown));
+		assert!(sent().is_empty());
 
 		// WHEN the reference is gone. THEN the next block reaps the manager.
 		frame_system::Pallet::<Test>::dec_consumers(&ALICE);
 		run_blocks(1);
-		assert_stage(Stage::MigrationDone);
+		assert_stage(Stage::SendEndLockdown);
 		assert_eq!(reaped_events(), vec![(ALICE, 100)]);
-		assert_eq!(sent()[1], teleport(&[(ALICE, 100)]));
+		assert_eq!(sent(), vec![teleport(&[(ALICE, 100)])]);
 	});
 }
 
@@ -613,6 +617,7 @@ fn a_failed_send_rolls_the_reap_back_for_a_retry() {
 		assert_eq!(Manager::<Test>::get(), Some(ALICE));
 		assert_eq!(RcMigratedBalance::<Test>::get(), migrated);
 		assert!(reaped_events().is_empty());
+		assert!(sent().is_empty());
 
 		// Paused blocks leave the retry available for when the router recovers.
 		assert_ok!(Rc2Migrator::pause_migration(RuntimeOrigin::signed(ALICE)));
@@ -621,9 +626,8 @@ fn a_failed_send_rolls_the_reap_back_for_a_retry() {
 		SendFails::set(false);
 		assert_ok!(Rc2Migrator::resume_migration(RuntimeOrigin::signed(ALICE)));
 		run_blocks(1);
-		assert_stage(Stage::MigrationDone);
-		assert_eq!(sent().len(), 2);
-		assert_eq!(sent()[1], teleport(&[(ALICE, 100)]));
+		assert_stage(Stage::SendEndLockdown);
+		assert_eq!(sent(), vec![teleport(&[(ALICE, 100)])]);
 		assert_eq!(reaped_events(), vec![(ALICE, 100)]);
 	});
 }
@@ -650,20 +654,24 @@ fn exhausting_manager_reap_retries_finishes_with_the_balance_on_the_relay() {
 			}
 
 			run_blocks(1);
-			assert_stage(Stage::MigrationDone);
+			assert_stage(Stage::SendEndLockdown);
 			expected_events
 				.push(Event::ManagerReapRetriesExhausted { retries: max_retries, error });
 			expected_events.push(Event::StageTransition {
 				old: Stage::ReapManager { retries: max_retries },
-				new: Stage::MigrationDone,
+				new: Stage::SendEndLockdown,
 			});
-			SendFails::set(false);
 			run_blocks(2);
+			assert_stage(Stage::SendEndLockdown);
+			assert!(sent().is_empty());
 			assert_eq!(System::read_events_for_pallet::<Event<Test>>(), expected_events);
 			assert_eq!(Manager::<Test>::get(), None);
 			assert_eq!(free(&ALICE), 100);
 			assert_eq!(total_issuance(), 100);
 			assert_eq!(RcMigratedBalance::<Test>::get(), migrated);
+			SendFails::set(false);
+			run_blocks(1);
+			assert_stage(Stage::MigrationDone);
 			assert_eq!(sent().len(), 1);
 			assert_eq!(sent_call(0), CtRuntimeCall::CtMigrator(CtMigratorCall::EndLockdown));
 		});
@@ -873,6 +881,8 @@ fn the_machine_runs_from_pending_to_done() {
 		run_blocks(COOL_OFF);
 		assert_stage(Stage::ReapManager { retries: 0 });
 		run_blocks(1);
+		assert_stage(Stage::SendEndLockdown);
+		run_blocks(1);
 
 		// THEN the migration is done, and the two signals it sent are the start and the
 		// completion, in that order.
@@ -896,6 +906,7 @@ fn the_machine_runs_from_pending_to_done() {
 		path.extend([
 			Stage::CoolOff { end_at },
 			Stage::ReapManager { retries: 0 },
+			Stage::SendEndLockdown,
 			Stage::MigrationDone,
 		]);
 		let expected: Vec<(Stage, Stage)> =
@@ -931,7 +942,7 @@ fn the_scheduled_windows_are_the_ones_the_machine_holds_for() {
 		run_blocks(short_cool_off);
 		assert_stage(Stage::ReapManager { retries: 0 });
 		run_blocks(1);
-		assert_stage(Stage::MigrationDone);
+		assert_stage(Stage::SendEndLockdown);
 	});
 }
 
@@ -989,7 +1000,8 @@ fn the_stage_predicates_say_what_their_consumers_need() {
 			Stage::SweepDust { .. } |
 			Stage::TiCorrection |
 			Stage::CoolOff { .. } |
-			Stage::ReapManager { .. } => MigrationPhase::DataMigration,
+			Stage::ReapManager { .. } |
+			Stage::SendEndLockdown => MigrationPhase::DataMigration,
 			Stage::MigrationDone => MigrationPhase::Done,
 		}
 	}
@@ -1016,6 +1028,7 @@ fn the_stage_predicates_say_what_their_consumers_need() {
 		Stage::TiCorrection,
 		Stage::CoolOff { end_at: 10 },
 		Stage::ReapManager { retries: 0 },
+		Stage::SendEndLockdown,
 		Stage::MigrationDone,
 	];
 
@@ -1061,7 +1074,8 @@ fn each_stage_allows_only_its_own_call_set() {
 				Stage::SweepDust { .. } |
 				Stage::TiCorrection |
 				Stage::CoolOff { .. } |
-				Stage::ReapManager { .. } => INTRA_MIGRATION,
+				Stage::ReapManager { .. } |
+				Stage::SendEndLockdown => INTRA_MIGRATION,
 				Stage::MigrationDone => POST_MIGRATION,
 			};
 
