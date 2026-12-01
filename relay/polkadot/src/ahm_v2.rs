@@ -46,17 +46,13 @@ parameter_types! {
 	/// The pot of the retired `pallet-dap-satellite`. Its old id is `dap/satl`; the replacement
 	/// uses `acf/dott` as of paritytech/polkadot-sdk#11881.
 	pub const DapSatellitePalletId: PalletId = PalletId(*b"dap/satl");
-	/// The id Asset Hub's DAP staging account is derived from. It must equal
-	/// `sp_dap::DAP_PALLET_ID`, which `pallet_dap::staging_account()` uses whatever the runtime's
-	/// `PalletId` is.
-	pub const DapPalletId: PalletId = PalletId(*b"dap/buff");
-	/// The DAP staging account on Asset Hub, the same account as `DapStagingLocation` in the
-	/// system parachain constants.
+	/// The DAP staging account on Asset Hub, derived like `DapStagingLocation` in the system
+	/// parachain constants.
 	///
 	/// Moved to the staging account rather than the buffer since the pallet eventually correctly
 	/// marks them as inactive when it moves them from staging into the buffer.
 	pub SweepBeneficiary: AccountId =
-		DapPalletId::get().into_sub_account_truncating(sp_dap::DAP_STAGING_ACCOUNT_ID);
+		sp_dap::DAP_PALLET_ID.into_sub_account_truncating(sp_dap::DAP_STAGING_ACCOUNT_ID);
 }
 
 /// The pots of this chain, left for Sweep.
