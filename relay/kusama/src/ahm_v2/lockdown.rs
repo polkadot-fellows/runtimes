@@ -421,6 +421,14 @@ mod tests {
 		)
 	}
 
+	#[test]
+	fn migration_appends_only_the_signed_transaction_check() {
+		use tuplex::PopBack;
+
+		let _: (DenySignedOnceMigrationStarts<Runtime>, crate::RegularTxExtension) =
+			tx_ext().pop_back();
+	}
+
 	/// Fund `who`, then send `call` signed by `who` through every transaction extension of this
 	/// runtime, signature check aside. Returns whether the transaction was valid, and the fee `who`
 	/// paid.
