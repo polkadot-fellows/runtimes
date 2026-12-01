@@ -14,46 +14,12 @@
 // You should have received a copy of the GNU General Public License
 // along with Polkadot. If not, see <http://www.gnu.org/licenses/>.
 
-//! Repair `pallet-referenda` track bookkeeping that the Asset Hub Migration left inconsistent.
+//! Repairs `pallet-referenda` track bookkeeping that the Asset Hub Migration left inconsistent
+//! (<https://github.com/polkadot-fellows/runtimes/issues/1323>): drops stale `TrackQueue` entries
+//! and frees phantom deciding slots through `one_fewer_deciding`. Idempotent.
 //!
-//! See <https://github.com/polkadot-fellows/runtimes/issues/1323>.
-//!
-//! TODO: Remove this module once it has enacted on both Asset Hubs, see
+//! TODO: Remove once it has enacted on both Asset Hubs, see
 //! <https://github.com/polkadot-fellows/runtimes/issues/1379>.
-//!
-//! # Phantom deciding slots
-//!
-//! The migration turned ongoing referenda whose call could not be mapped to Asset Hub into
-//! `Cancelled` by writing `ReferendumInfoFor` directly. For a referendum that was deciding this
-//! skipped `note_one_fewer_deciding`, so its slot was never released, and `DecidingCount` was then
-//! copied from the relay chain unchanged. Each such track counts one deciding referendum more than
-//! it has, for good: Kusama Asset Hub track 1 and Polkadot Asset Hub track 32 today.
-//!
-//! # Stale queue entries
-//!
-//! `cancel` and `kill` do not remove a queued referendum from `TrackQueue`, and
-//! `one_fewer_deciding` does not write back a queue it drained to empty. Polkadot #693, cancelled
-//! on the relay chain while queued, was carried into Asset Hub's `TrackQueue(0)` this way.
-//! <https://github.com/paritytech/polkadot-sdk/pull/13236> fixes the pallet; this migration cleans
-//! the entry that is already in storage.
-//!
-//! # What the migration does
-//!
-//! 1. Drops every `TrackQueue` entry that is not an `Ongoing` referendum of that track with
-//!    `in_queue` set, and any duplicate.
-//! 2. For each track, frees `DecidingCount - (deciding referenda + pending alarms)` slots by
-//!    calling the pallet's own `one_fewer_deciding`. That starts the best-backed queued referendum
-//!    if there is one, and decrements the count otherwise, exactly as on chain.
-//!
-//! It never raises a count, and running it again changes nothing.
-//!
-//! # Before release
-//!
-//! A slot that governance is already freeing must not be freed here too. The migration counts a
-//! scheduled bare `one_fewer_deciding(track)` as pending, but it cannot see one wrapped in another
-//! call (a whitelisted dispatch, a batch, an XCM `Transact`). If such a call is still to enact when
-//! this runs, both free the slot and the track admits one referendum more than `max_deciding`.
-//! Check that no ongoing referendum or pending call does this.
 
 use alloc::{
 	collections::{btree_map::BTreeMap, btree_set::BTreeSet},
