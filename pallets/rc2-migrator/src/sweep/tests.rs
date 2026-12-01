@@ -15,7 +15,7 @@
 // along with Polkadot. If not, see <http://www.gnu.org/licenses/>.
 
 use crate::{
-	mock::*, BlockLimits, Event, Limits, Manager, MigratedBalances, RcMigratedBalance,
+	mock::*, BlockLimits, Error, Event, Limits, Manager, MigratedBalances, RcMigratedBalance,
 	RcMigrationStage,
 };
 use frame_support::traits::{
@@ -30,7 +30,7 @@ fn at_sweep() {
 		kept: total_issuance(),
 		..Default::default()
 	});
-	RcMigrationStage::<Test>::put(Stage::Sweep);
+	RcMigrationStage::<Test>::put(Stage::Sweep { retries: 0 });
 }
 
 /// `(pot, amount)` of every `PotSwept` event so far.
@@ -106,7 +106,11 @@ fn sweep_retries_when_the_send_fails() {
 
 		// WHEN the stage runs. THEN the burn is rolled back with the send, and the stage stays.
 		run_blocks(1);
-		assert_stage(Stage::Sweep);
+		assert_stage(Stage::Sweep { retries: 1 });
+		System::assert_last_event(
+			Event::SweepRetryScheduled { retry: 1, error: Error::<Test>::XcmSendFailed.into() }
+				.into(),
+		);
 		assert_eq!(free(&pallet_account()), 100);
 		assert_eq!(total_issuance(), 100);
 		assert_eq!(RcMigratedBalance::<Test>::get(), migrated);
@@ -122,10 +126,9 @@ fn sweep_retries_when_the_send_fails() {
 }
 
 #[test]
-fn sweep_holds_while_a_pot_cannot_be_burned() {
+fn sweep_retries_when_a_pot_cannot_be_burned() {
 	new_test_ext().execute_with(|| {
-		// GIVEN two pots with balance, one with a consumer reference, which only the admin can
-		// add to a pot.
+		// GIVEN two pots with balance, one with a consumer reference.
 		let stuck = pallet_account();
 		fund(&stuck, 100);
 		fund(&other_pot(), 250);
@@ -136,7 +139,14 @@ fn sweep_holds_while_a_pot_cannot_be_burned() {
 		// WHEN the stage runs. THEN its burn fails, and the whole stage is rolled back: neither
 		// pot is burned, nothing is sent or recorded, and the stage stays.
 		run_blocks(1);
-		assert_stage(Stage::Sweep);
+		assert_stage(Stage::Sweep { retries: 1 });
+		System::assert_last_event(
+			Event::SweepRetryScheduled {
+				retry: 1,
+				error: sp_runtime::TokenError::FundsUnavailable.into(),
+			}
+			.into(),
+		);
 		assert_eq!(free(&stuck), 100);
 		assert_eq!(free(&other_pot()), 250);
 		assert_eq!(total_issuance(), 350);
@@ -152,6 +162,43 @@ fn sweep_holds_while_a_pot_cannot_be_burned() {
 		assert_eq!(sent(), vec![teleport_to_beneficiary(350)]);
 		assert_eq!(total_issuance(), 0);
 	});
+}
+
+#[test]
+fn sweep_skips_the_pots_after_the_configured_retries() {
+	for max_retries in [0, 2] {
+		new_test_ext().execute_with(|| {
+			MaxSweepRetries::set(max_retries);
+			fund(&pallet_account(), 100);
+			fund(&other_pot(), 250);
+			at_sweep();
+			let migrated = RcMigratedBalance::<Test>::get();
+			SendFails::set(true);
+
+			let error = Error::<Test>::XcmSendFailed.into();
+			let mut expected_events = Vec::new();
+			for retry in 1..=max_retries {
+				run_blocks(1);
+				assert_stage(Stage::Sweep { retries: retry });
+				expected_events.push(Event::SweepRetryScheduled { retry, error });
+			}
+
+			// The final failed attempt rolls back and advances straight to Sweep Dust.
+			run_blocks(1);
+			assert_stage(Stage::SweepDust { last_key: None });
+			expected_events.push(Event::SweepRetriesExhausted { retries: max_retries, error });
+			expected_events.push(Event::StageTransition {
+				old: Stage::Sweep { retries: max_retries },
+				new: Stage::SweepDust { last_key: None },
+			});
+			assert_eq!(System::read_events_for_pallet::<Event<Test>>(), expected_events);
+			assert_eq!(free(&pallet_account()), 100);
+			assert_eq!(free(&other_pot()), 250);
+			assert_eq!(total_issuance(), 350);
+			assert_eq!(RcMigratedBalance::<Test>::get(), migrated);
+			assert!(sent().is_empty());
+		});
+	}
 }
 
 /// `(free, reserved, frozen)` of `who`, and its `(providers, consumers)`.

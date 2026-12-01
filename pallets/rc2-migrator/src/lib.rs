@@ -219,8 +219,12 @@ pub enum MigrationStage<AccountId, BlockNumber, Moment> {
 	HrmpDone,
 	/// Sweep the pallet accounts in [`Config::SweptAccounts`]. Burn each one's free balance and
 	/// teleport the total to [`Config::SweepBeneficiary`] on Asset Hub in one message. A failed
-	/// burn or send rolls back the stage, which is retried in the next block.
-	Sweep,
+	/// burn or send rolls back the whole sweep. If the initial attempt and all
+	/// [`Config::MaxSweepRetries`] retries fail, the migration advances to [`Self::SweepDust`].
+	Sweep {
+		/// Retry number for this attempt. Zero is the initial attempt.
+		retries: u32,
+	},
 	/// Empty the accounts left below the existential deposit, and remove those nothing else
 	/// needs.
 	///
@@ -396,8 +400,12 @@ pub mod pallet {
 		/// The chain's pots. The accounts stage leaves them alone; Sweep empties each one in turn.
 		///
 		/// Each pot must hold only free balance, with no hold, reserve, lock, freeze or consumer
-		/// reference. Sweep cannot burn a pot that has one, and holds until it is gone.
+		/// reference.
 		type SweptAccounts: Get<Vec<Self::AccountId>>;
+
+		/// Maximum retries after the initial pot sweep, one per unpaused block.
+		#[pallet::constant]
+		type MaxSweepRetries: Get<u32>;
 
 		/// The account on Asset Hub that receives swept pot balances and the portion of Asset Hub's
 		/// Relay Chain sovereign balance destined for Asset Hub.
@@ -539,6 +547,15 @@ pub mod pallet {
 		DustSwept { who: T::AccountId, amount: u128, to: T::AccountId },
 		/// Unclaimed on-demand revenue was cleared from the on-demand pallet's record.
 		OnDemandRevenueCleared { amount: u128 },
+		/// The total issuance no longer equals the balance this pallet recorded as kept: something
+		/// else minted or burned balance after `AccountsInit`. Emitted in every block while they
+		/// differ, except while paused.
+		IssuanceMismatch { kept: u128, total_issuance: u128 },
+		/// The pot sweep rolled back. The next unpaused block will make the numbered retry.
+		SweepRetryScheduled { retry: u32, error: DispatchError },
+		/// The pot sweep rolled back after its last attempt. The migration advanced to Sweep Dust
+		/// with the pot balances still on the Relay Chain.
+		SweepRetriesExhausted { retries: u32, error: DispatchError },
 		/// The manager was reaped at the end of the cool-off, and is no longer the manager. Its
 		/// free balance was burned and sent to its account on Asset Hub.
 		ManagerReaped { who: T::AccountId, amount: u128 },
@@ -743,16 +760,18 @@ pub mod pallet {
 		/// Execute one block of the stage machine.
 		// TODO(ahm-v2): proper benchmark
 		fn progress_migration(now: BlockNumberFor<T>) -> Weight {
+			if Paused::<T>::get() {
+				return T::DbWeight::get().reads(1);
+			}
 			let stage = RcMigrationStage::<T>::get();
 			// `AccountsInit` sets `kept`, so the check starts after it. A rewind to the warm-up
-			// lets XCM change the issuance until `AccountsInit` runs again.
+			// lets XCM change the issuance until `AccountsInit` runs again. The check waits out a
+			// pause, so a long one does not repeat its event every block; the first block after
+			// the pause reports any change made during it.
 			if stage.phase() == MigrationPhase::DataMigration &&
 				!matches!(stage, MigrationStage::AccountsInit)
 			{
 				Self::check_kept_equals_issuance();
-			}
-			if Paused::<T>::get() {
-				return T::DbWeight::get().reads(4);
 			}
 			match stage {
 				// The scheduled start is compared against the clock, which at `on_initialize` still
@@ -850,20 +869,34 @@ pub mod pallet {
 					T::DbWeight::get().reads_writes(1, 1)
 				},
 				MigrationStage::HrmpDone => {
-					Self::transition(MigrationStage::Sweep);
+					Self::transition(MigrationStage::Sweep { retries: 0 });
 					T::DbWeight::get().reads_writes(1, 1)
 				},
-				MigrationStage::Sweep => {
+				MigrationStage::Sweep { retries } => {
 					// Burns and the send commit or roll back together.
 					match with_storage_layer(Self::sweep_pots) {
 						Ok(()) => Self::transition(MigrationStage::SweepDust { last_key: None }),
-						Err(e) => {
-							log::error!(target: LOG_TARGET, "Sweep failed, retrying: {e:?}");
+						Err(error) => {
+							log::error!(target: LOG_TARGET, "Sweep failed: {error:?}");
+							if retries < T::MaxSweepRetries::get() {
+								let retry = retries + 1;
+								RcMigrationStage::<T>::put(MigrationStage::Sweep {
+									retries: retry,
+								});
+								Self::deposit_event(Event::SweepRetryScheduled { retry, error });
+							} else {
+								Self::deposit_event(Event::SweepRetriesExhausted {
+									retries,
+									error,
+								});
+								Self::transition(MigrationStage::SweepDust { last_key: None });
+							}
 						},
 					}
 					let pots = T::SweptAccounts::get().len() as u64;
+					// The last failure records both the exhausted retries and the stage transition.
 					T::DbWeight::get()
-						.reads_writes(3, 3)
+						.reads_writes(5, 5)
 						.saturating_add(T::DbWeight::get().reads_writes(6 * pots, 6 * pots))
 				},
 				MigrationStage::SweepDust { last_key } => {
@@ -970,12 +1003,18 @@ pub mod pallet {
 		}
 
 		/// Check that `RcMigratedBalance::kept` equals total issuance, as required by the invariant
-		/// at the `AccountsInit` arm of `progress_migration`. A mismatch is logged and triggers a
-		/// debug assertion. The check cannot identify or fix its cause.
+		/// at the `AccountsInit` arm of `progress_migration`. A mismatch emits
+		/// [`Event::IssuanceMismatch`], is logged and triggers a debug assertion. On-chain builds
+		/// drop the log and the assertion, so there only the event reports it. The check cannot
+		/// identify or fix its cause.
 		fn check_kept_equals_issuance() {
 			let Ok(migrated) = RcMigratedBalance::<T>::try_get() else { return };
 			let issuance = pallet_balances::TotalIssuance::<T>::get();
 			if migrated.kept != issuance {
+				Self::deposit_event(Event::IssuanceMismatch {
+					kept: migrated.kept,
+					total_issuance: issuance,
+				});
 				log::error!(
 					target: LOG_TARGET,
 					"Total issuance changed without this pallet recording it: kept {}, total \

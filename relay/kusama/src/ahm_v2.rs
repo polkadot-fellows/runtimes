@@ -31,7 +31,7 @@ use crate::{
 use alloc::vec::Vec;
 use frame_support::{
 	parameter_types,
-	traits::{Equals, Get},
+	traits::{ConstU32, Equals, Get},
 };
 use frame_system::EnsureRoot;
 use kusama_runtime_constants::{
@@ -85,6 +85,7 @@ impl pallet_rc2_migrator::Config for Runtime {
 	type IntraMigrationCalls = lockdown::CallsEnabledDuringMigration;
 	type PostMigrationCalls = lockdown::CallsEnabledAfterMigration;
 	type SweptAccounts = SweptAccounts;
+	type MaxSweepRetries = ConstU32<50>;
 	type SweepBeneficiary = SweepBeneficiary;
 }
 
