@@ -84,7 +84,7 @@ where
 		// once the migration is over.
 		if origin.as_signer().is_some() &&
 			RcMigrationStage::<T>::get().has_started() &&
-			!(call.is_sub_type().is_some() &&
+			!(IsSubType::<Call<T>>::is_sub_type(call).is_some() &&
 				Pallet::<T>::ensure_admin_or_manager(origin.clone()).is_ok())
 		{
 			return Err(InvalidTransaction::Call.into());
