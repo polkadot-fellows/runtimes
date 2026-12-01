@@ -67,7 +67,7 @@ const LOG_TARGET: &str = "runtime::rc2-migrator";
 /// Per-block limits of the data stages. Set by [`Pallet::set_limits`].
 ///
 /// An item is whatever the stage moves: an account, a proxy entry, a registrar record or an HRMP
-/// deposit.
+/// channel record, which carries the deposits of both sides.
 #[derive(
 	Encode,
 	Decode,

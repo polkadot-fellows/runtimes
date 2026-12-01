@@ -402,6 +402,7 @@ pub fn tagged_remark(tag: u8) -> RuntimeCall {
 pub fn new_test_ext() -> sp_io::TestExternalities {
 	SentXcm::set(vec![]);
 	SendFails::set(false);
+	HrmpRecordsPerBlock::set(200);
 	MockNow::set(BLOCK_TIME_MS);
 
 	let storage = frame_system::GenesisConfig::<Test>::default().build_storage().unwrap();
