@@ -142,9 +142,9 @@ parameter_types! {
 impl parachains_hrmp::Config for Test {
 	type RuntimeOrigin = RuntimeOrigin;
 	type RuntimeEvent = RuntimeEvent;
+	type DepositProvider = Hrmp;
 	type ChannelManager = EnsureRoot<AccountId>;
 	type Currency = Balances;
-	type DepositProvider = Hrmp;
 	type DefaultChannelSizeAndCapacityWithSystem = DefaultChannelSizeAndCapacityWithSystem;
 	type VersionWrapper = ();
 	type WeightInfo = parachains_hrmp::TestWeightInfo;
