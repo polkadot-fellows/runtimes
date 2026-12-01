@@ -1210,12 +1210,9 @@ fn a_trap_the_payout_could_not_pay_is_rejected_and_left_in_pallet_xcm() {
 			AssetTrapRejection::NotNative,
 		);
 
-		// WHEN its claimer is not a relay account, a parachain, or an account or body on one.
-		// THEN it is rejected.
+		// A local body and a location above the relay have no payout mapping.
 		for claimer in [
 			Location::new(0, [Plurality { id: BodyId::Technical, part: BodyPart::Voice }]),
-			Location::new(0, [Parachain(2000), Parachain(2001)]),
-			Location::new(0, [Parachain(2000), PalletInstance(50)]),
 			Location::new(1, [Parachain(2000)]),
 		] {
 			rejected((Here, 10).into(), claimer, AssetTrapRejection::ClaimerNotOnAssetHub);
@@ -1225,7 +1222,20 @@ fn a_trap_the_payout_could_not_pay_is_rejected_and_left_in_pallet_xcm() {
 }
 
 #[test]
-fn a_trap_worth_less_than_asset_hubs_existential_deposit_goes_to_the_dust_beneficiary() {
+fn parachain_claimers_are_relative_to_the_payout_chain() {
+	let path = [Parachain(2000), PalletInstance(50), GeneralIndex(7)];
+	let trap = native_trap(Location::new(0, path), 10);
+	assert_eq!(trap.ah_beneficiary(AH_PARA_ID), Some(Location::new(1, path)));
+	assert_eq!(
+		trap.ah_beneficiary(2000),
+		Some(Location::new(0, [PalletInstance(50), GeneralIndex(7)]))
+	);
+	let asset_hub = native_trap(Parachain(AH_PARA_ID), 10);
+	assert_eq!(asset_hub.ah_beneficiary(AH_PARA_ID), Some(Location::here()));
+}
+
+#[test]
+fn dust_and_asset_hubs_own_traps_go_to_the_dust_beneficiary() {
 	new_test_ext().execute_with(|| {
 		// GIVEN two traps worth less than Asset Hub's existential deposit, one of them made
 		// twice, one that reaches the deposit only because it was made twice, and one worth
@@ -1234,18 +1244,20 @@ fn a_trap_worth_less_than_asset_hubs_existential_deposit_goes_to_the_dust_benefi
 		let small_twice = native_trap(Parachain(2001), 2);
 		let reaches = native_trap(Parachain(2002), AH_ED - 1);
 		let exact = native_trap(Parachain(2003), AH_ED);
+		let asset_hub = native_trap(Parachain(AH_PARA_ID), AH_ED + 1);
 		take_for_payout(&[
 			(small.clone(), 1),
 			(small_twice.clone(), 2),
 			(reaches.clone(), 2),
 			(exact, 1),
+			(asset_hub.clone(), 3),
 		]);
 
 		// WHEN the payout runs.
 		run_blocks(1);
 
-		// THEN the two that reach the deposit are paid to their claimers in one message, and the
-		// other two to the dust beneficiary in one deposit of their own.
+		// THEN the two payable sibling traps go to their claimers. Asset Hub's own trap and
+		// both dust payouts share one deposit to the configured beneficiary.
 		let dust = Location::new(0, [AccountId32 { network: None, id: DUST_BENEFICIARY.into() }]);
 		let mut claimers = vec![
 			(Location::new(1, [Parachain(2002)]), 2 * (AH_ED - 1)),
@@ -1254,18 +1266,21 @@ fn a_trap_worth_less_than_asset_hubs_existential_deposit_goes_to_the_dust_benefi
 		claimers.sort_by_key(|deposit| deposit.encode());
 		assert_eq!(sent().len(), 2);
 		let (_, Xcm(last)) = sent().last().cloned().unwrap();
-		assert_eq!(last.len(), 3, "the dust has a message of its own");
+		assert_eq!(last.len(), 3, "the fallback account receives one deposit in its own message");
+		let asset_hub_amount = 3 * (AH_ED + 1);
+		let fallback_total = (AH_ED - 1) + 4 + asset_hub_amount;
 		let mut expected = claimers;
-		expected.push((dust.clone(), (AH_ED - 1) + 4));
+		expected.push((dust.clone(), fallback_total));
 		expected.sort_by_key(|deposit| deposit.encode());
 		assert_eq!(ah_deposits(), expected);
 		assert!(paid_events().contains(&(small, dust.clone(), AH_ED - 1)));
-		assert!(paid_events().contains(&(small_twice, dust, 4)));
+		assert!(paid_events().contains(&(small_twice, dust.clone(), 4)));
+		assert!(paid_events().contains(&(asset_hub, dust, asset_hub_amount)));
 
 		// THEN the dust is booked like any other payout.
 		assert_eq!(
 			RcMigratedBalance::<Test>::get().ah_asset_traps,
-			(AH_ED - 1) + 4 + 2 * (AH_ED - 1) + AH_ED
+			fallback_total + 2 * (AH_ED - 1) + AH_ED
 		);
 		assert_stage(Stage::Sweep);
 	});
@@ -1274,9 +1289,11 @@ fn a_trap_worth_less_than_asset_hubs_existential_deposit_goes_to_the_dust_benefi
 #[test]
 fn the_taken_traps_are_paid_to_their_claimers_on_asset_hub() {
 	new_test_ext().execute_with(|| {
-		// GIVEN a trap of every claimer Asset Hub can pay, one of them trapped three times.
+		// GIVEN traps for several claimers, one of them trapped three times.
 		let relay_account =
 			native_trap(AccountId32 { network: Some(NetworkId::Polkadot), id: ALICE.into() }, 10);
+		let charlie = AccountId32 { network: None, id: CHARLIE.into() };
+		let ah_account = native_trap(Location::new(0, [Parachain(AH_PARA_ID), charlie]), 11);
 		let para = native_trap(Parachain(2000), 6);
 		let para_account = native_trap(
 			Location::new(0, [Parachain(2001), AccountId32 { network: None, id: BOB.into() }]),
@@ -1295,6 +1312,7 @@ fn the_taken_traps_are_paid_to_their_claimers_on_asset_hub() {
 		);
 		take_for_payout(&[
 			(relay_account.clone(), 1),
+			(ah_account, 1),
 			(para.clone(), 3),
 			(para_account, 1),
 			(para_key, 1),
@@ -1310,6 +1328,7 @@ fn the_taken_traps_are_paid_to_their_claimers_on_asset_hub() {
 		let alice = Location::new(0, [AccountId32 { network: None, id: ALICE.into() }]);
 		let mut expected = vec![
 			(alice.clone(), 10),
+			(Location::new(0, [charlie]), 11),
 			(Location::new(1, [Parachain(2000)]), 18),
 			(Location::new(1, [Parachain(2001), AccountId32 { network: None, id: BOB.into() }]), 7),
 			(Location::new(1, [Parachain(2002), AccountKey20 { network: None, key: [9; 20] }]), 8),
@@ -1326,7 +1345,7 @@ fn the_taken_traps_are_paid_to_their_claimers_on_asset_hub() {
 		assert_eq!(ah_deposits(), expected);
 		assert!(paid_events().contains(&(relay_account, alice, 10)));
 		assert!(paid_events().contains(&(para, Location::new(1, [Parachain(2000)]), 18)));
-		assert_eq!(paid_events().len(), 5);
+		assert_eq!(paid_events().len(), expected.len());
 
 		// THEN the migrator holds no trap, the machine moves on, and the ledger books the payout
 		// without taking it from what is kept, since nothing was burned here.
@@ -1334,7 +1353,7 @@ fn the_taken_traps_are_paid_to_their_claimers_on_asset_hub() {
 		assert_stage(Stage::Sweep);
 		assert_eq!(
 			RcMigratedBalance::<Test>::get(),
-			MigratedBalances { kept: 1_000, ah_asset_traps: 52, ..Default::default() }
+			MigratedBalances { kept: 1_000, ah_asset_traps: 63, ..Default::default() }
 		);
 		assert_eq!(total_issuance(), issuance);
 	});
@@ -1483,7 +1502,7 @@ fn an_xcm_v1_trap_is_taken_under_the_key_the_live_chain_keeps_it_under() {
 				Some(&Event::AssetTrapTaken { hash, trap: trap.clone(), count })
 			);
 			assert!(!AssetTraps::contains_key(hash));
-			expected.push((trap.ah_beneficiary().unwrap(), amount * u128::from(count)));
+			expected.push((trap.ah_beneficiary(AH_PARA_ID).unwrap(), amount * u128::from(count)));
 		}
 
 		// WHEN the payout runs. THEN they are paid like any other trap.

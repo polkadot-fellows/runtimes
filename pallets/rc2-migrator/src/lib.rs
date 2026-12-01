@@ -229,21 +229,16 @@ impl AssetTrap {
 		}
 	}
 
-	/// The claimer as Asset Hub names it. An account here is paid as the same account there; a
-	/// parachain, or an account or body on one, as Asset Hub sees it from its side. `None` for
-	/// any other claimer, since Asset Hub may have no account for it.
-	pub fn ah_beneficiary(&self) -> Option<Location> {
+	/// The claimer's location from Asset Hub. A relay account keeps its account ID.
+	/// An Asset Hub location keeps only its local path, so Asset Hub itself becomes `Here`.
+	/// A sibling parachain's path goes through the relay and keeps the parachain ID.
+	pub fn ah_beneficiary(&self, ah_para_id: u32) -> Option<Location> {
 		let claimer = Location::try_from(self.claimer.clone()).ok()?;
 		match claimer.unpack() {
 			(0, [Junction::AccountId32 { id, .. }]) =>
 				Some(Location::new(0, [Junction::AccountId32 { network: None, id: *id }])),
-			(0, [Parachain(_)]) |
-			(
-				0,
-				[Parachain(_), Junction::AccountId32 { .. } |
-				Junction::AccountKey20 { .. } |
-				Junction::Plurality { .. }],
-			) => Some(Location::new(1, claimer.interior().clone())),
+			(0, [Parachain(id), ..]) if *id == ah_para_id => Some(claimer.split_first_interior().0),
+			(0, [Parachain(_), ..]) => Some(Location::new(1, claimer.interior().clone())),
 			_ => None,
 		}
 	}
@@ -257,7 +252,7 @@ pub enum AssetTrapRejection {
 	NotHeld,
 	/// The trap holds something other than this chain's native token.
 	NotNative,
-	/// The claimer is not one Asset Hub is known to have an account for.
+	/// The migrator cannot express the claimer as a beneficiary location on Asset Hub.
 	ClaimerNotOnAssetHub,
 }
 
@@ -512,8 +507,8 @@ pub mod pallet {
 		/// claimer's account there.
 		type AhExistentialDeposit: Get<u128>;
 
-		/// The account on Asset Hub that receives the asset traps worth less than Asset Hub's
-		/// existential deposit. It must already exist there, since such a deposit cannot open it.
+		/// Receives traps claimed by Asset Hub itself and payouts below its existential deposit.
+		/// This account must already exist on Asset Hub to receive the smallest payouts.
 		type AssetTrapDustBeneficiary: Get<Self::AccountId>;
 	}
 
@@ -655,9 +650,9 @@ pub mod pallet {
 		AssetTrapTaken { hash: H256, trap: AssetTrap, count: u32 },
 		/// An asset trap was left in `pallet-xcm`, for `reason`. Nothing changed.
 		AssetTrapRejected { trap: AssetTrap, reason: AssetTrapRejection },
-		/// An asset trap was paid out to `beneficiary` on Asset Hub: its claimer, or
-		/// [`Config::AssetTrapDustBeneficiary`] if it was worth less than Asset Hub's existential
-		/// deposit.
+		/// An asset trap was paid out to `beneficiary` on Asset Hub. Traps claimed by Asset Hub
+		/// itself and payouts below its existential deposit go to
+		/// [`Config::AssetTrapDustBeneficiary`].
 		AssetTrapPaid { trap: AssetTrap, beneficiary: Location, amount: u128 },
 	}
 
@@ -839,8 +834,8 @@ pub mod pallet {
 		/// [`TakenAssetTraps`].
 		///
 		/// Only accepted in [`MigrationStage::WaitingForAssetTraps`]. A trap is taken whole,
-		/// however many times it was trapped. One that cannot be taken, or that
-		/// [`MigrationStage::PayAssetTraps`] could not pay, is reported with
+		/// however many times it was trapped. Asset Hub resolves the beneficiary location to an
+		/// account when it executes the payout. A trap that cannot be taken is reported with
 		/// [`Event::AssetTrapRejected`], and the others still go through. With `finished`, the
 		/// machine moves on to [`MigrationStage::AccountsInit`] after the given traps.
 		#[pallet::call_index(9)]
@@ -877,12 +872,12 @@ pub mod pallet {
 	}
 
 	impl<T: Config> Pallet<T> {
-		/// Take `trap` out of `pallet-xcm` into [`TakenAssetTraps`], if the payout can pay it.
+		/// Move a native-token trap from `pallet-xcm` to [`TakenAssetTraps`].
 		/// Returns its key in `pallet-xcm` and how many times it was trapped.
 		fn take_asset_trap(trap: &AssetTrap) -> Result<(H256, u32), AssetTrapRejection> {
-			// checked here so the payout cannot fail
 			trap.native_amount().ok_or(AssetTrapRejection::NotNative)?;
-			trap.ah_beneficiary().ok_or(AssetTrapRejection::ClaimerNotOnAssetHub)?;
+			trap.ah_beneficiary(T::AhParaId::get())
+				.ok_or(AssetTrapRejection::ClaimerNotOnAssetHub)?;
 
 			let hash = trap.hash().ok_or(AssetTrapRejection::NotHeld)?;
 			let count = AssetTraps::get(hash);
@@ -1115,20 +1110,21 @@ pub mod pallet {
 				}],
 			);
 			let mut payouts = Vec::new();
-			let mut dust = 0u128;
+			let mut fallback_total = 0u128;
 			for (trap, count) in
 				TakenAssetTraps::<T>::drain().take(limits.items_per_block() as usize)
 			{
 				// both were checked when the trap was taken
-				let (Some(claimer), Some(amount)) = (trap.ah_beneficiary(), trap.native_amount())
+				let (Some(claimer), Some(amount)) =
+					(trap.ah_beneficiary(T::AhParaId::get()), trap.native_amount())
 				else {
-					defensive!("a taken asset trap can be paid");
+					defensive!("a taken asset trap has a beneficiary location and a native amount");
 					continue;
 				};
 				let amount = amount.saturating_mul(count.into());
-				// too little to open the claimer's account, so it goes to one that exists
-				let beneficiary = if amount < T::AhExistentialDeposit::get() {
-					dust = dust.saturating_add(amount);
+				// Asset Hub has no account for `Here`. A sub-ED payout cannot open an account.
+				let beneficiary = if claimer.is_here() || amount < T::AhExistentialDeposit::get() {
+					fallback_total = fallback_total.saturating_add(amount);
 					dust_beneficiary.clone()
 				} else {
 					payouts.push((claimer.clone(), amount));
@@ -1137,7 +1133,9 @@ pub mod pallet {
 				Self::deposit_event(Event::AssetTrapPaid { trap, beneficiary, amount });
 			}
 
-			let paid = payouts.iter().fold(dust, |paid, (_, amount)| paid.saturating_add(*amount));
+			let paid = payouts
+				.iter()
+				.fold(fallback_total, |paid, (_, amount)| paid.saturating_add(*amount));
 			RcMigratedBalance::<T>::mutate(|migrated| {
 				migrated.ah_asset_traps = migrated.ah_asset_traps.saturating_add(paid);
 			});
@@ -1145,8 +1143,8 @@ pub mod pallet {
 				Self::teleport_to_ah(chunk.to_vec())?;
 			}
 			// in a message of its own, so it cannot fail any other payout
-			if dust > 0 {
-				Self::teleport_to_ah(vec![(dust_beneficiary, dust)])?;
+			if fallback_total > 0 {
+				Self::teleport_to_ah(vec![(dust_beneficiary, fallback_total)])?;
 			}
 			Ok(TakenAssetTraps::<T>::iter_keys().next().is_none())
 		}

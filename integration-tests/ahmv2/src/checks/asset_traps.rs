@@ -14,28 +14,30 @@
 // You should have received a copy of the GNU General Public License
 // along with Polkadot. If not, see <http://www.gnu.org/licenses/>.
 
-//! Check that the asset traps the manager hands over leave `pallet-xcm` and are paid on Asset
-//! Hub: to their claimers, or to the dust beneficiary when they are worth too little.
+//! Check that the manager's traps leave `pallet-xcm` and are paid on Asset Hub. The dust
+//! beneficiary receives Asset Hub's own traps and payouts below the existential deposit.
 //!
 //! The snapshot's own traps are not handed over, since the test does not know what they hold. It
 //! makes traps of its own with [`make_test_traps`] instead.
 
 use crate::{
 	checks::{ParaMigrationCheck, RcMigrationCheck},
-	mock::{network, AssetHubPara, CoretimePara},
+	mock::{network, AssetHubPara, CoretimePara, Para},
 };
 use pallet_rc2_migrator::{AssetTrap, AssetTraps, RcMigratedBalance, TakenAssetTraps};
 use sp_runtime::AccountId32;
+use std::collections::BTreeMap;
 use xcm::latest::prelude::*;
 use xcm_executor::traits::ConvertLocation;
 
 type Rc = network::relay::Runtime;
 type Ah = network::ah::Runtime;
+const LOCAL_CLAIMER: [u8; 32] = [0xaa; 32];
 
 pub struct AssetTrapsChecker;
 
-/// The traps the test makes and hands over, with how many times each was trapped: one for each
-/// kind of claimer Asset Hub can pay, and one worth too little to open an account there.
+/// The traps the test makes and hands over, with their counts. They cover several payable
+/// claimer locations and one amount too small to open an account on Asset Hub.
 ///
 /// None is paid to an account the accounts stage pays too, so the accounts check still sees only
 /// what that stage sent.
@@ -60,6 +62,15 @@ pub fn test_traps() -> Vec<(AssetTrap, u32)> {
 			1,
 		),
 		(trap(Location::new(0, [Parachain(3999)]), 2 * units), 2),
+		(trap(Parachain(AssetHubPara::PARA_ID).into(), units + 1), 2),
+		(
+			trap(
+				Location::new(0, [Parachain(AssetHubPara::PARA_ID), account(LOCAL_CLAIMER)]),
+				units,
+			),
+			1,
+		),
+		(trap(Location::new(0, [Parachain(3999), PalletInstance(50)]), units), 1),
 		(trap(Location::new(0, [Parachain(3999), account([0xa8; 32])]), units), 1),
 		(
 			trap(
@@ -102,24 +113,25 @@ fn hash(trap: &AssetTrap) -> sp_core::H256 {
 }
 
 /// The account on Asset Hub each test trap is paid to, and how much.
-fn payouts() -> Vec<(AccountId32, u128)> {
-	test_traps()
-		.into_iter()
-		.map(|(trap, count)| {
-			let amount = trap.native_amount().expect("every test trap holds only the native token") *
-				u128::from(count);
-			if amount < ah_existential_deposit() {
-				return (
-					<Rc as pallet_rc2_migrator::Config>::AssetTrapDustBeneficiary::get(),
-					amount,
-				);
-			}
-			let beneficiary = trap.ah_beneficiary().expect("every test claimer is payable");
-			let who = network::ah::xcm_config::LocationToAccountId::convert_location(&beneficiary)
-				.expect("Asset Hub has an account for every claimer it is paid");
-			(who, amount)
-		})
-		.collect()
+fn payouts() -> BTreeMap<AccountId32, u128> {
+	let mut payouts = BTreeMap::new();
+	let asset_hub: xcm::VersionedLocation =
+		Location::new(0, [Parachain(AssetHubPara::PARA_ID)]).into();
+	for (trap, count) in test_traps() {
+		let amount = trap.native_amount().expect("every test trap holds only the native token") *
+			u128::from(count);
+		let who = if trap.claimer == asset_hub || amount < ah_existential_deposit() {
+			<Rc as pallet_rc2_migrator::Config>::AssetTrapDustBeneficiary::get()
+		} else {
+			let beneficiary = trap
+				.ah_beneficiary(AssetHubPara::PARA_ID)
+				.expect("every test claimer is payable");
+			network::ah::xcm_config::LocationToAccountId::convert_location(&beneficiary)
+				.expect("Asset Hub has an account for every claimer it is paid")
+		};
+		*payouts.entry(who).or_default() += amount;
+	}
+	payouts
 }
 
 fn ah_balance(who: &AccountId32) -> u128 {
@@ -141,7 +153,7 @@ impl RcMigrationCheck for AssetTrapsChecker {
 			assert_eq!(AssetTraps::get(hash(&trap)), 0, "{trap:?} was taken out of `pallet-xcm`");
 		}
 		assert_eq!(TakenAssetTraps::<Rc>::iter().count(), 0, "every taken trap was paid");
-		let paid: u128 = payouts().iter().map(|(_, amount)| amount).sum();
+		let paid: u128 = payouts().values().sum();
 		assert_eq!(RcMigratedBalance::<Rc>::get().ah_asset_traps, paid);
 	}
 }
@@ -163,7 +175,12 @@ impl ParaMigrationCheck<AssetHubPara> for AssetTrapsChecker {
 	type PrePayload = Vec<u128>;
 
 	fn pre_check(_: &Self::RcPrePayload) -> Self::PrePayload {
-		payouts().iter().map(|(who, _)| ah_balance(who)).collect()
+		let payouts = payouts();
+		assert_eq!(
+			payouts.get(&AccountId32::from(LOCAL_CLAIMER)),
+			Some(&network::constants::currency::UNITS)
+		);
+		payouts.keys().map(ah_balance).collect()
 	}
 
 	fn post_check(_: &Self::RcPrePayload, _: &Self::RcPostPayload, before: Self::PrePayload) {
