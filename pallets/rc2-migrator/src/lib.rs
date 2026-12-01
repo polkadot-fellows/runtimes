@@ -215,8 +215,12 @@ pub enum MigrationStage<AccountId, BlockNumber, Moment> {
 	HrmpDone,
 	/// Sweep the pallet accounts in [`Config::SweptAccounts`]. Burn each one's free balance and
 	/// teleport the total to [`Config::SweepBeneficiary`] on Asset Hub in one message. A failed
-	/// burn or send rolls back the stage, which is retried in the next block.
-	Sweep,
+	/// burn or send rolls back the whole sweep. If the initial attempt and all
+	/// [`Config::MaxSweepRetries`] retries fail, the migration advances to [`Self::SweepDust`].
+	Sweep {
+		/// Retry number for this attempt. Zero is the initial attempt.
+		retries: u32,
+	},
 	/// Reap the accounts left below the existential deposit, and the zero-balance husks.
 	///
 	/// Runs after the accounts stage because most of what it reaps does not exist until the
@@ -385,8 +389,12 @@ pub mod pallet {
 		/// The chain's pots. The accounts stage leaves them alone; Sweep empties each one in turn.
 		///
 		/// Each pot must hold only free balance, with no hold, reserve, lock, freeze or consumer
-		/// reference. Sweep cannot burn a pot that has one, and holds until it is gone.
+		/// reference.
 		type SweptAccounts: Get<Vec<Self::AccountId>>;
+
+		/// Maximum retries after the initial pot sweep, one per unpaused block.
+		#[pallet::constant]
+		type MaxSweepRetries: Get<u32>;
 
 		/// The account on Asset Hub that receives swept pot balances and the portion of Asset Hub's
 		/// Relay Chain sovereign balance destined for Asset Hub.
@@ -527,6 +535,11 @@ pub mod pallet {
 		/// else minted or burned balance after `AccountsInit`. Emitted in every block while they
 		/// differ, except while paused.
 		IssuanceMismatch { kept: u128, total_issuance: u128 },
+		/// The pot sweep rolled back. The next unpaused block will make the numbered retry.
+		SweepRetryScheduled { retry: u32, error: DispatchError },
+		/// The pot sweep rolled back after its last attempt. The migration advanced to Sweep Dust
+		/// with the pot balances still on the Relay Chain.
+		SweepRetriesExhausted { retries: u32, error: DispatchError },
 	}
 
 	#[pallet::hooks]
@@ -837,20 +850,34 @@ pub mod pallet {
 					T::DbWeight::get().reads_writes(1, 1)
 				},
 				MigrationStage::HrmpDone => {
-					Self::transition(MigrationStage::Sweep);
+					Self::transition(MigrationStage::Sweep { retries: 0 });
 					T::DbWeight::get().reads_writes(1, 1)
 				},
-				MigrationStage::Sweep => {
+				MigrationStage::Sweep { retries } => {
 					// Burns and the send commit or roll back together.
 					match with_storage_layer(Self::sweep_pots) {
 						Ok(()) => Self::transition(MigrationStage::SweepDust { last_key: None }),
-						Err(e) => {
-							log::error!(target: LOG_TARGET, "Sweep failed, retrying: {e:?}");
+						Err(error) => {
+							log::error!(target: LOG_TARGET, "Sweep failed: {error:?}");
+							if retries < T::MaxSweepRetries::get() {
+								let retry = retries + 1;
+								RcMigrationStage::<T>::put(MigrationStage::Sweep {
+									retries: retry,
+								});
+								Self::deposit_event(Event::SweepRetryScheduled { retry, error });
+							} else {
+								Self::deposit_event(Event::SweepRetriesExhausted {
+									retries,
+									error,
+								});
+								Self::transition(MigrationStage::SweepDust { last_key: None });
+							}
 						},
 					}
 					let pots = T::SweptAccounts::get().len() as u64;
+					// The last failure records both the exhausted retries and the stage transition.
 					T::DbWeight::get()
-						.reads_writes(3, 3)
+						.reads_writes(5, 5)
 						.saturating_add(T::DbWeight::get().reads_writes(6 * pots, 6 * pots))
 				},
 				MigrationStage::SweepDust { .. } => {

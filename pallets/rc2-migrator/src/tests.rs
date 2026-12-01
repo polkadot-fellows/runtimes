@@ -50,7 +50,7 @@ fn data_stages() -> Vec<Stage> {
 		Stage::HrmpInit,
 		Stage::HrmpOngoing { last_key: None },
 		Stage::HrmpDone,
-		Stage::Sweep,
+		Stage::Sweep { retries: 0 },
 		Stage::SweepDust { last_key: None },
 		Stage::TiCorrection,
 	]
@@ -791,7 +791,7 @@ fn the_stage_predicates_say_what_their_consumers_need() {
 			Stage::HrmpInit |
 			Stage::HrmpOngoing { .. } |
 			Stage::HrmpDone |
-			Stage::Sweep |
+			Stage::Sweep { .. } |
 			Stage::SweepDust { .. } |
 			Stage::TiCorrection |
 			Stage::CoolOff { .. } => MigrationPhase::DataMigration,
@@ -816,7 +816,7 @@ fn the_stage_predicates_say_what_their_consumers_need() {
 		Stage::HrmpInit,
 		Stage::HrmpOngoing { last_key: None },
 		Stage::HrmpDone,
-		Stage::Sweep,
+		Stage::Sweep { retries: 0 },
 		Stage::SweepDust { last_key: None },
 		Stage::TiCorrection,
 		Stage::CoolOff { end_at: 10 },
@@ -861,7 +861,7 @@ fn each_stage_allows_only_its_own_call_set() {
 				Stage::HrmpInit |
 				Stage::HrmpOngoing { .. } |
 				Stage::HrmpDone |
-				Stage::Sweep |
+				Stage::Sweep { .. } |
 				Stage::SweepDust { .. } |
 				Stage::TiCorrection |
 				Stage::CoolOff { .. } => INTRA_MIGRATION,

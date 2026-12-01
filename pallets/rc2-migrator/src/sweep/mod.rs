@@ -21,7 +21,8 @@
 //! Asset Hub.
 //!
 //! Sweep handles the whole list in one block. If a burn or the teleport fails, the entire stage
-//! is rolled back and retried in the next block.
+//! rolls back. It retries once per unpaused block, up to [`Config::MaxSweepRetries`] times.
+//! If the last retry fails, the pots keep their balances and the migration moves to Sweep Dust.
 
 #[cfg(test)]
 mod tests;
@@ -51,7 +52,7 @@ impl<T: Config> SweepMigrator<T> {
 	/// Burn `pot`'s free balance and return the amount.
 	///
 	/// A pot must hold only free balance, see [`Config::SweptAccounts`]. If it holds anything
-	/// else, the burn fails, and the caller rolls back and retries the stage.
+	/// else, the burn can fail and the caller rolls back the whole sweep.
 	fn burn_pot(pot: &T::AccountId) -> Result<u128, DispatchError> {
 		if !frame_system::Account::<T>::contains_key(pot) {
 			return Ok(0);
