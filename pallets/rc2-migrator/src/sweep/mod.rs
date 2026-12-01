@@ -20,9 +20,8 @@
 //! pot's balance on the Relay Chain and teleports the total to [`Config::SweepBeneficiary`] on
 //! Asset Hub.
 //!
-//! Sweep handles the whole list in one block. If a burn or the teleport fails, the entire stage
-//! rolls back. It retries once per unpaused block, up to [`Config::MaxSweepRetries`] times.
-//! If the last retry fails, the pots keep their balances and the migration moves to Sweep Dust.
+//! Sweep attempts the whole list once. If a burn or the teleport send fails, the burns roll back,
+//! the pallet emits [`Event::SweepFailed`], and the migration continues to Sweep Dust.
 
 #[cfg(test)]
 mod tests;
