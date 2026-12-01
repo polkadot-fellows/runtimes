@@ -76,8 +76,8 @@ impl Contains<RuntimeCall> for CallsEnabledAfterMigration {
 
 /// Return whether a call is enabled during and after the migration.
 ///
-/// During is from the start signal to the Coretime chain until the end of the cool-off. After is
-/// from `MigrationDone` on.
+/// The migration starts when the relay sends the start signal to Coretime. The post-migration
+/// filter takes effect when the relay enters `MigrationDone` after the manager reap stage.
 ///
 /// Every call a signed account can make is disabled. Enabled are inherents, unsigned validator
 /// reports, calls the Coretime chain and Asset Hub send over XCM, and the migrator itself.
@@ -239,6 +239,7 @@ mod tests {
 			Stage::AccountsInit,
 			Stage::AccountsOngoing { last_key: None },
 			Stage::CoolOff { end_at: 0 },
+			Stage::ReapManager { retries: 0 },
 			Stage::MigrationDone,
 		]
 	}

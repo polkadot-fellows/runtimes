@@ -422,6 +422,7 @@ parameter_types! {
 		vec![pallet_account(), other_pot(), TreasuryAccount::get(), OnDemand::account_id()];
 	pub const SweepBeneficiary: AccountId = SWEEP_BENEFICIARY;
 	pub static MaxSweepRetries: u32 = 1;
+	pub static MaxManagerReapRetries: u32 = 1;
 }
 
 impl pallet_rc2_migrator::Config for Test {
@@ -439,6 +440,7 @@ impl pallet_rc2_migrator::Config for Test {
 	type PostMigrationCalls = TaggedRemark<POST_MIGRATION>;
 	type SweptAccounts = MockPots;
 	type MaxSweepRetries = MaxSweepRetries;
+	type MaxManagerReapRetries = MaxManagerReapRetries;
 	type SweepBeneficiary = SweepBeneficiary;
 }
 
@@ -465,6 +467,7 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
 	SentXcm::set(vec![]);
 	SendFails::set(false);
 	MaxSweepRetries::reset();
+	MaxManagerReapRetries::reset();
 	MockNow::set(BLOCK_TIME_MS);
 
 	let storage = frame_system::GenesisConfig::<Test>::default().build_storage().unwrap();

@@ -91,7 +91,7 @@ pub struct RcAccountsPre {
 	/// The dust Sweep Dust sends to owners on Asset Hub. Two Relay Chain accounts can share a
 	/// destination there, so some of it can land on one of the accounts above.
 	pub dust: BTreeMap<AccountId32, u128>,
-	/// The manager, which the cool-off reaps.
+	/// The account handled by the Reap Manager stage.
 	pub manager: Option<AccountId32>,
 }
 
@@ -158,8 +158,7 @@ impl RcMigrationCheck for AccountsChecker {
 		for (who, account) in &rc_pre.accounts {
 			let data = account_data::<Rc>(who);
 			if account.deferred {
-				// Sweep empties the pots, and the cool-off reaps the manager; their checkers check
-				// them.
+				// The pot and manager checkers cover these accounts.
 				if AccountsMigrator::<Rc>::is_swept(who) || rc_pre.manager.as_ref() == Some(who) {
 					continue;
 				}

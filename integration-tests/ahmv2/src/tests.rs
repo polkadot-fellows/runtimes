@@ -215,7 +215,7 @@ type Checks = (
 /// The account the full run appoints as manager.
 const MANAGER: AccountId32 = AccountId32::new([0x4d; 32]);
 
-/// Fund [`MANAGER`] with free balance only, and appoint it, so the cool-off has a manager to reap.
+/// Fund [`MANAGER`] with free balance only and appoint it for the Reap Manager stage.
 fn appoint_manager() {
 	type Rc = network::relay::Runtime;
 	let balance = 100 * <Rc as pallet_balances::Config>::ExistentialDeposit::get();

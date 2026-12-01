@@ -99,6 +99,7 @@ impl pallet_rc2_migrator::Config for Runtime {
 	type PostMigrationCalls = lockdown::CallsEnabledAfterMigration;
 	type SweptAccounts = SweptAccounts;
 	type MaxSweepRetries = ConstU32<50>;
+	type MaxManagerReapRetries = ConstU32<50>;
 	type SweepBeneficiary = SweepBeneficiary;
 }
 
