@@ -332,6 +332,14 @@ pub enum CtMigratorCall {
 	ReceiveProxies { proxies: Vec<PortableProxy<AccountId32>> },
 }
 
+impl CtMigratorCall {
+	/// The encoded size of the largest item a batch carries.
+	pub fn max_item_len() -> u32 {
+		PortableAccount::<AccountId32, u128>::max_encoded_len()
+			.max(PortableProxy::<AccountId32>::max_encoded_len()) as u32
+	}
+}
+
 #[frame_support::pallet]
 pub mod pallet {
 	use super::*;
@@ -1002,12 +1010,10 @@ pub mod pallet {
 		/// the Coretime chain as fit the Relay Chain's downward message size, and never more
 		/// than a teleport can hold.
 		pub fn max_items_per_xcm() -> u32 {
-			let largest = PortableAccount::<AccountId32, u128>::max_encoded_len()
-				.max(PortableProxy::<AccountId32>::max_encoded_len()) as u32;
 			let room = configuration::ActiveConfig::<T>::get()
 				.max_downward_message_size
 				.saturating_sub(Self::xcm_envelope());
-			(room / largest).min(BlockLimits::MAX_TELEPORTS_PER_XCM)
+			(room / CtMigratorCall::max_item_len()).min(BlockLimits::MAX_TELEPORTS_PER_XCM)
 		}
 
 		/// What a message to the Coretime chain wraps around its items, as the router encodes
