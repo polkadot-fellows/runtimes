@@ -892,7 +892,11 @@ fn ti_correction_burns_nothing_when_accounts_hold_more_than_the_issuance() {
 		let issuance = total_issuance();
 		run_ti_correction();
 
-		// THEN nothing is burned, and the audit is gone.
+		// THEN the event reports both audit totals, nothing is burned, and the audit is gone.
+		System::assert_has_event(
+			Event::IssuanceCorrectionSkipped { starting_issuance: 200 - PHANTOM, counted: 200 }
+				.into(),
+		);
 		assert!(burned_events().is_empty());
 		assert_eq!(total_issuance(), issuance);
 		assert_eq!(RcMigratedBalance::<Test>::get().ti_corrected, 0);

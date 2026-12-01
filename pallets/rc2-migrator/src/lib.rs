@@ -549,6 +549,8 @@ pub mod pallet {
 		IssuanceCorrectionCapped { unheld: u128, max: u128 },
 		/// The most TI Correction may burn was changed.
 		MaxTiCorrectionSet { old: u128, new: u128 },
+		/// The audit counted more than the starting issuance, so nothing was burned.
+		IssuanceCorrectionSkipped { starting_issuance: u128, counted: u128 },
 	}
 
 	#[pallet::hooks]
@@ -973,6 +975,10 @@ pub mod pallet {
 					"Accounts held {} more than the total issuance, no issuance burned",
 					audit.counted - audit.starting_issuance
 				);
+				Self::deposit_event(Event::IssuanceCorrectionSkipped {
+					starting_issuance: audit.starting_issuance,
+					counted: audit.counted,
+				});
 				return;
 			};
 			// a ceiling, so a bug in the audit cannot burn more than was measured off-chain
