@@ -572,7 +572,7 @@ pub mod pallet {
 		/// - `cool_off`: Duration in blocks of the post migration cool-off period. Counted from the
 		///   transition to the cool-off stage.
 		/// - `max_ti_correction`: The most TI Correction may burn. Measure the issuance no account
-		///   holds off-chain, and pass at least that. [`Pallet::set_max_ti_correction`] changes it
+		///   holds off-chain, and pass exactly that. [`Pallet::set_max_ti_correction`] changes it
 		///   later.
 		///
 		/// Read [`MigrationStage::Scheduled`] documentation for more details.
