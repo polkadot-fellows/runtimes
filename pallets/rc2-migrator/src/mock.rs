@@ -106,9 +106,6 @@ impl pallet_balances::Config for Test {
 	type Balance = u128;
 	type AccountStore = System;
 	type ExistentialDeposit = ConstU128<ED>;
-	// No pallet here freezes balance, so freezes get an identifier of their own.
-	type FreezeIdentifier = [u8; 8];
-	type MaxFreezes = ConstU32<2>;
 }
 
 // `paras_registrar` is what the tests need; it requires `paras`, which requires the rest.
@@ -150,6 +147,7 @@ parameter_types! {
 impl parachains_hrmp::Config for Test {
 	type RuntimeOrigin = RuntimeOrigin;
 	type RuntimeEvent = RuntimeEvent;
+	type DepositProvider = Hrmp;
 	type ChannelManager = EnsureRoot<AccountId>;
 	type Currency = Balances;
 	type DefaultChannelSizeAndCapacityWithSystem = DefaultChannelSizeAndCapacityWithSystem;
