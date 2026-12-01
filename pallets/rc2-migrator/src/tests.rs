@@ -15,7 +15,7 @@
 // along with Polkadot. If not, see <http://www.gnu.org/licenses/>.
 
 use crate::{
-	mock::*, xcm_config::NothingOnceDataMigrationStarts, AssetTrap, AssetTrapRejection,
+	mock::*, xcm_config::NothingOnceDataMigrationStarts, AssetTrap, AssetTrapRejection, AssetTraps,
 	BlockLimits, CtMigratorCall, CtRuntimeCall, Error, Event, Manager, MigratedBalances,
 	MigrationPhase, Paused, RcMigratedBalance, RcMigrationStage, TakenAssetTraps,
 };
@@ -998,7 +998,7 @@ fn the_manager_or_the_admin_submits_asset_traps_and_only_while_they_are_awaited(
 				Error::<Test>::NotWaitingForAssetTraps
 			);
 		}
-		assert_eq!(XcmAssetTraps::get(hash), 1);
+		assert_eq!(AssetTraps::get(hash), 1);
 	});
 }
 
@@ -1015,7 +1015,7 @@ fn a_submitted_trap_is_taken_whole_out_of_pallet_xcm() {
 
 		// THEN `pallet-xcm` holds none of the three, the migrator holds all three under the same
 		// key, and the machine still waits.
-		assert!(!XcmAssetTraps::contains_key(hash));
+		assert!(!AssetTraps::contains_key(hash));
 		assert_eq!(TakenAssetTraps::<Test>::get(&trap), 3);
 		assert_eq!(trap_events(), vec![Event::AssetTrapTaken { hash, trap, count: 3 }]);
 		assert_stage(Stage::WaitingForAssetTraps);
@@ -1198,7 +1198,7 @@ fn a_trap_the_payout_could_not_pay_is_rejected_and_left_in_pallet_xcm() {
 			let hash = make_trap(&trap, 1);
 			assert_ok!(submit(vec![trap.clone()]));
 			assert_eq!(trap_events().last(), Some(&Event::AssetTrapRejected { trap, reason }));
-			assert_eq!(XcmAssetTraps::get(hash), 1, "the trap stays in `pallet-xcm`");
+			assert_eq!(AssetTraps::get(hash), 1, "the trap stays in `pallet-xcm`");
 		};
 
 		// WHEN a trap holds a token other than this chain's, alone or beside it. THEN it is
@@ -1458,7 +1458,7 @@ fn an_xcm_v1_trap_is_taken_under_the_key_the_live_chain_keeps_it_under() {
 		set_stage(Stage::WaitingForAssetTraps);
 		let mut expected = vec![];
 		for (claimer, amount, count, hash) in live_xcm_v1_traps() {
-			XcmAssetTraps::insert(hash, count);
+			AssetTraps::insert(hash, count);
 			let trap = AssetTrap {
 				claimer: claimer.clone().into(),
 				assets: Assets::from((Here, amount)).into(),
@@ -1482,7 +1482,7 @@ fn an_xcm_v1_trap_is_taken_under_the_key_the_live_chain_keeps_it_under() {
 				trap_events().last(),
 				Some(&Event::AssetTrapTaken { hash, trap: trap.clone(), count })
 			);
-			assert!(!XcmAssetTraps::contains_key(hash));
+			assert!(!AssetTraps::contains_key(hash));
 			expected.push((trap.ah_beneficiary().unwrap(), amount * u128::from(count)));
 		}
 

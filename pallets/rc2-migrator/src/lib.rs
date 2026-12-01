@@ -150,6 +150,11 @@ pub struct MigratedBalances {
 	pub ah_asset_traps: u128,
 }
 
+/// Both relays store the number of times an asset trap occurred in `XcmPallet::AssetTraps`.
+/// The map is private to `pallet-xcm`.
+#[frame_support::storage_alias(verbatim)]
+pub type AssetTraps = StorageMap<XcmPallet, Identity, H256, u32, ValueQuery>;
+
 /// An XCM asset trap, as `pallet-xcm`'s `AssetsTrapped` event reports it.
 #[derive(
 	Encode, Decode, DecodeWithMemTracking, Clone, PartialEq, Eq, Debug, TypeInfo, MaxEncodedLen,
@@ -501,10 +506,6 @@ pub mod pallet {
 
 		/// Accounts the accounts stage leaves alone for Sweep to empty: the chain's pots.
 		type SweptAccounts: Contains<Self::AccountId>;
-
-		/// `pallet-xcm`'s asset traps: how many times each was trapped, by [`AssetTrap::hash`].
-		/// `pallet-xcm` keeps this storage private, so the runtime passes a storage alias.
-		type XcmAssetTraps: frame_support::storage::StorageMap<H256, u32, Query = u32>;
 
 		/// Asset Hub's existential deposit. A trap worth less goes to
 		/// [`Config::AssetTrapDustBeneficiary`] instead of its claimer, since it could not open the
@@ -879,20 +880,18 @@ pub mod pallet {
 		/// Take `trap` out of `pallet-xcm` into [`TakenAssetTraps`], if the payout can pay it.
 		/// Returns its key in `pallet-xcm` and how many times it was trapped.
 		fn take_asset_trap(trap: &AssetTrap) -> Result<(H256, u32), AssetTrapRejection> {
-			use frame_support::storage::StorageMap as _;
-
 			// checked here so the payout cannot fail
 			trap.native_amount().ok_or(AssetTrapRejection::NotNative)?;
 			trap.ah_beneficiary().ok_or(AssetTrapRejection::ClaimerNotOnAssetHub)?;
 
 			let hash = trap.hash().ok_or(AssetTrapRejection::NotHeld)?;
-			let count = T::XcmAssetTraps::get(hash);
+			let count = AssetTraps::get(hash);
 			ensure!(count > 0, AssetTrapRejection::NotHeld);
 			// adds to an earlier take if Asset Hub or the Coretime chain trapped the same assets
 			// again since
 			let total = TakenAssetTraps::<T>::get(trap).saturating_add(count);
 
-			T::XcmAssetTraps::remove(hash);
+			AssetTraps::remove(hash);
 			TakenAssetTraps::<T>::insert(trap, total);
 			Ok((hash, count))
 		}

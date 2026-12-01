@@ -17,12 +17,10 @@
 //! Test runtime for `pallet-rc2-migrator`.
 
 use crate as pallet_rc2_migrator;
-use crate::AssetTrap;
+use crate::{AssetTrap, AssetTraps};
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use frame_support::{
-	derive_impl, ord_parameter_types,
-	pallet_prelude::{Identity, ValueQuery},
-	parameter_types,
+	derive_impl, ord_parameter_types, parameter_types,
 	traits::{
 		fungible::{HoldConsideration, InspectHold, Mutate, MutateHold},
 		ConstU128, ConstU32, Contains, Equals, InstanceFilter, LinearStoragePrice,
@@ -361,10 +359,6 @@ impl SendXcm for RecordingRouter {
 	}
 }
 
-/// Stands in for `pallet-xcm`'s asset trap storage, which the runtime reaches the same way.
-#[frame_support::storage_alias]
-pub type XcmAssetTraps = StorageMap<XcmPallet, Identity, H256, u32, ValueQuery>;
-
 ord_parameter_types! {
 	pub const CoretimeAccount: AccountId = CORETIME;
 	pub const AdminAccount: AccountId = ADMIN;
@@ -388,7 +382,6 @@ impl pallet_rc2_migrator::Config for Test {
 	type IntraMigrationCalls = TaggedRemark<INTRA_MIGRATION>;
 	type PostMigrationCalls = TaggedRemark<POST_MIGRATION>;
 	type SweptAccounts = Equals<MockPot>;
-	type XcmAssetTraps = XcmAssetTraps;
 	type AhExistentialDeposit = ConstU128<AH_ED>;
 	type AssetTrapDustBeneficiary = DustBeneficiary;
 }
@@ -487,7 +480,7 @@ pub fn sent_call(n: usize) -> crate::CtRuntimeCall {
 pub fn make_trap(trap: &AssetTrap, times: u32) -> H256 {
 	let claimer = Location::try_from(trap.claimer.clone()).expect("claimer converts");
 	let hash = BlakeTwo256::hash_of(&(&claimer, &trap.assets));
-	XcmAssetTraps::mutate(hash, |n| *n += times);
+	AssetTraps::mutate(hash, |n| *n += times);
 	hash
 }
 

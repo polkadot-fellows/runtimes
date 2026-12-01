@@ -26,10 +26,9 @@ use crate::{
 	xcm_config::{Broker, XcmRouter},
 	AccountId, BrokerId, BrokerPalletId, CrowdloanId, DelegatedStakingPalletId, OnDemandPalletId,
 	PoolsPalletId, ProxyType, Runtime, RuntimeEvent, SocietyPalletId, Timestamp,
-	TransparentProxyType, TreasuryPalletId, XcmPallet,
+	TransparentProxyType, TreasuryPalletId,
 };
 use frame_support::{
-	pallet_prelude::{Identity, ValueQuery},
 	parameter_types,
 	traits::{Contains, Equals},
 };
@@ -40,7 +39,6 @@ use kusama_runtime_constants::{
 };
 use migrator_types::PortableProxyType;
 use pallet_xcm::EnsureXcm;
-use sp_core::H256;
 use sp_runtime::traits::AccountIdConversion;
 
 parameter_types! {
@@ -70,11 +68,6 @@ impl Contains<AccountId> for SweptAccounts {
 	}
 }
 
-/// `pallet-xcm`'s asset traps, which it keeps private, for the migrator to take. Named as in
-/// `pallet-xcm`, since an alias's name is part of its storage key.
-#[frame_support::storage_alias(pallet_name)]
-pub type AssetTraps = StorageMap<XcmPallet, Identity, H256, u32, ValueQuery>;
-
 impl pallet_rc2_migrator::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
 	type SendXcm = XcmRouter;
@@ -88,7 +81,6 @@ impl pallet_rc2_migrator::Config for Runtime {
 	type IntraMigrationCalls = lockdown::CallsEnabledDuringMigration;
 	type PostMigrationCalls = lockdown::CallsEnabledAfterMigration;
 	type SweptAccounts = SweptAccounts;
-	type XcmAssetTraps = AssetTraps;
 	type AhExistentialDeposit = AhExistentialDeposit;
 	type AssetTrapDustBeneficiary = AssetTrapDustBeneficiary;
 }
@@ -116,7 +108,7 @@ impl TryFrom<TransparentProxyType> for PortableProxyType {
 
 #[cfg(test)]
 mod tests {
-	use super::{AssetTraps, UNITS};
+	use super::UNITS;
 	use crate::{
 		xcm_config::XcmConfig, AccountId, Balances, ProxyType, Rc2Migrator, Runtime, RuntimeCall,
 		RuntimeEvent, RuntimeOrigin, TransparentProxyType,
@@ -125,7 +117,9 @@ mod tests {
 	use frame_support::{assert_ok, traits::fungible::Mutate};
 	use migrator_types::PortableProxyType;
 	use pallet_ct_migrator::{Rc2MigratorCall, Rc2RuntimeCall};
-	use pallet_rc2_migrator::{AssetTrap, MigrationStage, RcMigrationStage, TakenAssetTraps};
+	use pallet_rc2_migrator::{
+		AssetTrap, AssetTraps, MigrationStage, RcMigrationStage, TakenAssetTraps,
+	};
 	use xcm::latest::prelude::*;
 	use xcm_executor::XcmExecutor;
 

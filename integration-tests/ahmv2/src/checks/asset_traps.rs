@@ -24,14 +24,13 @@ use crate::{
 	checks::{ParaMigrationCheck, RcMigrationCheck},
 	mock::{network, AssetHubPara, CoretimePara},
 };
-use pallet_rc2_migrator::{AssetTrap, RcMigratedBalance, TakenAssetTraps};
+use pallet_rc2_migrator::{AssetTrap, AssetTraps, RcMigratedBalance, TakenAssetTraps};
 use sp_runtime::AccountId32;
 use xcm::latest::prelude::*;
 use xcm_executor::traits::ConvertLocation;
 
 type Rc = network::relay::Runtime;
 type Ah = network::ah::Runtime;
-type XcmAssetTraps = <Rc as pallet_rc2_migrator::Config>::XcmAssetTraps;
 
 pub struct AssetTrapsChecker;
 
@@ -90,7 +89,7 @@ pub fn test_traps() -> Vec<(AssetTrap, u32)> {
 /// Make the [`test_traps`] in `pallet-xcm`, as failed messages would have.
 pub fn make_test_traps() {
 	for (trap, count) in test_traps() {
-		XcmAssetTraps::mutate(hash(&trap), |held| *held += count);
+		AssetTraps::mutate(hash(&trap), |held| *held += count);
 	}
 }
 
@@ -133,17 +132,13 @@ impl RcMigrationCheck for AssetTrapsChecker {
 
 	fn pre_check() -> Self::RcPrePayload {
 		for (trap, count) in test_traps() {
-			assert_eq!(XcmAssetTraps::get(hash(&trap)), count, "the test made {trap:?}");
+			assert_eq!(AssetTraps::get(hash(&trap)), count, "the test made {trap:?}");
 		}
 	}
 
 	fn post_check(_: &Self::RcPrePayload) -> Self::RcPostPayload {
 		for (trap, _) in test_traps() {
-			assert_eq!(
-				XcmAssetTraps::get(hash(&trap)),
-				0,
-				"{trap:?} was taken out of `pallet-xcm`"
-			);
+			assert_eq!(AssetTraps::get(hash(&trap)), 0, "{trap:?} was taken out of `pallet-xcm`");
 		}
 		assert_eq!(TakenAssetTraps::<Rc>::iter().count(), 0, "every taken trap was paid");
 		let paid: u128 = payouts().iter().map(|(_, amount)| amount).sum();
