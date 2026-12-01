@@ -365,11 +365,11 @@ pub mod pallet {
 		#[pallet::constant]
 		type CtFreeBuffer: Get<u128>;
 
-		// TODO(ahm-v2): this bound compensates for the stages' weights not yet being benchmarked.
-		// The stages should instead be given the block's remaining weight and iterate until it is
-		// consumed, rather than counting records or items.
-		// Or maybe the XCM constraint is obviously the bottleneck.
 		/// The most records the HRMP stage reads a block, open requests and channels alike.
+		///
+		/// To avoid exceed the block weights limits.
+		// TODO(ahm-v2): when we do proper benchmarks we may automatically handle the block weight
+		// constraints. But also XCM is probably the actual bottleneck here.
 		#[pallet::constant]
 		type HrmpRecordsPerBlock: Get<u32>;
 
