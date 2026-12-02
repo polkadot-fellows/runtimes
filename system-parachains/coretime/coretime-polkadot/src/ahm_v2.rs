@@ -34,13 +34,15 @@ impl pallet_ct_migrator::Config for Runtime {
 	type PreMigrationCalls = lockdown::CallsEnabledBeforeMigration;
 	type IntraMigrationCalls = lockdown::CallsEnabledDuringMigration;
 	type PostMigrationCalls = frame_support::traits::Everything;
+	// TODO(ahm-v2): `RegistrarPara` once it is in the runtime. Until then every para is parked.
+	type Registrar = ();
 }
 
 #[cfg(test)]
 mod tests {
 	use crate::{AccountId, Runtime, RuntimeCall};
 	use codec::Encode;
-	use pallet_ct_migrator::accounts::PortableAccountOf;
+	use pallet_ct_migrator::{accounts::PortableAccountOf, registrar::PortableParaOf};
 	use pallet_rc2_migrator::{CtMigratorCall, CtRuntimeCall};
 
 	/// Ensure the pallet + call index aligns.
@@ -70,6 +72,27 @@ mod tests {
 			RuntimeCall::CtMigrator(pallet_ct_migrator::Call::<Runtime>::receive_accounts {
 				accounts
 			})
+			.encode(),
+		);
+		let paras = vec![PortableParaOf::<Runtime> {
+			para_id: 2000,
+			manager: AccountId::new([1; 32]),
+			head_len: Some(32),
+			locked: None,
+			deposit: 10,
+		}];
+		assert_eq!(
+			CtRuntimeCall::CtMigrator(CtMigratorCall::ReceiveParas { paras: paras.clone() })
+				.encode(),
+			RuntimeCall::CtMigrator(pallet_ct_migrator::Call::<Runtime>::receive_paras { paras })
+				.encode(),
+		);
+		assert_eq!(
+			CtRuntimeCall::CtMigrator(CtMigratorCall::ReceiveNextFreeParaId { para_id: 2001 })
+				.encode(),
+			RuntimeCall::CtMigrator(
+				pallet_ct_migrator::Call::<Runtime>::receive_next_free_para_id { para_id: 2001 }
+			)
 			.encode(),
 		);
 	}

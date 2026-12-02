@@ -46,6 +46,7 @@ mod mock;
 mod tests;
 
 pub mod accounts;
+pub mod registrar;
 
 pub use pallet::*;
 
@@ -60,6 +61,7 @@ use frame_support::{
 };
 use frame_system::pallet_prelude::*;
 use migrator_types::PortableHoldReason;
+use registrar_primitives::ReceiveMigratedParas;
 use sp_runtime::DispatchError;
 use xcm::prelude::*;
 
@@ -157,6 +159,9 @@ pub mod pallet {
 
 		/// Calls that are allowed after the migration finished.
 		type PostMigrationCalls: Contains<<Self as frame_system::Config>::RuntimeCall>;
+
+		/// The registrar that takes over the migrated paras.
+		type Registrar: ReceiveMigratedParas<Self::AccountId>;
 	}
 
 	#[pallet::composite_enum]
@@ -175,7 +180,8 @@ pub mod pallet {
 		ProxyDeposit,
 		/// Relay Chain reserve that no pallet's deposit records accounted for. Parked here for
 		/// investigation. Nothing was allowed to stay behind on the Relay Chain.
-		// TODO(ahm-v2): a root call that releases this hold, for governance to return it.
+		// TODO(ahm-v2): a root call that releases this hold, for governance to return it. Also
+		// for a `RegistrarDeposit` stranded by a parked para or a manager in `FailedAccounts`.
 		#[codec(index = 3)]
 		UnattributedReserve,
 	}
@@ -199,6 +205,11 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type FailedAccounts<T: Config> =
 		StorageMap<_, Blake2_128Concat, T::AccountId, accounts::PortableAccountOf<T>, OptionQuery>;
+
+	/// Paras the registrar refused, parked as received. Their deposit stays held.
+	#[pallet::storage]
+	pub type FailedParas<T: Config> =
+		StorageMap<_, Twox64Concat, u32, registrar::PortableParaOf<T>, OptionQuery>;
 
 	/// Total minted by the accounts stage, to reconcile against what the relay chain burned.
 	#[pallet::storage]
@@ -233,6 +244,8 @@ pub mod pallet {
 		},
 		/// A batch of migrated accounts was processed.
 		AccountsReceived { count_good: u32, count_bad: u32 },
+		/// A batch of migrated paras was processed.
+		ParasReceived { count_good: u32, count_bad: u32 },
 	}
 
 	#[pallet::call]
@@ -326,6 +339,34 @@ pub mod pallet {
 		) -> DispatchResult {
 			ensure_root(origin)?;
 			Self::do_receive_accounts(accounts);
+			Ok(())
+		}
+
+		/// Hand a batch of paras migrated from the relay chain to the registrar. See
+		/// [`Pallet::do_receive_paras`]. Never fails: a refused para is parked, which includes a
+		/// replayed para that is already here.
+		// TODO(ahm-v2): weigh with `T::Registrar::weight_of_receive_para` once released.
+		#[pallet::call_index(5)]
+		#[pallet::weight(
+			T::DbWeight::get().reads_writes(6, 6).saturating_mul(paras.len() as u64)
+		)]
+		pub fn receive_paras(
+			origin: OriginFor<T>,
+			paras: Vec<registrar::PortableParaOf<T>>,
+		) -> DispatchResult {
+			ensure_root(origin)?;
+			Self::do_receive_paras(paras);
+			Ok(())
+		}
+
+		/// Adopt the relay chain's next free para id.
+		// TODO(ahm-v2): weigh with `T::Registrar::weight_of_receive_next_free_para_id` once
+		// released.
+		#[pallet::call_index(6)]
+		#[pallet::weight(T::DbWeight::get().reads_writes(1, 1))]
+		pub fn receive_next_free_para_id(origin: OriginFor<T>, para_id: u32) -> DispatchResult {
+			ensure_root(origin)?;
+			T::Registrar::receive_next_free_para_id(para_id);
 			Ok(())
 		}
 	}

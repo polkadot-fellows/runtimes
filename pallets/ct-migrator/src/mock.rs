@@ -16,15 +16,18 @@
 
 //! Test runtime for `pallet-ct-migrator`.
 
-use crate::{self as pallet_ct_migrator, accounts::PortableAccountOf, HoldReason};
+use crate::{
+	self as pallet_ct_migrator, accounts::PortableAccountOf, registrar::PortableParaOf, HoldReason,
+};
 use codec::Decode;
 use frame_support::{
 	derive_impl, ord_parameter_types, parameter_types,
 	traits::{fungible::InspectHold, Contains},
 };
 use frame_system::EnsureSignedBy;
-use migrator_types::{PortableAccount, PortableHold, PortableHoldReason};
-use sp_runtime::BuildStorage;
+use migrator_types::{PortableAccount, PortableHold, PortableHoldReason, PortablePara};
+use registrar_primitives::{MigratedPara, ReceiveMigratedParas};
+use sp_runtime::{BuildStorage, DispatchError, DispatchResult};
 use xcm::prelude::*;
 
 type Block = frame_system::mocking::MockBlock<Test>;
@@ -111,6 +114,35 @@ impl pallet_ct_migrator::Config for Test {
 	type PreMigrationCalls = TaggedRemark<PRE_MIGRATION>;
 	type IntraMigrationCalls = TaggedRemark<INTRA_MIGRATION>;
 	type PostMigrationCalls = TaggedRemark<POST_MIGRATION>;
+	type Registrar = MockRegistrar;
+}
+
+parameter_types! {
+	/// Every para the registrar took, with its manager's free balance at that moment.
+	pub static ReceivedParas: Vec<(MigratedPara<AccountId>, u128)> = vec![];
+	/// Para ids the registrar refuses.
+	pub static RefusedParas: Vec<u32> = vec![];
+	/// The next free para id the registrar was given.
+	pub static ReceivedNextFreeParaId: Option<u32> = None;
+}
+
+/// Records what it is given instead of registering anything.
+pub struct MockRegistrar;
+
+impl ReceiveMigratedParas<AccountId> for MockRegistrar {
+	fn receive_para(para: MigratedPara<AccountId>) -> DispatchResult {
+		if RefusedParas::get().contains(&para.para_id) {
+			return Err(DispatchError::Other("refused"));
+		}
+		let mut received = ReceivedParas::get();
+		received.push((para.clone(), free(&para.manager)));
+		ReceivedParas::set(received);
+		Ok(())
+	}
+
+	fn receive_next_free_para_id(para_id: u32) {
+		ReceivedNextFreeParaId::set(Some(para_id));
+	}
 }
 
 /// Tags for [`TaggedRemark`], one per call set.
@@ -135,6 +167,9 @@ pub fn tagged_remark(tag: u8) -> RuntimeCall {
 pub fn new_test_ext() -> sp_io::TestExternalities {
 	SentXcm::set(vec![]);
 	SendFails::set(false);
+	ReceivedParas::set(vec![]);
+	RefusedParas::set(vec![]);
+	ReceivedNextFreeParaId::set(None);
 
 	let storage = frame_system::GenesisConfig::<Test>::default().build_storage().unwrap();
 	let mut ext = sp_io::TestExternalities::new(storage);
@@ -198,4 +233,13 @@ pub fn portable_account(
 		.map(|(reason, amount)| PortableHold { reason, amount })
 		.collect();
 	PortableAccount { who: *who, free, holds: holds.try_into().unwrap() }
+}
+
+pub fn portable_para(
+	para_id: u32,
+	manager: &AccountId,
+	head_len: Option<u32>,
+	deposit: u128,
+) -> PortableParaOf<Test> {
+	PortablePara { para_id, manager: *manager, head_len, locked: None, deposit }
 }
