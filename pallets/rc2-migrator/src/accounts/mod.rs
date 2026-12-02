@@ -78,6 +78,14 @@ pub struct ExpectedReserve {
 }
 
 impl ExpectedReserve {
+	/// The reserve all the records explain together.
+	fn total(&self) -> u128 {
+		self.registrar
+			.saturating_add(self.hrmp)
+			.saturating_add(self.proxy)
+			.saturating_add(self.refund)
+	}
+
 	fn get(&self, kind: DepositKind) -> u128 {
 		match kind {
 			DepositKind::Registrar => self.registrar,
@@ -189,29 +197,6 @@ impl<T: Config> AccountsMigrator<T> {
 			records += 1;
 		}
 
-		// Proxy deposits, reserved on the delegator. A set with a portable permission continues
-		// on the Coretime chain, the others are refunded. A pure proxy's deposit is refunded
-		// where it is reserved: the creator reserved it at creation, and a later change of the
-		// set reserves on the pure.
-		for (delegator, (defs, deposit)) in pallet_proxy::Proxies::<T>::iter() {
-			match Self::pure_creator(&delegator, &defs) {
-				Some(creator) => {
-					let reserved = frame_system::Account::<T>::get(&delegator).data.reserved;
-					let on_pure = deposit.min(reserved);
-					Self::add_expected(delegator, DepositKind::Refund, on_pure);
-					Self::add_expected(
-						creator,
-						DepositKind::Refund,
-						deposit.saturating_sub(on_pure),
-					);
-				},
-				None if defs.iter().any(|d| Self::portable(&d.proxy_type).is_some()) =>
-					Self::add_expected(delegator, DepositKind::Proxy, deposit),
-				None => Self::add_expected(delegator, DepositKind::Refund, deposit),
-			}
-			records += 1;
-		}
-
 		// announcements are not migrated: refunded
 		for (announcer, (_, deposit)) in pallet_proxy::Announcements::<T>::iter() {
 			Self::add_expected(announcer, DepositKind::Refund, deposit);
@@ -221,6 +206,32 @@ impl<T: Config> AccountsMigrator<T> {
 		// multisig operations cannot complete here: refunded
 		for (_, _, op) in pallet_multisig::Multisigs::<T>::iter() {
 			Self::add_expected(op.depositor, DepositKind::Refund, op.deposit);
+			records += 1;
+		}
+
+		// Proxy deposits. Indexed last: a pure proxy's share depends on its other deposits.
+		for (delegator, (defs, deposit)) in pallet_proxy::Proxies::<T>::iter() {
+			match Self::pure_creator(&delegator, &defs) {
+				// A pure proxy: `create_pure` reserves on the creator, a later change of the set
+				// reserves on the pure. Each part is refunded where it is reserved.
+				Some(creator) => {
+					let reserved = frame_system::Account::<T>::get(&delegator).data.reserved;
+					// What the pure's other deposits leave of its reserve is its part.
+					let explained = ExpectedReserves::<T>::get(&delegator).total();
+					let on_pure = deposit.min(reserved.saturating_sub(explained));
+					Self::add_expected(delegator, DepositKind::Refund, on_pure);
+					Self::add_expected(
+						creator,
+						DepositKind::Refund,
+						deposit.saturating_sub(on_pure),
+					);
+				},
+				// A set with a portable permission continues on the Coretime chain.
+				None if defs.iter().any(|d| Self::portable(&d.proxy_type).is_some()) =>
+					Self::add_expected(delegator, DepositKind::Proxy, deposit),
+				// The others are refunded.
+				None => Self::add_expected(delegator, DepositKind::Refund, deposit),
+			}
 			records += 1;
 		}
 

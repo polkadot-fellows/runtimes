@@ -310,9 +310,9 @@ fn init_indexes_hrmp_deposits() {
 #[test]
 fn init_indexes_proxy_deposits() {
 	new_test_ext().execute_with(|| {
-		// GIVEN a portable delegation, a non-portable one, a mixed one, a pure proxy, and a pure
-		// proxy that added a definition to its own set.
-		for who in [&GRACE, &HEIDI, &IVAN, &BOB, &JUDY] {
+		// GIVEN a portable delegation, a non-portable one, a mixed one, a pure proxy, a pure
+		// proxy that added a definition to its own set, and one that also manages a para.
+		for who in [&GRACE, &HEIDI, &IVAN, &BOB, &JUDY, &LEO] {
 			fund(who, 500);
 		}
 		add_proxy(&GRACE, &ALICE, ProxyType::NonTransfer);
@@ -323,11 +323,18 @@ fn init_indexes_proxy_deposits() {
 		let grown_pure = create_pure(&JUDY);
 		fund(&grown_pure, 500);
 		add_proxy_proxied(&grown_pure, &ALICE, ProxyType::Staking);
+		let manager_pure = create_pure(&LEO);
+		fund(&manager_pure, 500);
+		register_para(FRANKS_PARA, &manager_pure);
+		add_proxy_proxied(&manager_pure, &ALICE, ProxyType::Staking);
+		assert_eq!(reserved(&manager_pure), PARA_DEPOSIT + PROXY_DEPOSIT_FACTOR);
 
 		// WHEN the index is built. THEN a portable or mixed set is a proxy deposit, a
 		// non-portable one a refund, and a pure's a refund to whoever reserves it: the creator
-		// what creation took, the pure what its own change added.
-		assert_eq!(Migrator::init(), 5);
+		// what creation took, the pure what its own change added, whatever else the pure
+		// reserves.
+		// 6 proxy sets and a para
+		assert_eq!(Migrator::init(), 7);
 		let expected = |who: &AccountId| {
 			let e = ExpectedReserves::<Test>::get(who);
 			(e.proxy, e.refund)
@@ -339,6 +346,9 @@ fn init_indexes_proxy_deposits() {
 		assert_eq!(expected(&pure), (0, 0));
 		assert_eq!(expected(&JUDY), (0, PROXY_DEPOSIT));
 		assert_eq!(expected(&grown_pure), (0, PROXY_DEPOSIT_FACTOR));
+		assert_eq!(expected(&LEO), (0, PROXY_DEPOSIT));
+		assert_eq!(expected(&manager_pure), (0, PROXY_DEPOSIT_FACTOR));
+		assert_eq!(ExpectedReserves::<Test>::get(&manager_pure).registrar, PARA_DEPOSIT);
 	});
 }
 
