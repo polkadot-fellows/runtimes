@@ -69,6 +69,7 @@ xcm = { workspace = true }
 xcm-builder = { workspace = true }
 xcm-executor = { workspace = true }
 xcm-runtime-apis = { workspace = true }
+xcm-storage-migration = { workspace = true }
 
 cumulus-pallet-aura-ext = { workspace = true }
 cumulus-pallet-parachain-system = { workspace = true }
@@ -140,6 +141,7 @@ runtime-benchmarks = [
 	"xcm-builder/runtime-benchmarks",
 	"xcm-executor/runtime-benchmarks",
 	"xcm-runtime-apis/runtime-benchmarks",
+	"xcm-storage-migration/runtime-benchmarks",
 	"xcm/runtime-benchmarks",
 ]
 try-runtime = [
@@ -182,6 +184,7 @@ try-runtime = [
 	"sp-runtime/try-runtime",
 	"system-parachains-common/try-runtime",
 	"system-parachains-constants/try-runtime",
+	"xcm-storage-migration/try-runtime",
 ]
 std = [
 	"codec/std",
@@ -256,6 +259,7 @@ std = [
 	"xcm-builder/std",
 	"xcm-executor/std",
 	"xcm-runtime-apis/std",
+	"xcm-storage-migration/std",
 	"xcm/std",
 ]
 

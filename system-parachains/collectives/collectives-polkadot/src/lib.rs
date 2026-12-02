@@ -907,8 +907,30 @@ pub type UncheckedExtrinsic =
 pub mod migrations {
 	use super::*;
 
+	/// Upgrades the XCM data stored by pallets to XCM v5: conversion rates and the spends of both
+	/// treasuries. No asset trap here predates XCM v4.
+	pub type MigrateXcmToLatest = (
+		xcm_storage_migration::AssetRateStage<
+			Runtime,
+			xcm_storage_migration::VersionedLocatableAssetToLatest,
+		>,
+		xcm_storage_migration::TreasurySpendsStage<
+			Runtime,
+			fellowship::FellowshipTreasuryInstance,
+			xcm_storage_migration::VersionedLocatableAssetToLatest,
+			xcm_storage_migration::VersionedLocationToLatest,
+		>,
+		xcm_storage_migration::TreasurySpendsStage<
+			Runtime,
+			ambassador::AmbassadorTreasuryInstance,
+			xcm_storage_migration::VersionedLocatableAssetToLatest,
+			xcm_storage_migration::VersionedLocationToLatest,
+		>,
+	);
+
 	/// Unreleased migrations. Add new ones here:
 	pub type Unreleased = (
+		MigrateXcmToLatest,
 		cumulus_pallet_xcmp_queue::migration::v6::MigrateV5ToV6<Runtime>,
 		cumulus_pallet_xcmp_queue::migration::v7::MigrateV6ToV7<Runtime>,
 		cumulus_pallet_parachain_system::migration::Migration<Runtime>,

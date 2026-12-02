@@ -144,6 +144,8 @@ mod ahm_v2;
 // Weights used in the runtime.
 mod weights;
 
+mod legacy_asset_traps;
+
 // Voter bag threshold definitions.
 mod bag_thresholds;
 
@@ -2054,6 +2056,14 @@ pub mod migrations {
 		<crate::Runtime as frame_system::Config>::DbWeight,
 	>;
 
+	/// Moves the asset traps created before XCM v4 to their XCM v5 keys. The other storage items
+	/// holding versioned XCM data are empty on this chain.
+	pub type MigrateXcmToLatest = xcm_storage_migration::AssetTrapsStage<
+		Runtime,
+		XcmPallet,
+		crate::legacy_asset_traps::LegacyAssetTraps,
+	>;
+
 	/// Unreleased migrations. Add new ones here:
 	pub type Unreleased = (
 		parachains_on_demand::migration::MigrateV1ToV2<Runtime>,
@@ -2062,6 +2072,7 @@ pub mod migrations {
 		parachains_shared::migration::MigrateToV2<Runtime>,
 		RemoveRecoveryPallet,
 		RemoveElectionProviderMultiPhasePallet,
+		MigrateXcmToLatest,
 	);
 
 	/// All migrations that will run on the next runtime upgrade.

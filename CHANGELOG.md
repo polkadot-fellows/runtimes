@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   - Account signatures over messages that are not transactions are now checked against the message in a product signing context.
 - Polkadot and Kusama relays: add `pallet-migrations` to service multi-block migrations ([#1355](https://github.com/polkadot-fellows/runtimes/pull/1355)).
 - Polkadot and Kusama relays: migrate DMP queues to paged storage ([SDK #11909](https://github.com/paritytech/polkadot-sdk/pull/11909), [#1355](https://github.com/polkadot-fellows/runtimes/pull/1355)).
+- Polkadot and Kusama relays, Asset Hub Polkadot and Kusama, Collectives Polkadot: upgrade the XCM data stored in XCM v4 or older (conversion rates, treasury spends, multi-asset bounties and asset traps) to XCM v5, so asset traps created before XCM v4 can be claimed again ([SDK #13818](https://github.com/paritytech/polkadot-sdk/pull/13818)).
 
 ### Removed
 

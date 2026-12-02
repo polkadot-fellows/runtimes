@@ -31,6 +31,7 @@ extern crate alloc;
 
 pub mod genesis_config_presets;
 pub mod governance;
+mod legacy_asset_traps;
 pub mod migrations;
 pub mod staking;
 pub mod treasury;

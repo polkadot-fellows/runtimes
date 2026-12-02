@@ -15,8 +15,35 @@
 
 //! The runtime migrations per release.
 
+/// Upgrades the XCM data stored by pallets to XCM v5: conversion rates, treasury spends, bounties
+/// and the asset traps created before XCM v4.
+pub type MigrateXcmToLatest = (
+	xcm_storage_migration::AssetRateStage<
+		crate::Runtime,
+		xcm_storage_migration::VersionedLocatableAssetToLatest,
+	>,
+	xcm_storage_migration::TreasurySpendsStage<
+		crate::Runtime,
+		(),
+		xcm_storage_migration::VersionedLocatableAssetToLatest,
+		xcm_storage_migration::VersionedLocatableAccountToLatest,
+	>,
+	xcm_storage_migration::MultiAssetBountiesStage<
+		crate::Runtime,
+		(),
+		xcm_storage_migration::VersionedLocatableAssetToLatest,
+		xcm_storage_migration::VersionedLocatableAccountToLatest,
+	>,
+	xcm_storage_migration::AssetTrapsStage<
+		crate::Runtime,
+		crate::PolkadotXcm,
+		crate::legacy_asset_traps::LegacyAssetTraps,
+	>,
+);
+
 /// Unreleased migrations. Add new ones here:
 pub type Unreleased = (
+	MigrateXcmToLatest,
 	RemoveAhMigratorPallet,
 	RemoveStateTrieMigrationPallet,
 	cumulus_pallet_xcmp_queue::migration::v6::MigrateV5ToV6<crate::Runtime>,

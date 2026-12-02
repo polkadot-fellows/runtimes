@@ -1,0 +1,76 @@
+[package]
+name = "xcm-storage-migration"
+description = "Single-block migration that upgrades XCM data stored by pallets, including legacy asset traps, to the latest XCM version"
+license = "GPL-3.0-only"
+version = "0.1.0"
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+codec = { workspace = true, features = ["derive", "max-encoded-len"] }
+frame-support = { workspace = true }
+frame-system = { workspace = true }
+log = { workspace = true }
+pallet-asset-rate = { workspace = true }
+pallet-multi-asset-bounties = { optional = true, workspace = true }
+pallet-treasury = { workspace = true }
+parachains-common = { optional = true, workspace = true }
+polkadot-runtime-common = { workspace = true }
+sp-core = { workspace = true }
+sp-runtime = { workspace = true }
+xcm = { workspace = true }
+
+[dev-dependencies]
+hex-literal = { workspace = true }
+pallet-balances = { workspace = true, default-features = true }
+pallet-multi-asset-bounties = { workspace = true, default-features = true }
+pallet-preimage = { workspace = true, default-features = true }
+parachains-common = { workspace = true, default-features = true }
+scale-info = { workspace = true, default-features = true, features = ["derive"] }
+sp-io = { workspace = true, default-features = true }
+
+[features]
+default = ["std"]
+# The stages and converters for the types of Asset Hub: `pallet_multi_asset_bounties` and
+# `parachains_common::pay::VersionedLocatableAccount`.
+asset-hub = ["pallet-multi-asset-bounties", "parachains-common"]
+std = [
+	"codec/std",
+	"frame-support/std",
+	"frame-system/std",
+	"log/std",
+	"pallet-asset-rate/std",
+	"pallet-multi-asset-bounties?/std",
+	"pallet-treasury/std",
+	"parachains-common?/std",
+	"polkadot-runtime-common/std",
+	"sp-core/std",
+	"sp-runtime/std",
+	"xcm/std",
+]
+try-runtime = [
+	"frame-support/try-runtime",
+	"frame-system/try-runtime",
+	"pallet-asset-rate/try-runtime",
+	"pallet-balances/try-runtime",
+	"pallet-multi-asset-bounties?/try-runtime",
+	"pallet-preimage/try-runtime",
+	"pallet-treasury/try-runtime",
+	"parachains-common?/try-runtime",
+	"polkadot-runtime-common/try-runtime",
+	"sp-runtime/try-runtime",
+]
+runtime-benchmarks = [
+	"frame-support/runtime-benchmarks",
+	"frame-system/runtime-benchmarks",
+	"pallet-asset-rate/runtime-benchmarks",
+	"pallet-balances/runtime-benchmarks",
+	"pallet-multi-asset-bounties?/runtime-benchmarks",
+	"pallet-preimage/runtime-benchmarks",
+	"pallet-treasury/runtime-benchmarks",
+	"parachains-common?/runtime-benchmarks",
+	"polkadot-runtime-common/runtime-benchmarks",
+	"sp-runtime/runtime-benchmarks",
+	"xcm/runtime-benchmarks",
+]

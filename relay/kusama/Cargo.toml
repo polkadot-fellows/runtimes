@@ -114,6 +114,7 @@ xcm = { workspace = true }
 xcm-executor = { workspace = true }
 xcm-builder = { workspace = true }
 xcm-runtime-apis = { workspace = true }
+xcm-storage-migration = { workspace = true }
 
 sp-debug-derive = { workspace = true }
 
@@ -235,6 +236,7 @@ std = [
 	"xcm-builder/std",
 	"xcm-executor/std",
 	"xcm-runtime-apis/std",
+	"xcm-storage-migration/std",
 	"xcm/std",
 ]
 runtime-benchmarks = [
@@ -299,6 +301,7 @@ runtime-benchmarks = [
 	"xcm-builder/runtime-benchmarks",
 	"xcm-executor/runtime-benchmarks",
 	"xcm-runtime-apis/runtime-benchmarks",
+	"xcm-storage-migration/runtime-benchmarks",
 	"xcm/runtime-benchmarks",
 ]
 try-runtime = [
@@ -356,6 +359,7 @@ try-runtime = [
 	"polkadot-runtime-common/try-runtime",
 	"runtime-parachains/try-runtime",
 	"sp-runtime/try-runtime",
+	"xcm-storage-migration/try-runtime",
 ]
 
 # Enable metadata hash generation at compile time for the `CheckMetadataHash` extension.

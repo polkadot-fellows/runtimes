@@ -68,6 +68,7 @@ pub mod bridge_to_ethereum_config;
 pub mod genesis_config_presets;
 pub mod governance;
 pub mod individuality;
+mod legacy_asset_traps;
 pub mod migrations;
 mod psm;
 #[cfg(all(test, feature = "try-runtime"))]

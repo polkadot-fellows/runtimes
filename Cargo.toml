@@ -11,6 +11,7 @@ pallet-ah-ops = { path = "pallets/ah-ops", default-features = false }
 pallet-election-provider-multi-block = { version = "0.13.0", default-features = false }
 pallet-ct-migrator = { path = "pallets/ct-migrator", default-features = false }
 pallet-rc2-migrator = { path = "pallets/rc2-migrator", default-features = false }
+xcm-storage-migration = { path = "pallets/xcm-storage-migration", default-features = false }
 migrator-types = { path = "pallets/rc2-migrator/primitives", default-features = false }
 pallet-staking-async = { version = "0.17.1", default-features = false }
 hex = { version = "0.4.3", default-features = false }
@@ -369,6 +370,7 @@ members = [
 	"pallets/rc2-migrator",
 	"pallets/rc2-migrator/primitives",
 	"pallets/remote-proxy",
+	"pallets/xcm-storage-migration",
 	"relay/kusama",
 	"relay/kusama/constants",
 	"relay/polkadot",

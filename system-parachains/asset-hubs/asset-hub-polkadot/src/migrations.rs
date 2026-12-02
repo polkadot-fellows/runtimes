@@ -232,8 +232,35 @@ parameter_types! {
 	pub const DotUsdAssetId: u32 = 7873;
 }
 
+/// Upgrades the XCM data stored by pallets to XCM v5: conversion rates, treasury spends, bounties
+/// and the asset traps created before XCM v4.
+pub type MigrateXcmToLatest = (
+	xcm_storage_migration::AssetRateStage<
+		crate::Runtime,
+		xcm_storage_migration::VersionedLocatableAssetToLatest,
+	>,
+	xcm_storage_migration::TreasurySpendsStage<
+		crate::Runtime,
+		(),
+		xcm_storage_migration::VersionedLocatableAssetToLatest,
+		xcm_storage_migration::VersionedLocatableAccountToLatest,
+	>,
+	xcm_storage_migration::MultiAssetBountiesStage<
+		crate::Runtime,
+		(),
+		xcm_storage_migration::VersionedLocatableAssetToLatest,
+		xcm_storage_migration::VersionedLocatableAccountToLatest,
+	>,
+	xcm_storage_migration::AssetTrapsStage<
+		crate::Runtime,
+		crate::PolkadotXcm,
+		crate::legacy_asset_traps::LegacyAssetTraps,
+	>,
+);
+
 /// Unreleased migrations. Add new ones here:
 pub type Unreleased = (
+	MigrateXcmToLatest,
 	// no-op if member has no trapped balance, so second run is safe.
 	pallet_nomination_pools::migration::unversioned::ClaimTrappedBalance<
 		Runtime,
