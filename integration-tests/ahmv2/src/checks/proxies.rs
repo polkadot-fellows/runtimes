@@ -23,9 +23,7 @@ use crate::{
 use frame_support::{
 	assert_noop, assert_ok, dispatch::PostDispatchInfo, hypothetically, traits::Get,
 };
-use migrator_types::{
-	translate_destination, PortableProxy, PortableProxyDelegate, PortableProxyType,
-};
+use migrator_types::{translate_destination, PortableProxyDelegate, PortableProxyType};
 use pallet_rc2_migrator::{accounts::AccountsMigrator, proxy::ProxyMigrator};
 use sp_runtime::{traits::Dispatchable, AccountId32, DispatchError};
 use std::collections::{BTreeMap, BTreeSet};

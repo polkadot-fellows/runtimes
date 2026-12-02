@@ -76,7 +76,7 @@ impl pallet_rc2_migrator::Config for Runtime {
 }
 
 /// Which proxy permissions travel to the Coretime chain. The others have no meaning there, so
-/// their definitions stay here.
+/// their definitions are removed without being sent.
 impl TryFrom<TransparentProxyType<ProxyType>> for PortableProxyType {
 	type Error = ();
 
