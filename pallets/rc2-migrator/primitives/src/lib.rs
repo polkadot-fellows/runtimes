@@ -150,6 +150,22 @@ pub struct PortableHold<Balance> {
 	pub amount: Balance,
 }
 
+/// A `paras_registrar` record as it leaves the Relay Chain.
+#[derive(
+	Encode, Decode, DecodeWithMemTracking, Clone, PartialEq, Eq, Debug, TypeInfo, MaxEncodedLen,
+)]
+pub struct PortablePara<AccountId, Balance> {
+	pub para_id: u32,
+	/// The manager on the receiving chain; see [`translate_destination`].
+	pub manager: AccountId,
+	/// Length of the current head; `None` while the para id is only reserved.
+	pub head_len: Option<u32>,
+	/// Whether the manager is locked out; `None` until the para produces its first head.
+	pub locked: Option<bool>,
+	/// Relay Chain deposit, already held on the receiving chain as a `RegistrarDeposit`.
+	pub deposit: Balance,
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -192,5 +208,19 @@ mod tests {
 
 		let encoded = account.encode();
 		assert_eq!(PortableAccount::decode(&mut &encoded[..]), Ok(account));
+	}
+
+	#[test]
+	fn portable_para_encoding_roundtrips() {
+		let para = PortablePara::<AccountId32, u128> {
+			para_id: 2000,
+			manager: AccountId32::new([1u8; 32]),
+			head_len: Some(32),
+			locked: None,
+			deposit: 100,
+		};
+
+		let encoded = para.encode();
+		assert_eq!(PortablePara::decode(&mut &encoded[..]), Ok(para));
 	}
 }
