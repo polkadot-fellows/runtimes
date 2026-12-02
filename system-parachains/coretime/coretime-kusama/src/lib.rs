@@ -585,6 +585,7 @@ pub enum ProxyType {
 	Collator,
 	/// Para registration proxy. Allows nothing until the registrar is on this chain; definitions
 	/// migrated from the Relay Chain keep it so they work once it is.
+	#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 	ParaRegistration,
 }
 
@@ -649,6 +650,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			),
 			// TODO(ahm-v2): the registrar calls, once the control plane is on this chain.
 			// `NonTransfer` is a superset of this type, so it has to allow them as well.
+			#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 			ProxyType::ParaRegistration => false,
 		}
 	}
@@ -661,6 +663,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			(ProxyType::Broker, ProxyType::CoretimeRenewer) => true,
 			(ProxyType::Broker, ProxyType::OnDemandPurchaser) => true,
 			(ProxyType::NonTransfer, ProxyType::Collator) => true,
+			#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 			(ProxyType::NonTransfer, ProxyType::ParaRegistration) => true,
 			_ => false,
 		}
