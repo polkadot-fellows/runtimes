@@ -4,7 +4,7 @@ Changelog for the runtimes governed by the Polkadot Fellowship.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [2.6.0] 18.11.2026
+## [Unreleased]
 
 ### Added
 
@@ -13,6 +13,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Asset Hub Polkadot: add `indiv-pallet-nft-claims` (index 96), which mints Scarcity NFTs against the claim credits People Polkadot's game pallet awards ([#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)). It receives the credit Merkle roots over XCM from People Polkadot, lets a credit's account or person alias claim it once within 90 days, and lets collection owners register a random or contract-selected minter. Deleting a Scarcity collection or handing it to a new owner clears its minter. The runtime exposes `NftClaimsApi` for previewing mints.
 - People Polkadot: add `indiv-pallet-nft-credits` (index 57), the game side of NFT claims ([#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)). `indiv-pallet-game` now awards NFT claim credits to players through it; it commits each block's credits to a Merkle root, ships the roots to Asset Hub Polkadot's `indiv-pallet-nft-claims` over XCM, and keeps the awards for 90 days so claimants can build their proofs through the new `NftCreditsApi`.
 - People Polkadot: add `indiv-pallet-people-airdrops` (index 72), airdrop draws for proven people ([#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)). Root schedules draws funded from the account in the new Root-only `people_airdrops::PrizeSource` dynamic parameter; people register for open draws and claim prizes to an account of their choice.
+
+### Changed
+
+- People Polkadot: the accounts API and notification statement allowances are dynamic parameters that Root or the Technical Maintenance voice can change. Both keep their current values, so the migration records the allowance existing entries were granted ([#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)).
+
+## [2.7.0] 30.11.2026
+
+### Changed
+
+- Update all runtimes to `polkadot-sdk` `stable2611` ([#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- Update Individuality to `sdk-2611-3004014` (stable2611) ([#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- All system parachains: a migration moves `cumulus-pallet-parachain-system` to storage version 4 ([SDK #12876](https://github.com/paritytech/polkadot-sdk/pull/12876), [SDK #13602](https://github.com/paritytech/polkadot-sdk/pull/13602), [#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- Collectives Polkadot (Alliance) and Encointer (council): the proposal hash of `pallet-collective` now includes the voting threshold, with a migration for stored proposals. Off-chain tooling that computes motion hashes needs updating ([SDK #13259](https://github.com/paritytech/polkadot-sdk/pull/13259), [#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- Asset Hub Polkadot and Kusama: a migration removes the unused `ChildBounties::ChildBountyCount` storage item ([SDK #13333](https://github.com/paritytech/polkadot-sdk/pull/13333), [#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- Asset Hub Polkadot and Kusama: `chill_inactive` is disabled until governance sets its threshold. A validator counts as inactive only with zero points in every service ([SDK #13536](https://github.com/paritytech/polkadot-sdk/pull/13536), [#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- Asset Hub Polkadot and Kusama: transfers, mints, and burns in `Assets`, `ForeignAssets`, and `PoolAssets` now also deposit a `ContractEmitted` event from `pallet-revive`, next to the `pallet-assets` event. It carries an ERC-20 `Transfer` log from the asset's precompile address. This also applies to plain extrinsics and XCM, so the number and order of events change for indexers. Destroying an asset emits no log for the balances it removes, so indexers must drop the balances of a destroyed asset. The `ERC20` precompile itself now emits `Transfer` only for zero-value transfers ([SDK #12581](https://github.com/paritytech/polkadot-sdk/pull/12581), [#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- Asset Hub Polkadot and Kusama: changes for Ethereum users and tooling in `pallet-revive` ([#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)):
+  - Type-4 (EIP-7702) transactions are accepted ([SDK #12229](https://github.com/paritytech/polkadot-sdk/pull/12229)).
+  - Receipts no longer carry the logs of reverted frames or failed transactions, and `receipts_root` and `logs_bloom` follow. Gas estimates for calls that emit logs rise ([SDK #12581](https://github.com/paritytech/polkadot-sdk/pull/12581)).
+  - Receipts carry the `Transfer` log of an asset balance change made inside an Ethereum transaction, for example an asset call through `eth_substrate_call`. On Asset Hub Polkadot, this includes contract storage deposits and refunds paid in PGAS, so tooling that reads a receipt's logs by position must expect them ([SDK #12581](https://github.com/paritytech/polkadot-sdk/pull/12581)).
+  - `balanceOf` of the `ERC20` precompile returns the free plus the held balance. This changes results on Asset Hub Polkadot, where trust-backed assets can be held ([SDK #12581](https://github.com/paritytech/polkadot-sdk/pull/12581)).
+  - Nested calls follow the EIP-150 63/64 rule, so a gas limit copied from an earlier `gasUsed` can now be too low. Use `eth_estimateGas` or a dry run to set limits ([SDK #11079](https://github.com/paritytech/polkadot-sdk/pull/11079)).
+- People Polkadot: more coinage settings are governance-mutable through `pallet-parameters`, all `Root` only: the maximum coin age and the free unload token allowances of people and lite people and their cap ([#1273](https://github.com/polkadot-fellows/runtimes/pull/1273)).
+
+## [2.6.0] 18.11.2026
 
 ### Changed
 
@@ -28,12 +53,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   - Multi-block migrations count the existing lite people, add recognition history to person records
     and record the granted allowance on existing statement store and notification entries.
   - Account signatures over messages that are not transactions are now checked against the message in a product signing context.
-- People Polkadot: the accounts API and notification statement allowances are dynamic parameters that Root or the Technical Maintenance voice can change. Both keep their current values, so the migration records the allowance existing entries were granted ([#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)).
 - Polkadot and Kusama relays: add `pallet-migrations` to service multi-block migrations ([#1355](https://github.com/polkadot-fellows/runtimes/pull/1355)).
 - Polkadot and Kusama relays: migrate DMP queues to paged storage ([SDK #11909](https://github.com/paritytech/polkadot-sdk/pull/11909), [#1355](https://github.com/polkadot-fellows/runtimes/pull/1355)).
 - Polkadot Relay, Bridge Hub, Collectives and People: dust, treasury burns and slashes are no longer burnt or sent to the Relay Chain treasury. They accumulate in a `pallet-accumulate-and-forward` account and are teleported to the DAP staging account on Asset Hub ([#1369](https://github.com/polkadot-fellows/runtimes/pull/1369)).
 - Polkadot and Kusama system parachains using `pallet-accumulate-and-forward` measure its forward period in Relay Chain blocks ([#1369](https://github.com/polkadot-fellows/runtimes/pull/1369)).
-- People Polkadot: more coinage settings are governance-mutable through `pallet-parameters`, all `Root` only: the maximum coin age and the free unload token allowances of people and lite people and their cap ([#1273](https://github.com/polkadot-fellows/runtimes/pull/1273)).
 
 ### Removed
 
