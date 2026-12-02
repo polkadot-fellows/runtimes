@@ -70,11 +70,11 @@ pub fn genesis() -> sp_core::storage::Storage {
 		session: asset_hub_kusama_runtime::SessionConfig {
 			keys: collators::invulnerables()
 				.into_iter()
-				.map(|(acc, aura, _)| {
+				.map(|(acc, aura, authority_discovery)| {
 					(
-						acc.clone(),                                    // account id
-						acc,                                            // validator id
-						asset_hub_kusama_runtime::SessionKeys { aura }, // session keys
+						acc.clone(), // account id
+						acc,         // validator id
+						asset_hub_kusama_runtime::SessionKeys { aura, authority_discovery },
 					)
 				})
 				.collect(),

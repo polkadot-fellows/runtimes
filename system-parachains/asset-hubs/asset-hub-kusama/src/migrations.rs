@@ -15,6 +15,8 @@
 
 //! The runtime migrations per release.
 
+use crate::ad_migration;
+
 /// Unreleased migrations. Add new ones here:
 pub type Unreleased = (
 	pallet_society::migrations::ReconcilePayoutsAccount<crate::Runtime>,
@@ -25,6 +27,13 @@ pub type Unreleased = (
 	cumulus_pallet_parachain_system::migration::MigrateV3ToV4<crate::Runtime>,
 	// polkadot-sdk#13333: `ChildBountyCount` left the pallet; its raw value is still on chain.
 	RemoveChildBountyCount,
+	// polkadot-sdk#12489: Appends a placeholder authority-discovery key to every collator's
+	// session keys.
+	ad_migration::AppendAuthorityDiscoveryKeys<
+		crate::Runtime,
+		crate::AdMigrationVersion,
+		ad_migration::KeysTranslator,
+	>,
 );
 
 frame_support::parameter_types! {
