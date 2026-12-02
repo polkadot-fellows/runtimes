@@ -5692,7 +5692,6 @@ dependencies = [
  "emulated-integration-tests-common",
  "encointer-kusama-runtime",
  "frame-support",
- "integration-tests-helpers",
  "kusama-emulated-chain",
  "parachains-common",
  "polkadot-parachain-primitives",
