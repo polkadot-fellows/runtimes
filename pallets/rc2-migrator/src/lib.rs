@@ -949,7 +949,7 @@ pub mod pallet {
 				proxy::ProxyMigrator::<T>::migrate_many(limit);
 			Self::send_in_batches(&proxies, Self::send_proxies)?;
 			// A block with budget to spare has emptied both maps.
-			Ok(proxies_removed + announcements_removed < limit)
+			Ok(proxies_removed.saturating_add(announcements_removed) < limit)
 		}
 
 		/// Send proxy sets to the Coretime chain, which writes them into its proxy pallet.
@@ -1013,15 +1013,18 @@ pub mod pallet {
 			let room = configuration::ActiveConfig::<T>::get()
 				.max_downward_message_size
 				.saturating_sub(Self::xcm_envelope());
-			(room / CtMigratorCall::max_item_len()).min(BlockLimits::MAX_TELEPORTS_PER_XCM)
+			room.checked_div(CtMigratorCall::max_item_len())
+				.unwrap_or_default()
+				.min(BlockLimits::MAX_TELEPORTS_PER_XCM)
 		}
 
 		/// What a message to the Coretime chain wraps around its items, as the router encodes
 		/// it: an empty call, with its two length prefixes at their widest.
 		pub(crate) fn xcm_envelope() -> u32 {
 			let empty = Self::ct_message(CtMigratorCall::ReceiveProxies { proxies: vec![] });
-			let prefix_growth = 2 * (Compact::<u32>::max_encoded_len() - 1);
-			(VersionedXcm::from(empty).encoded_size() + prefix_growth) as u32
+			let prefix_growth =
+				Compact::<u32>::max_encoded_len().saturating_sub(1).saturating_mul(2);
+			VersionedXcm::from(empty).encoded_size().saturating_add(prefix_growth) as u32
 		}
 
 		/// The message that carries `call` to the Coretime chain, as a single XCM `Transact`.

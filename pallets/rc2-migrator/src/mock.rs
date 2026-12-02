@@ -593,6 +593,13 @@ pub fn create_pure(creator: &AccountId) -> AccountId {
 	Proxy::pure_account(creator, &ProxyType::Any, 0, None)
 }
 
+/// Add a definition to `real`'s set as a call proxied by its delegate does: the deposit it adds
+/// is reserved on `real`, whose nonce stays as it is.
+pub fn add_proxy_proxied(real: &AccountId, delegate: &AccountId, proxy_type: ProxyType) {
+	Proxy::add_proxy(RuntimeOrigin::signed(real.clone()), delegate.clone(), proxy_type, 0)
+		.expect("can add proxy");
+}
+
 /// Announce a proxied call through the real pallet, which reserves the deposit on the announcer.
 /// `announcer` must already be a proxy of `real`.
 pub fn announce(announcer: &AccountId, real: &AccountId) {

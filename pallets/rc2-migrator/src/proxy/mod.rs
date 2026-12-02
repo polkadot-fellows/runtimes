@@ -27,7 +27,10 @@ use alloc::vec::Vec;
 use core::marker::PhantomData;
 use frame_support::{traits::DefensiveTruncateFrom, BoundedVec};
 use migrator_types::{translate_destination, PortableProxy, PortableProxyDelegate};
-use sp_runtime::{traits::UniqueSaturatedInto, AccountId32};
+use sp_runtime::{
+	traits::{Saturating, UniqueSaturatedInto},
+	AccountId32,
+};
 
 /// What one block of the stage removed.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -53,9 +56,9 @@ impl<T: Config> ProxyMigrator<T> {
 			if let Some(proxy) = Self::migrate_single(&who, &defs) {
 				out.proxies.push(proxy);
 			}
-			out.proxies_removed += 1;
+			out.proxies_removed.saturating_inc();
 		}
-		let budget = (limit - out.proxies_removed) as usize;
+		let budget = limit.saturating_sub(out.proxies_removed) as usize;
 		out.announcements_removed =
 			pallet_proxy::Announcements::<T>::iter_keys().drain().take(budget).count() as u32;
 		out

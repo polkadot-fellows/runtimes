@@ -17,7 +17,7 @@
 //! Checks of the proxy stage over the Relay Chain and the Coretime chain.
 
 use crate::{
-	checks::{ParaMigrationCheck, RcMigrationCheck},
+	checks::{accounts::unattributed_hold, ParaMigrationCheck, RcMigrationCheck},
 	mock::{network, AssetHubPara, CoretimePara},
 };
 use frame_support::{
@@ -47,9 +47,9 @@ fn ct_entry(who: &AccountId32) -> CtEntry {
 pub struct Expected {
 	pub delegates: Vec<PortableProxyDelegate<AccountId32>>,
 	/// What the accounts stage places on hold for these definitions: the recorded deposit of
-	/// each delegator, up to its reserve. A pure proxy adds nothing: its deposit was reserved
-	/// on its creator, and the accounts stage refunded it there, so the pure's entry lands
-	/// with a deposit of 0. A delegator whose reserve also had to cover another kind of
+	/// each delegator, up to its reserve. A pure proxy adds nothing: the accounts stage
+	/// refunded its deposit, to the pure and its creator, so the pure's entry lands with a
+	/// deposit of 0. A delegator whose reserve also had to cover another kind of
 	/// deposit would hold less, as the attribution order serves those first; no delegator on
 	/// either network does, so the check is an equality.
 	pub hold: u128,
@@ -231,6 +231,8 @@ impl ParaMigrationCheck<CoretimePara> for ProxiesChecker {
 			);
 			let reserved = frame_system::Account::<Ct>::get(dest).data.reserved;
 			assert!(deposit <= reserved, "{dest:?} records {deposit} but reserves {reserved}");
+			// A proxy deposit is explained wherever it was reserved, a pure's own included.
+			assert_eq!(unattributed_hold(dest), None, "{dest:?} has a reserve no record explains");
 			if deposit == 0 {
 				deposit_free += 1;
 			}

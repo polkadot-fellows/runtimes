@@ -143,7 +143,9 @@ fn migrate_one_account_per_case() {
 		fund(&IVAN, 500); // created a pure proxy, holds its deposit
 		let pure = create_pure(&IVAN); // the pure proxy, never signed
 		fund(&pure, 200);
-		assert_eq!((reserved(&IVAN), reserved(&pure)), (PROXY_DEPOSIT, 0));
+		// a definition added through the pure is reserved on the pure
+		add_proxy_proxied(&pure, &ALICE, ProxyType::Staking);
+		assert_eq!((reserved(&IVAN), reserved(&pure)), (PROXY_DEPOSIT, PROXY_DEPOSIT_FACTOR));
 
 		// WHEN the stage starts and one block withdraws them all.
 		Migrator::init();
@@ -162,7 +164,7 @@ fn migrate_one_account_per_case() {
 			(FRANK.clone(), 600),                // what is left after the deposit and the buffer
 			(GRACE.clone(), 500 - PROXY_DEPOSIT - CT_FREE_BUFFER),
 			(HEIDI.clone(), 500), // the deposit was refunded
-			(IVAN.clone(), 500),  // the pure's deposit was refunded
+			(IVAN.clone(), 500),  // his part of the pure's deposit was refunded
 			(JUDY.clone(), 500),  // the deposit was refunded
 			(LEO.clone(), 500),   // the deposit was refunded
 			(BOB.clone(), 500 - 40 - CT_FREE_BUFFER),
@@ -192,6 +194,7 @@ fn migrate_one_account_per_case() {
 		for (who, amount) in [
 			(HEIDI, PROXY_DEPOSIT),
 			(IVAN, PROXY_DEPOSIT),
+			(pure.clone(), PROXY_DEPOSIT_FACTOR),
 			(JUDY, ANNOUNCEMENT_DEPOSIT),
 			(LEO, MULTISIG_DEPOSIT),
 		] {
@@ -202,7 +205,8 @@ fn migrate_one_account_per_case() {
 		assert_eq!(bob_ct.free, CT_FREE_BUFFER);
 		assert_eq!(holds(bob_ct), vec![(PortableHoldReason::UnattributedReserve, 40)]);
 		System::assert_has_event(Event::UnattributedReserve { who: BOB, amount: 40 }.into());
-		// the pure goes to Coretime whole, where its delegate keeps control
+		// the pure goes to Coretime whole, its part of the deposit free again, where its
+		// delegate keeps control
 		let pure_ct = to_ct(&out, &pure);
 		assert_eq!((pure_ct.free, holds(pure_ct)), (200, vec![]));
 		for who in [&ALICE, &para, &sibl, &FRANK] {
@@ -306,8 +310,9 @@ fn init_indexes_hrmp_deposits() {
 #[test]
 fn init_indexes_proxy_deposits() {
 	new_test_ext().execute_with(|| {
-		// GIVEN a portable delegation, a non-portable one, a mixed one, and a pure proxy.
-		for who in [&GRACE, &HEIDI, &IVAN, &BOB] {
+		// GIVEN a portable delegation, a non-portable one, a mixed one, a pure proxy, and a pure
+		// proxy that added a definition to its own set.
+		for who in [&GRACE, &HEIDI, &IVAN, &BOB, &JUDY] {
 			fund(who, 500);
 		}
 		add_proxy(&GRACE, &ALICE, ProxyType::NonTransfer);
@@ -315,10 +320,14 @@ fn init_indexes_proxy_deposits() {
 		add_proxy(&BOB, &ALICE, ProxyType::Staking);
 		add_proxy(&BOB, &ALICE, ProxyType::Any);
 		let pure = create_pure(&IVAN);
+		let grown_pure = create_pure(&JUDY);
+		fund(&grown_pure, 500);
+		add_proxy_proxied(&grown_pure, &ALICE, ProxyType::Staking);
 
 		// WHEN the index is built. THEN a portable or mixed set is a proxy deposit, a
-		// non-portable one a refund, and the pure's a refund to its creator.
-		assert_eq!(Migrator::init(), 4);
+		// non-portable one a refund, and a pure's a refund to whoever reserves it: the creator
+		// what creation took, the pure what its own change added.
+		assert_eq!(Migrator::init(), 5);
 		let expected = |who: &AccountId| {
 			let e = ExpectedReserves::<Test>::get(who);
 			(e.proxy, e.refund)
@@ -328,6 +337,8 @@ fn init_indexes_proxy_deposits() {
 		assert_eq!(expected(&BOB), (PROXY_DEPOSIT + PROXY_DEPOSIT_FACTOR, 0));
 		assert_eq!(expected(&IVAN), (0, PROXY_DEPOSIT));
 		assert_eq!(expected(&pure), (0, 0));
+		assert_eq!(expected(&JUDY), (0, PROXY_DEPOSIT));
+		assert_eq!(expected(&grown_pure), (0, PROXY_DEPOSIT_FACTOR));
 	});
 }
 

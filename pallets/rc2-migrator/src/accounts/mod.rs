@@ -190,16 +190,25 @@ impl<T: Config> AccountsMigrator<T> {
 		}
 
 		// Proxy deposits, reserved on the delegator. A set with a portable permission continues
-		// on the Coretime chain, the others are refunded. A pure proxy's deposit is refunded to
-		// its creator, who reserved it.
+		// on the Coretime chain, the others are refunded. A pure proxy's deposit is refunded
+		// where it is reserved: the creator reserved it at creation, and a later change of the
+		// set reserves on the pure.
 		for (delegator, (defs, deposit)) in pallet_proxy::Proxies::<T>::iter() {
-			let (who, kind) = match Self::pure_creator(&delegator, &defs) {
-				Some(creator) => (creator, DepositKind::Refund),
+			match Self::pure_creator(&delegator, &defs) {
+				Some(creator) => {
+					let reserved = frame_system::Account::<T>::get(&delegator).data.reserved;
+					let on_pure = deposit.min(reserved);
+					Self::add_expected(delegator, DepositKind::Refund, on_pure);
+					Self::add_expected(
+						creator,
+						DepositKind::Refund,
+						deposit.saturating_sub(on_pure),
+					);
+				},
 				None if defs.iter().any(|d| Self::portable(&d.proxy_type).is_some()) =>
-					(delegator, DepositKind::Proxy),
-				None => (delegator, DepositKind::Refund),
-			};
-			Self::add_expected(who, kind, deposit);
+					Self::add_expected(delegator, DepositKind::Proxy, deposit),
+				None => Self::add_expected(delegator, DepositKind::Refund, deposit),
+			}
 			records += 1;
 		}
 
@@ -252,8 +261,8 @@ impl<T: Config> AccountsMigrator<T> {
 		proxy_type.clone().try_into().ok()
 	}
 
-	/// The creator of a pure proxy, who reserved its deposit: the `Any` delegate of a delegator
-	/// that never signed. See [`Self::is_pure_proxy`].
+	/// The creator of a pure proxy, who reserved its deposit at creation: the `Any` delegate of a
+	/// delegator that never signed. See [`Self::is_pure_proxy`].
 	fn pure_creator(
 		delegator: &T::AccountId,
 		defs: &[ProxyDefinitionOf<T>],
