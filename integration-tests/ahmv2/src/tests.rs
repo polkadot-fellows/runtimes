@@ -28,11 +28,12 @@ use crate::{
 	mock::*,
 };
 use codec::Encode;
+use cumulus_pallet_parachain_system::MaxDmpMessageLenOf;
 use cumulus_primitives_core::UpwardMessage;
-use frame_support::assert_ok;
+use frame_support::{assert_ok, traits::Get};
 use network::constants::{system_parachain, time::MINUTES};
 use pallet_message_queue::Event::{Processed, ProcessingFailed};
-use pallet_rc2_migrator::MigrationStage as RcStage;
+use pallet_rc2_migrator::{BlockLimits, MigrationStage as RcStage};
 use sp_io::TestExternalities;
 use xcm::{latest::prelude::*, VersionedXcm};
 
@@ -326,4 +327,12 @@ fn ump_outcome(para: u32) -> Option<bool> {
 		}
 	}
 	None
+}
+
+/// A batch the Relay Chain sizes fits the message queue of each chain that receives one.
+#[test]
+fn the_message_bound_is_what_the_receiving_chains_take() {
+	let ct = MaxDmpMessageLenOf::<network::ct::Runtime>::get();
+	let ah = MaxDmpMessageLenOf::<network::ah::Runtime>::get();
+	assert_eq!(BlockLimits::MAX_PARA_MESSAGE_LEN, ct.min(ah));
 }

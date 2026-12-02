@@ -100,6 +100,11 @@ impl BlockLimits {
 	/// instructions, two of which are the header.
 	const MAX_TELEPORTS_PER_XCM: u32 = 98;
 
+	/// The longest downward message a system parachain takes.
+	// Set by the receiving runtime's MQ. `the_message_bound_is_what_the_receiving_chains_take`
+	// in the ahmv2 integration tests fails if it differs from the Coretime chain's or Asset Hub's.
+	pub const MAX_PARA_MESSAGE_LEN: u32 = 65_531;
+
 	/// The most items a block may be told to move.
 	pub const MAX_ITEMS_PER_BLOCK: u32 = 1600;
 
@@ -1007,11 +1012,12 @@ pub mod pallet {
 		}
 
 		/// The most items one message may carry: as many of the largest item any stage sends to
-		/// the Coretime chain as fit the Relay Chain's downward message size, and never more
-		/// than a teleport can hold.
+		/// the Coretime chain as fit the Relay Chain's downward message size and the receiving
+		/// chain's message queue, and never more than a teleport can hold.
 		pub fn max_items_per_xcm() -> u32 {
 			let room = configuration::ActiveConfig::<T>::get()
 				.max_downward_message_size
+				.min(BlockLimits::MAX_PARA_MESSAGE_LEN)
 				.saturating_sub(Self::xcm_envelope());
 			room.checked_div(CtMigratorCall::max_item_len())
 				.unwrap_or_default()
