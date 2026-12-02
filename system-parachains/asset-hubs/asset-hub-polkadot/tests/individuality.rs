@@ -251,7 +251,6 @@ fn dot_pays_the_fee_when_pgas_is_insufficient() {
 fn scarcity_tx_extension(state_nonce: u64) -> TxExtensionV2 {
 	cumulus_pallet_weight_reclaim::StorageWeightReclaim::new((
 		(
-			(),
 			pallet_verify_signature::VerifySignature::<Runtime>::new_disabled(),
 			indiv_pallet_scarcity::extension::AsScarcity::<Runtime>::new(Some(
 				indiv_pallet_scarcity::extension::AsScarcityInfo::AsNft {

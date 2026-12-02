@@ -322,10 +322,38 @@ impl indiv_pallet_scarcity::Config for Runtime {
 	type OnPurseOccupied = ();
 	// Metadata stays opaque bytes: no interface on this chain types any key.
 	type MetadataPolicy = ();
-	// A deployed contract holds any number of instances, so a game can keep several players'
-	// stakes. Every other key receives one while it holds none, and an address whose code is
-	// gone keeps what it held.
-	type ContractAccounts = ();
+	// The accounts `pallet-revive` holds a contract for may hold any number of instances, so a
+	// game contract can keep several players' stakes.
+	type ContractAccounts = ScarcityContractAccounts;
+}
+
+/// Answers Scarcity's `ContractAccounts` from `pallet-revive`: an account is a contract while code
+/// is deployed at the address it maps to.
+pub struct ScarcityContractAccounts;
+impl indiv_pallet_scarcity::ContractAccounts<AccountId> for ScarcityContractAccounts {
+	fn is_contract(account: &AccountId) -> bool {
+		use pallet_revive::AddressMapper;
+
+		let address = <Runtime as pallet_revive::Config>::AddressMapper::to_address(account);
+		pallet_revive::AccountInfo::<Runtime>::is_contract(&address)
+	}
+
+	// Writes a real contract entry, so a benchmark measures the same check as production.
+	#[cfg(feature = "runtime-benchmarks")]
+	fn set_contract(account: &AccountId) {
+		use pallet_revive::AddressMapper;
+
+		let address = <Runtime as pallet_revive::Config>::AddressMapper::to_address(account);
+		match pallet_revive::ContractInfo::<Runtime>::new(
+			&address,
+			Default::default(),
+			sp_core::H256::zero(),
+		) {
+			Ok(info) => pallet_revive::AccountInfo::<Runtime>::insert_contract(&address, info),
+			Err(error) if error == pallet_revive::Error::<Runtime>::DuplicateContract.into() => {},
+			Err(error) => panic!("cannot make {address:?} a benchmark contract: {error:?}"),
+		}
+	}
 }
 
 /// Resolves the origin of an NFT claim to the identity the credit's leaf binds.
@@ -1152,6 +1180,33 @@ pub mod benchmark_utils {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	/// Scarcity treats an account as a contract exactly when `pallet-revive` holds one at the
+	/// address the account maps to.
+	#[test]
+	fn scarcity_contract_accounts_follow_revive() {
+		use indiv_pallet_scarcity::ContractAccounts;
+		use pallet_revive::AddressMapper;
+
+		sp_io::TestExternalities::default().execute_with(|| {
+			// GIVEN an account with no contract.
+			let account = AccountId::new([7u8; 32]);
+			assert!(!ScarcityContractAccounts::is_contract(&account));
+
+			// WHEN a contract is deployed at its address.
+			let address = <Runtime as pallet_revive::Config>::AddressMapper::to_address(&account);
+			let info = pallet_revive::ContractInfo::<Runtime>::new(
+				&address,
+				Default::default(),
+				sp_core::H256::zero(),
+			)
+			.expect("contract info is created; qed");
+			pallet_revive::AccountInfo::<Runtime>::insert_contract(&address, info);
+
+			// THEN it is a contract account, and so may hold several instances.
+			assert!(ScarcityContractAccounts::is_contract(&account));
+		});
+	}
 
 	#[test]
 	fn minter_abi_is_canonical() {

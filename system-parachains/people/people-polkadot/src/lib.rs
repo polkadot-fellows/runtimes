@@ -170,14 +170,13 @@ pub type TxExtensionV1 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 
 /// The TransactionExtension pipeline version 2. Latest.
 ///
-/// Version 1 plus the Game and Score origin modifiers. New pipelines are added as a new
-/// version rather than by amending a released one, which would invalidate live signers.
+/// Version 1 plus the Game and Score origin modifiers. New pipelines are added as a new version
+/// rather than by amending a released one, which would invalidate live signers.
 pub type TxExtensionV2 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 	Runtime,
 	(
 		// Origin modifiers.
 		(
-			(),
 			pallet_verify_signature::VerifySignature<Runtime>,
 			indiv_pallet_people::extension::AsPerson<Runtime>,
 			indiv_pallet_score::ScoreAsParticipant<Runtime>,

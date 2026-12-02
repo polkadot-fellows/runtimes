@@ -93,10 +93,10 @@ pub type AssetsWithHolder = CombineAssetsWithHolder<Assets, AssetsHolder>;
 
 /// The asset that score payouts are denominated in, held here as a reserve-backed asset whose id
 /// is its location.
-pub type ExternalAssetLocation = dynamic_params::external_asset::AssetLocation;
+pub type ScoreAssetLocation = dynamic_params::external_asset::AssetLocation;
 
-/// A fungible implementation using the external asset id from Asset Hub.
-pub type FungibleExternalAsset = ItemOf<AssetsWithHolder, ExternalAssetLocation, AccountId>;
+/// The score payout asset as a single fungible.
+pub type ScoreFungibleAsset = ItemOf<AssetsWithHolder, ScoreAssetLocation, AccountId>;
 
 /// Wall-clock source used by the pallet `Config`s in this module.
 #[cfg(not(feature = "runtime-benchmarks"))]
@@ -185,20 +185,27 @@ impl indiv_pallet_members::Config for Runtime {
 
 /// The alias contexts this runtime supports, i.e. the ones for which a person may derive a
 /// `PersonalAlias`. Each corresponds to a pallet that keys state by alias.
+///
+/// The score context is the one the Score and Game pallets check a person's origin against, so
+/// without it no person can play or register by alias.
 pub struct AccountContexts;
 impl frame_support::traits::Contains<Context> for AccountContexts {
 	fn contains(context: &Context) -> bool {
-		context == &indiv_pallet_resources::Pallet::<Runtime>::resources_context() ||
+		context == &indiv_pallet_score::Pallet::<Runtime>::score_context() ||
 			context ==
-				&indiv_pallet_people_airdrops::Pallet::<Runtime>::people_airdrops_context()
+				&indiv_pallet_people_airdrops::Pallet::<Runtime>::people_airdrops_context() ||
+			context == &indiv_pallet_resources::Pallet::<Runtime>::resources_context()
 	}
 }
 
-/// The alias contexts that lite people can authenticate against.
+/// The alias contexts that lite people can authenticate against: their own authentication
+/// context, and the score context, in which a lite person designates the account they play the
+/// game with.
 pub struct LiteAccountContexts;
 impl frame_support::traits::Contains<Context> for LiteAccountContexts {
 	fn contains(context: &Context) -> bool {
-		context == &indiv_pallet_people_lite::Pallet::<Runtime>::auth_context()
+		context == &indiv_pallet_people_lite::Pallet::<Runtime>::auth_context() ||
+			context == &indiv_pallet_score::Pallet::<Runtime>::score_context()
 	}
 }
 
@@ -447,10 +454,11 @@ pub enum RestrictedEntity {
 	PersonalIdentity(u64),
 	LitePerson(AccountId),
 	LiteAlias(Alias),
-	AccountParticipant(AccountId),
 	/// The holder of the statement store slot of an alias. Usage is tracked per alias, so it
 	/// follows the slot across replacements.
 	StmtStoreHolder(Alias),
+	/// An account playing the game through `ScoreAsParticipant`.
+	AccountParticipant(AccountId),
 }
 
 /// Drops the usage record of a statement store slot holder once the slot entry is removed.
@@ -540,11 +548,6 @@ impl indiv_pallet_origin_restriction::RestrictedEntity<OriginCaller, Balance> fo
 				max: crate::parameters::LitePeopleAllowanceMax::get(),
 				recovery_per_block: crate::parameters::LitePeopleAllowanceRecovery::get(),
 			},
-			// `ScoreAsParticipant` drops the signed origin, so no fee is paid; restrict instead.
-			RestrictedEntity::AccountParticipant(_) => Allowance {
-				max: 0,
-				recovery_per_block: crate::parameters::AccountParticipantAllowanceRecovery::get(),
-			},
 			// With `max: 0`, a replacement runs only as a one-time excess at zero usage, so at most
 			// once per recovery of its fee.
 			RestrictedEntity::StmtStoreHolder(_) => Allowance {
@@ -552,6 +555,10 @@ impl indiv_pallet_origin_restriction::RestrictedEntity<OriginCaller, Balance> fo
 				recovery_per_block: stmt_store_replacement_fee()
 					.div_ceil(Balance::from(STMT_STORE_HOLDER_RECOVERY_RELAY_BLOCKS))
 					.max(1),
+			},
+			RestrictedEntity::AccountParticipant(_) => Allowance {
+				max: 0,
+				recovery_per_block: crate::parameters::AccountParticipantAllowanceRecovery::get(),
 			},
 		}
 	}
@@ -650,7 +657,7 @@ impl indiv_pallet_score::benchmarking::BenchmarkHelper<Runtime> for ScoreBenchma
 		benchmark_utils::member_from_seed(seed)
 	}
 	fn setup_currency() {
-		benchmark_utils::ensure_external_asset_exists();
+		benchmark_utils::ensure_score_asset_exists();
 	}
 }
 
@@ -659,8 +666,8 @@ impl indiv_pallet_score::Config for Runtime {
 	type Suffix = NetworkSuffix;
 	type EnsurePerson = indiv_pallet_people::EnsurePersonalAliasInContext<Runtime>;
 	type ScorePotId = ScorePotId;
-	type Currency = FungibleExternalAsset;
-	type CurrencyLocationInfo = ExternalAssetLocation;
+	type Currency = ScoreFungibleAsset;
+	type CurrencyLocationInfo = ScoreAssetLocation;
 	type ManagerOrigin = EnsureRoot<Self::AccountId>;
 	type MaxPayoutRoundSchedules = ConstU32<10>;
 	type OffchainWorkInterval = ConstU32<2>;
@@ -673,6 +680,9 @@ impl indiv_pallet_score::Config for Runtime {
 parameter_types! {
 	pub const PlayDepositReason: RuntimeHoldReason =
 		RuntimeHoldReason::Game(indiv_pallet_game::HoldReason::PlayDeposit);
+	// Signing up with a play deposit is not a path this chain means to support, so the default
+	// is out of reach. A deposit low enough to pay would also need a much longer shuffle phase to
+	// stay safe.
 	pub const PlayDepositDefault: Balance = 1_000_000_000 * UNITS;
 	// The game clients signal WebRTC over one session per peer, with a request and a response
 	// channel. Android caps a statement at 1 KiB. iOS uses the 500 KiB chat cap, but sends a
@@ -884,13 +894,19 @@ parameter_types! {
 	pub const AirdropPalletId: PalletId = PalletId(*b"pop/adrp");
 }
 
-/// Direct byte-level reinterpretation of an `AccountId32` as an sr25519 public key.
+/// Reinterprets the bytes of an `AccountId32` as an sr25519 public key.
+///
+/// An `AccountId32` does not record which scheme its key belongs to, so the conversion cannot
+/// tell an sr25519 account from another kind and never fails. An account that is not an sr25519
+/// key still cannot take part: the airdrop pallet verifies a VRF signature against these bytes,
+/// which fails when they are not a valid sr25519 public key or when the owner holds no sr25519
+/// secret for them.
 pub struct AccountIdToSr25519Public;
 impl sp_runtime::traits::TryConvert<AccountId, sp_core::sr25519::Public>
 	for AccountIdToSr25519Public
 {
 	fn try_convert(account: AccountId) -> Result<sp_core::sr25519::Public, AccountId> {
-		let raw: [u8; 32] = account.clone().into();
+		let raw: [u8; 32] = account.into();
 		Ok(sp_core::sr25519::Public::from_raw(raw))
 	}
 }
@@ -905,9 +921,10 @@ impl indiv_pallet_airdrop::Config for Runtime {
 	type UnixTime = RuntimeClock;
 	// The relay block randomness is known to the validator producing it as soon as the previous
 	// epoch ends, so a player who learns it early could register with keys chosen against it.
-	// That is tolerable here because the draw is only worth gaming at small player counts; the
-	// alternative, using the randomness of one epoch ago, would force a full epoch of waiting
-	// between closing registration and drawing winners.
+	// Winning that way needs the new key to reach personhood within the same game, which is
+	// only possible at small player counts. At larger counts such a key cannot win, though it
+	// can still keep others from winning. The alternative, using the randomness of one epoch
+	// ago, would force a full epoch of waiting between closing registration and drawing winners.
 	type Randomness = indiv_pallet_relay_randomness::RelayBlockRandomness<Runtime>;
 	type AccountIdToPublic = AccountIdToSr25519Public;
 	type ClearLimit = ConstU32<100>;
@@ -1026,6 +1043,11 @@ pub mod benchmark_utils {
 				message,
 			)
 		}
+
+		/// The last context [`LiteAccountContexts`] compares against.
+		fn worst_case_account_context(_default: Context) -> Context {
+			indiv_pallet_score::Pallet::<Runtime>::score_context()
+		}
 	}
 
 	/// Stands in for [`BulletinDataStore`] so that benchmarks do not drive the XCMP queue for a
@@ -1055,8 +1077,8 @@ pub mod benchmark_utils {
 		}
 	}
 
-	pub fn ensure_external_asset_exists() {
-		let asset = ExternalAssetLocation::get();
+	pub fn ensure_score_asset_exists() {
+		let asset = ScoreAssetLocation::get();
 		if !<Assets as Inspect<AccountId>>::asset_exists(asset.clone()) {
 			<Assets as Create<AccountId>>::create(
 				asset,
@@ -1805,7 +1827,7 @@ pub mod benchmark_utils {
 		}
 
 		fn airdrop_asset_id() -> <Runtime as pallet_assets::Config>::AssetId {
-			ExternalAssetLocation::get()
+			ScoreAssetLocation::get()
 		}
 	}
 }

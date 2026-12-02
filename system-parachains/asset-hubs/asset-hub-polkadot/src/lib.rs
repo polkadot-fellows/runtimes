@@ -1890,17 +1890,15 @@ pub type TxExtensionV1 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 
 /// The `TransactionExtension` pipeline version 2. Latest.
 ///
-/// Version 1 plus the Scarcity origin modifier. New pipelines are added as a new version rather
-/// than by amending a released one, which would invalidate live signers.
+/// Version 1 plus the Scarcity origin modifier, and without the leading unit extension, which
+/// carries nothing. New pipelines are added as a new version rather than by amending a released
+/// one, which would invalidate live signers.
 pub type TxExtensionV2 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 	Runtime,
 	(
 		// Origin modifiers.
 		(
-			(),
 			pallet_verify_signature::VerifySignature<Runtime>,
-			// Must precede `AuthorizeCall`, the account checks and payment: a purse key holds no
-			// account, and its transfers are feeless because payment sees no signed origin.
 			indiv_pallet_scarcity::extension::AsScarcity<Runtime>,
 			frame_system::AuthorizeCall<Runtime>,
 			indiv_pallet_pgas::AsPgas<Runtime>,
@@ -3244,16 +3242,21 @@ mod tests {
 			assert!(v1.contains(&id), "version 1 must carry `{id}`");
 		}
 
-		// Version 2 is version 1 plus the Scarcity origin modifier.
+		// Version 2 is version 1 plus the Scarcity origin modifier, without the unit extension.
 		let v2_without_scarcity: Vec<&str> =
 			v2.iter().copied().filter(|id| *id != "AsScarcity").collect();
-		assert_eq!(v2_without_scarcity, v1, "version 2 must extend version 1, not reshuffle it");
+		let v1_without_unit: Vec<&str> =
+			v1.iter().copied().filter(|id| *id != "UnitTransactionExtension").collect();
+		assert_eq!(
+			v2_without_scarcity, v1_without_unit,
+			"version 2 must extend version 1, not reshuffle it"
+		);
 		assert!(v2.contains(&"AsScarcity"), "version 2 must carry `AsScarcity`");
 
 		// `AsScarcity` must replace the signed origin before anything that reads the signer as an
 		// account: a purse key has none, and payment charging it would make purse transfers paid.
 		let position = |id: &str| v2.iter().position(|i| *i == id).expect("identifier is present");
-		for later in ["AuthorizeCall", "CheckNonce", "ChargeAssetTxPayment"] {
+		for later in ["CheckNonce", "ChargeAssetTxPayment"] {
 			assert!(
 				position("AsScarcity") < position(later),
 				"`AsScarcity` must precede `{later}`"

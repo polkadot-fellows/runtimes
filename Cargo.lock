@@ -13598,6 +13598,7 @@ dependencies = [
  "indiv-pallet-members",
  "indiv-pallet-members-notifier",
  "indiv-pallet-network-suffix",
+ "indiv-pallet-nft-claims",
  "indiv-pallet-nft-credits",
  "indiv-pallet-origin-restriction",
  "indiv-pallet-people",
