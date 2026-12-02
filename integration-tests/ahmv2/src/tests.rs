@@ -329,10 +329,10 @@ fn ump_outcome(para: u32) -> Option<bool> {
 	None
 }
 
-/// A batch the Relay Chain sizes fits the message queue of each chain that receives one.
+/// The soft limit on a message is below what the message queue of each receiving chain takes.
 #[test]
-fn the_message_bound_is_what_the_receiving_chains_take() {
+fn the_soft_message_limit_is_below_what_the_receiving_chains_take() {
 	let ct = MaxDmpMessageLenOf::<network::ct::Runtime>::get();
 	let ah = MaxDmpMessageLenOf::<network::ah::Runtime>::get();
-	assert_eq!(BlockLimits::MAX_PARA_MESSAGE_LEN, ct.min(ah));
+	assert!(BlockLimits::MAX_XCM_SIZE < ct.min(ah));
 }

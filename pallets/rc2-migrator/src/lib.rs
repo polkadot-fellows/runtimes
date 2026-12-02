@@ -100,10 +100,11 @@ impl BlockLimits {
 	/// instructions, two of which are the header.
 	const MAX_TELEPORTS_PER_XCM: u32 = 98;
 
-	/// The longest downward message a system parachain takes.
-	// Set by the receiving runtime's MQ. `the_message_bound_is_what_the_receiving_chains_take`
-	// in the ahmv2 integration tests fails if it differs from the Coretime chain's or Asset Hub's.
-	pub const MAX_PARA_MESSAGE_LEN: u32 = 65_531;
+	/// Soft limit on the DMP message size.
+	///
+	/// The hard limit should be about 64KiB which means that we stay well below that to avoid
+	/// any trouble.
+	pub const MAX_XCM_SIZE: u32 = 50_000;
 
 	/// The most items a block may be told to move.
 	pub const MAX_ITEMS_PER_BLOCK: u32 = 1600;
@@ -1012,22 +1013,30 @@ pub mod pallet {
 		}
 
 		/// The most items one message may carry: as many of the largest item any stage sends to
-		/// the Coretime chain as fit the Relay Chain's downward message size and the receiving
-		/// chain's message queue, and never more than a teleport can hold.
+		/// the Coretime chain as fit the soft limit on a message and the Relay Chain's downward
+		/// message size, and never more than a teleport can hold.
 		pub fn max_items_per_xcm() -> u32 {
 			let room = configuration::ActiveConfig::<T>::get()
 				.max_downward_message_size
-				.min(BlockLimits::MAX_PARA_MESSAGE_LEN)
+				.min(BlockLimits::MAX_XCM_SIZE)
 				.saturating_sub(Self::xcm_envelope());
 			room.checked_div(CtMigratorCall::max_item_len())
 				.unwrap_or_default()
 				.min(BlockLimits::MAX_TELEPORTS_PER_XCM)
 		}
 
-		/// What a message to the Coretime chain wraps around its items, as the router encodes
-		/// it: an empty call, with its two length prefixes at their widest.
-		pub(crate) fn xcm_envelope() -> u32 {
-			let empty = Self::ct_message(CtMigratorCall::ReceiveProxies { proxies: vec![] });
+		/// The bytes of a message to the Coretime chain that are not items.
+		/// [`Self::max_items_per_xcm`] takes them off the room a message has, so that a full
+		/// batch still fits.
+		///
+		/// Measured on an empty call, encoded the way a real one leaves, so it follows the
+		/// message format.
+		pub fn xcm_envelope() -> u32 {
+			let mut empty = Self::ct_message(CtMigratorCall::ReceiveProxies { proxies: vec![] });
+			// The router appends a topic to every message it sends.
+			empty.0.push(SetTopic([0; 32]));
+			// The item list and the call are each prefixed with their length, which takes more
+			// bytes in a full message than in an empty one.
 			let prefix_growth =
 				Compact::<u32>::max_encoded_len().saturating_sub(1).saturating_mul(2);
 			VersionedXcm::from(empty).encoded_size().saturating_add(prefix_growth) as u32

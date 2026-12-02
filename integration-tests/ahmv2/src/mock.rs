@@ -35,7 +35,7 @@ use network::{
 	relay::{Block as RelayBlock, Runtime as RelayRuntime},
 };
 use pallet_ct_migrator::MigrationStage as CtStage;
-use pallet_rc2_migrator::MigrationStage as RcStage;
+use pallet_rc2_migrator::{CtMigratorCall, CtRuntimeCall, MigrationStage as RcStage};
 use remote_externalities::{Builder, Mode, OfflineConfig};
 pub use runtime_parachains::inclusion::{
 	AggregateMessageOrigin as UmpOrigin, UmpQueueId as UmpQueue,
@@ -382,6 +382,9 @@ pub fn enqueue_dmp<P: Para>(msgs: Vec<InboundDownwardMessage>) {
 	log::info!(target: P::CHAIN.log_target(), "Received {} DMP messages from RC", msgs.len());
 	for msg in msgs {
 		sanity_check_xcm::<RuntimeCallFor<P>>(&msg.msg);
+		if P::CHAIN == Chain::Coretime {
+			check_batch_envelope(&msg.msg);
+		}
 
 		let bounded: BoundedVec<u8, _> = msg.msg.try_into().expect("DMP message too big");
 		MqPallet::<P>::enqueue_message(bounded.as_bounded_slice(), ParachainMessageOrigin::Parent);
@@ -419,6 +422,29 @@ fn sanity_check_xcm<Call: Decode + GetDispatchInfo>(msg: &[u8]) {
 			let _call: Call = Decode::decode(&mut &call.encoded()[..])
 				.expect("Receiving runtime must decode the Transact call");
 		}
+	}
+}
+
+/// A batch for the Coretime chain carries no more around its items than the Relay Chain's batch
+/// bound assumes, as the Relay Chain's own router encoded it.
+fn check_batch_envelope(msg: &[u8]) {
+	let Ok(versioned) = VersionedXcm::<()>::decode(&mut &msg[..]) else { return };
+	let Ok(xcm) = Xcm::<()>::try_from(versioned) else { return };
+	for instruction in xcm.0 {
+		let Instruction::Transact { call, .. } = instruction else { continue };
+		let items = match CtRuntimeCall::decode(&mut &call.encoded()[..]) {
+			Ok(CtRuntimeCall::CtMigrator(CtMigratorCall::ReceiveAccounts { accounts })) =>
+				accounts.encoded_size() - codec::Compact(accounts.len() as u32).encoded_size(),
+			Ok(CtRuntimeCall::CtMigrator(CtMigratorCall::ReceiveProxies { proxies })) =>
+				proxies.encoded_size() - codec::Compact(proxies.len() as u32).encoded_size(),
+			_ => continue,
+		};
+		let envelope = pallet_rc2_migrator::Pallet::<RelayRuntime>::xcm_envelope() as usize;
+		let around = msg.len() - items;
+		assert!(
+			around <= envelope,
+			"a batch carries {around} bytes around its items, above {envelope}"
+		);
 	}
 }
 

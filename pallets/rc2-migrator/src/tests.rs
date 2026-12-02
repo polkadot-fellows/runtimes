@@ -911,8 +911,8 @@ fn teleport_trust_ends_when_the_data_migration_starts() {
 	});
 }
 
-/// The largest batch `set_limits` admits fits a downward message and the receiving chain's
-/// message queue, whichever stage sends it and with every item at its largest.
+/// The largest batch `set_limits` admits fits a downward message and the soft limit, whichever
+/// stage sends it and with every item at its largest.
 #[test]
 fn the_largest_batches_fit_a_downward_message() {
 	new_test_ext().execute_with(|| {
@@ -936,8 +936,8 @@ fn the_largest_batches_fit_a_downward_message() {
 		assert_eq!(account.encoded_size(), PortableAccount::<AccountId, u128>::max_encoded_len());
 		assert_eq!(proxy.encoded_size(), PortableProxy::<AccountId>::max_encoded_len());
 
-		// Polkadot's downward message size, and one above what a parachain's queue takes.
-		for dmp_size in [DMP_MESSAGE_SIZE, 1024 * 1024] {
+		// Polkadot's downward message size, one below the soft limit, and one far above it.
+		for dmp_size in [DMP_MESSAGE_SIZE, 40_000, 1024 * 1024] {
 			configuration::ActiveConfig::<Test>::mutate(|c| c.max_downward_message_size = dmp_size);
 			SentXcm::set(vec![]);
 
@@ -948,15 +948,19 @@ fn the_largest_batches_fit_a_downward_message() {
 			assert_ok!(Rc2Migrator::send_teleport(vec![(who.clone(), u128::MAX); max]));
 
 			// THEN what each message carries beyond its items is within the envelope the bound
-			// assumes, and every message fits as the router encodes it.
+			// assumes, and every message fits as the router encodes it, with the topic it
+			// appends.
 			let sizes: Vec<_> = sent()
 				.into_iter()
-				.map(|(_, xcm)| VersionedXcm::from(xcm).encoded_size())
+				.map(|(_, mut xcm)| {
+					xcm.0.push(SetTopic([0; 32]));
+					VersionedXcm::from(xcm).encoded_size()
+				})
 				.collect();
 			let envelope = Rc2Migrator::xcm_envelope() as usize;
 			assert!(sizes[0] - max * account.encoded_size() <= envelope);
 			assert!(sizes[1] - max * proxy.encoded_size() <= envelope);
-			let limit = dmp_size.min(BlockLimits::MAX_PARA_MESSAGE_LEN) as usize;
+			let limit = dmp_size.min(BlockLimits::MAX_XCM_SIZE) as usize;
 			for (n, size) in sizes.iter().enumerate() {
 				assert!(*size <= limit, "message {n} is {size} bytes, above {limit}");
 			}
