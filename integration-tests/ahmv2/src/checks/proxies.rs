@@ -68,14 +68,19 @@ pub struct RcProxiesPre {
 	pub pure_probe: (AccountId32, AccountId32),
 }
 
-/// The first `Any` delegate of `portable` that is a plain account and needs no announcement:
+/// A Relay Chain proxy definition.
+type RcDefinition = pallet_proxy::ProxyDefinition<
+	AccountId32,
+	<Rc as pallet_proxy::Config>::ProxyType,
+	pallet_proxy::BlockNumberFor<Rc>,
+>;
+
+/// The first `Any` delegate of `defs` that is a plain account and needs no announcement:
 /// `Any` admits a `remark` on either chain.
-fn any_delegate_without_delay(portable: &PortableProxy<AccountId32>) -> Option<AccountId32> {
-	portable
-		.delegates
-		.iter()
+fn any_delegate_without_delay(defs: &[RcDefinition]) -> Option<AccountId32> {
+	defs.iter()
 		.find(|d| {
-			d.proxy_type == PortableProxyType::Any &&
+			PortableProxyType::try_from(d.proxy_type.clone()) == Ok(PortableProxyType::Any) &&
 				d.delay == 0 && translate_destination(&d.delegate) == d.delegate
 		})
 		.map(|d| d.delegate.clone())
@@ -136,7 +141,7 @@ impl RcMigrationCheck for ProxiesChecker {
 			let pure = AccountsMigrator::<Rc>::is_pure_proxy(&who, &info);
 			if let Some(portable) = ProxyMigrator::<Rc>::migrate_single(&who, &defs) {
 				if translate_destination(&who) == who {
-					if let Some(delegate) = any_delegate_without_delay(&portable) {
+					if let Some(delegate) = any_delegate_without_delay(&defs) {
 						let slot = if pure { &mut pure_probe } else { &mut probe };
 						slot.get_or_insert((who.clone(), delegate));
 					}
