@@ -42,6 +42,7 @@ mod tests;
 pub mod xcm_config;
 
 pub mod accounts;
+pub mod registrar;
 
 pub use pallet::*;
 
@@ -54,7 +55,7 @@ use frame_support::{
 	traits::{Contains, EnsureOrigin, GetCallMetadata, Time},
 };
 use frame_system::pallet_prelude::*;
-use migrator_types::{PortableAccount, PortableProxyType};
+use migrator_types::{PortableAccount, PortablePara, PortableProxyType};
 use polkadot_parachain_primitives::primitives::{HrmpChannelId, Id as ParaId};
 use polkadot_runtime_common::paras_registrar;
 use sp_runtime::AccountId32;
@@ -200,7 +201,8 @@ pub enum MigrationStage<AccountId, BlockNumber, Moment> {
 		last_key: Option<AccountId>,
 	},
 	ProxyDone,
-	/// `paras_registrar` records and their deposits.
+	/// `paras_registrar` records; their deposits left with the accounts. Drains `Paras`, so a
+	/// rewind to an earlier stage after this one ran no longer sees those deposits.
 	RegistrarInit,
 	RegistrarOngoing {
 		last_key: Option<ParaId>,
@@ -314,6 +316,10 @@ pub enum CtMigratorCall {
 	// 2 and 3 are `force_set_stage` and `set_manager`, which the relay chain never sends.
 	#[codec(index = 4)]
 	ReceiveAccounts { accounts: Vec<PortableAccount<AccountId32, u128>> },
+	#[codec(index = 5)]
+	ReceiveParas { paras: Vec<PortablePara<AccountId32, u128>> },
+	#[codec(index = 6)]
+	ReceiveNextFreeParaId { para_id: u32 },
 }
 
 #[frame_support::pallet]
@@ -378,6 +384,9 @@ pub mod pallet {
 
 		/// Accounts the accounts stage leaves alone for Sweep to empty: the chain's pots.
 		type SweptAccounts: Contains<Self::AccountId>;
+
+		/// Told of each migrated para that is registered but has not produced a head yet.
+		type NoteAwaitingFirstHead: registrar::NoteAwaitingFirstHead;
 	}
 
 	#[pallet::pallet]
@@ -505,6 +514,10 @@ pub mod pallet {
 		/// An account could not be withdrawn and was left as it was. Rewind to `AccountsInit` to
 		/// retry it.
 		AccountNotWithdrawn { who: T::AccountId, error: DispatchError },
+		/// A batch of paras taken out of `paras_registrar` was sent to the Coretime chain.
+		ParasBatchSent { count: u32 },
+		/// A pending swap was dropped; the Coretime chain's registrar has no swaps.
+		PendingSwapDropped { para_id: ParaId, other: ParaId },
 	}
 
 	#[pallet::hooks]
@@ -774,12 +787,29 @@ pub mod pallet {
 					T::DbWeight::get().reads_writes(1, 1)
 				},
 				MigrationStage::RegistrarInit => {
-					Self::transition(MigrationStage::RegistrarOngoing { last_key: None });
-					T::DbWeight::get().reads_writes(1, 1)
+					let para_id = paras_registrar::NextFreeParaId::<T>::get().into();
+					let mut swaps = 0;
+					if Self::send_to_ct(CtMigratorCall::ReceiveNextFreeParaId { para_id }).is_ok() {
+						swaps = registrar::RegistrarMigrator::<T>::drop_pending_swaps();
+						Self::transition(MigrationStage::RegistrarOngoing { last_key: None });
+					}
+					T::DbWeight::get()
+						.reads_writes(2, 1)
+						.saturating_add(T::DbWeight::get().reads_writes(swaps.into(), swaps.into()))
 				},
-				MigrationStage::RegistrarOngoing { .. } => {
-					Self::transition(MigrationStage::RegistrarDone);
-					T::DbWeight::get().reads_writes(1, 1)
+				MigrationStage::RegistrarOngoing { last_key } => {
+					// Takes and sends commit or roll back together.
+					match with_storage_layer(|| Self::migrate_registrar_block(last_key)) {
+						Ok(None) => Self::transition(MigrationStage::RegistrarDone),
+						Ok(last_key) =>
+							Self::transition(MigrationStage::RegistrarOngoing { last_key }),
+						Err(e) => {
+							log::error!(target: LOG_TARGET, "Registrar block failed, retrying: {e:?}");
+						},
+					}
+					T::DbWeight::get()
+						.reads_writes(4, 3)
+						.saturating_mul(Limits::<T>::get().items_per_block().into())
 				},
 				MigrationStage::RegistrarDone => {
 					Self::transition(MigrationStage::HrmpInit);
@@ -871,6 +901,22 @@ pub mod pallet {
 			}
 			for chunk in to_ah.chunks(per_xcm) {
 				Self::send_teleport(chunk.to_vec())?;
+			}
+			Ok(last_key)
+		}
+
+		/// One block of the registrar stage. Returns the cursor to continue from, or `None` once
+		/// every para has been taken.
+		///
+		/// The caller runs it in a storage transaction, so an `Err` rolls the whole block back.
+		fn migrate_registrar_block(
+			last_key: Option<ParaId>,
+		) -> Result<Option<ParaId>, DispatchError> {
+			let (paras, last_key) = registrar::RegistrarMigrator::<T>::migrate_many(last_key);
+			for chunk in paras.chunks(Limits::<T>::get().items_per_xcm as usize) {
+				let count = chunk.len() as u32;
+				Self::send_to_ct(CtMigratorCall::ReceiveParas { paras: chunk.to_vec() })?;
+				Self::deposit_event(Event::ParasBatchSent { count });
 			}
 			Ok(last_key)
 		}
