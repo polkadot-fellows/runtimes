@@ -38,7 +38,7 @@ Every deposit on the Relay Chain is an unnamed reserve. When the stage starts, t
 
 Issuance that no account holds is not an account; TI Correction burns it.
 
-An account that cannot be withdrawn is left as it was and reported with `AccountNotWithdrawn`; a rewind to `AccountsInit` retries it.
+An account that cannot be withdrawn is left as it was and reported with `AccountNotWithdrawn`; a rewind to `AccountsInit` retries it. The migration pauses at `AccountsDone` when any account was left, before the proxy stage removes the records a retry reads; `resume_migration` goes on without those accounts.
 
 ## On the Coretime chain
 

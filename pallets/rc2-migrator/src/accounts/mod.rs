@@ -19,7 +19,9 @@
 #[cfg(test)]
 mod tests;
 
-use crate::{Config, Error, Event, ExpectedReserves, Limits, Pallet, LOG_TARGET};
+use crate::{
+	AccountsNotWithdrawn, Config, Error, Event, ExpectedReserves, Limits, Pallet, LOG_TARGET,
+};
 use alloc::vec::Vec;
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use core::marker::PhantomData;
@@ -41,7 +43,7 @@ use polkadot_runtime_common::paras_registrar;
 use runtime_parachains::{configuration, hrmp};
 use scale_info::TypeInfo;
 use sp_runtime::{
-	traits::{AccountIdConversion, Zero},
+	traits::{AccountIdConversion, Saturating, Zero},
 	AccountId32, DispatchError, DispatchResult,
 };
 
@@ -334,6 +336,7 @@ impl<T: Config> AccountsMigrator<T> {
 							who: who.clone(),
 							error,
 						});
+						AccountsNotWithdrawn::<T>::mutate(|count| count.saturating_inc());
 					},
 				}
 			}

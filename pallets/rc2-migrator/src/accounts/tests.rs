@@ -16,10 +16,10 @@
 
 use super::*;
 use crate::{
-	mock::*, BlockLimits, CtMigratorCall, CtRuntimeCall, Error, Event, ExpectedReserves, Limits,
-	MigratedBalances, RcMigratedBalance, RcMigrationStage,
+	mock::*, AccountsNotWithdrawn, BlockLimits, CtMigratorCall, CtRuntimeCall, Error, Event,
+	ExpectedReserves, Limits, MigratedBalances, Paused, RcMigratedBalance, RcMigrationStage,
 };
-use frame_support::{assert_noop, assert_ok, traits::ReservableCurrency};
+use frame_support::{assert_noop, assert_ok, hypothetically, traits::ReservableCurrency};
 use migrator_types::{sibling_account, PortableHoldReason};
 use sp_runtime::{
 	traits::{BlakeTwo256, Hash},
@@ -664,6 +664,76 @@ fn accounts_stage_retries_a_block_whose_send_failed() {
 		assert_stage(Stage::AccountsDone);
 		assert_eq!(sent().len(), 1);
 		assert_eq!(total_issuance(), 0);
+	});
+}
+
+/// An account left behind stops the migration before the proxy stage removes the records a retry
+/// of it reads.
+#[test]
+fn accounts_done_pauses_when_an_account_was_not_withdrawn() {
+	new_test_ext().execute_with(|| {
+		// GIVEN the accounts stage at its end with one account not withdrawn, and a proxy set.
+		fund(&GRACE, 500); // delegator, the account left behind
+		add_proxy(&GRACE, &ALICE, ProxyType::NonTransfer);
+		RcMigrationStage::<Test>::put(Stage::AccountsDone);
+		AccountsNotWithdrawn::<Test>::put(1);
+
+		// WHEN the next blocks run. THEN the migration stands paused at `AccountsDone`, and the
+		// proxy records are untouched.
+		run_blocks(3);
+		assert_stage(Stage::AccountsDone);
+		assert!(Paused::<Test>::get());
+		System::assert_has_event(Event::MigrationPaused { stage: Stage::AccountsDone }.into());
+		assert_eq!(pallet_proxy::Proxies::<Test>::iter().count(), 1);
+
+		// WHEN the operator rewinds. THEN the stage runs again, the account leaves with its
+		// deposit attributed, and the migration goes on to the proxy stage.
+		hypothetically!({
+			assert_ok!(Rc2Migrator::force_set_stage(RuntimeOrigin::root(), Stage::AccountsInit));
+			assert_ok!(Rc2Migrator::resume_migration(RuntimeOrigin::root()));
+			// init, one block of withdrawals, the checkpoint
+			run_blocks(3);
+			assert_stage(Stage::ProxyInit);
+			assert!(!Paused::<Test>::get());
+			let (call, expected) = (
+				sent_call(0),
+				CtRuntimeCall::CtMigrator(CtMigratorCall::ReceiveAccounts {
+					accounts: vec![PortableAccount {
+						who: GRACE,
+						free: CT_FREE_BUFFER,
+						holds: vec![PortableHold {
+							reason: PortableHoldReason::ProxyDeposit,
+							amount: PROXY_DEPOSIT,
+						}]
+						.try_into()
+						.unwrap(),
+					}],
+				}),
+			);
+			assert_eq!(call, expected);
+		});
+
+		// WHEN the operator resumes instead. THEN the migration goes on without the account.
+		hypothetically!({
+			assert_ok!(Rc2Migrator::resume_migration(RuntimeOrigin::root()));
+			run_blocks(1);
+			assert_stage(Stage::ProxyInit);
+			assert_eq!(free(&GRACE), 500 - PROXY_DEPOSIT);
+		});
+	});
+}
+
+/// The count of accounts not withdrawn is of one run of the stage.
+#[test]
+fn accounts_init_starts_the_count_of_accounts_not_withdrawn_again() {
+	new_test_ext().execute_with(|| {
+		// GIVEN a count left by a run that was interrupted.
+		AccountsNotWithdrawn::<Test>::put(2);
+
+		// WHEN the stage starts again. THEN the count is 0.
+		RcMigrationStage::<Test>::put(Stage::AccountsInit);
+		run_blocks(1);
+		assert_eq!(AccountsNotWithdrawn::<Test>::get(), 0);
 	});
 }
 

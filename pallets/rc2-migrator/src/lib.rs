@@ -432,6 +432,10 @@ pub mod pallet {
 	pub type ExpectedReserves<T: Config> =
 		StorageMap<_, Blake2_128Concat, T::AccountId, accounts::ExpectedReserve, ValueQuery>;
 
+	/// Accounts the accounts stage could not withdraw in its current run.
+	#[pallet::storage]
+	pub type AccountsNotWithdrawn<T: Config> = StorageValue<_, u32, ValueQuery>;
+
 	/// The duration of the pre migration warm-up period.
 	///
 	/// This is the duration of the warm-up period before the data migration starts. During this
@@ -532,8 +536,8 @@ pub mod pallet {
 		DepositRefunded { who: T::AccountId, amount: u128 },
 		/// Reserve that no deposit record explains; it is parked on the Coretime chain.
 		UnattributedReserve { who: T::AccountId, amount: u128 },
-		/// An account could not be withdrawn and was left as it was. Rewind to `AccountsInit` to
-		/// retry it.
+		/// An account could not be withdrawn and was left as it was. The migration pauses at
+		/// `AccountsDone`; rewind to `AccountsInit` to retry it.
 		AccountNotWithdrawn { who: T::AccountId, error: DispatchError },
 		/// A batch of proxy sets was sent to the Coretime chain.
 		ProxiesBatchSent { count: u32 },
@@ -773,9 +777,10 @@ pub mod pallet {
 							..Default::default()
 						});
 					}
+					AccountsNotWithdrawn::<T>::kill();
 					let records = accounts::AccountsMigrator::<T>::init();
 					Self::transition(MigrationStage::AccountsOngoing { last_key: None });
-					T::DbWeight::get().reads_writes(2, 2).saturating_add(
+					T::DbWeight::get().reads_writes(2, 3).saturating_add(
 						T::DbWeight::get().reads_writes(records.into(), records.into()),
 					)
 				},
@@ -797,10 +802,24 @@ pub mod pallet {
 				// transitions: each boundary is a visible `StageTransition` event the migration
 				// monitor keys on, and a clean force-set target for rewinding a single stage.
 				MigrationStage::AccountsDone => {
+					// A retry of an account reads the proxy records, which the next stage
+					// removes: stand still until the operator rewinds or resumes.
+					let not_withdrawn = AccountsNotWithdrawn::<T>::take();
+					if !not_withdrawn.is_zero() {
+						log::error!(
+							target: LOG_TARGET,
+							"Paused at AccountsDone: {not_withdrawn} account(s) not withdrawn"
+						);
+						Paused::<T>::put(true);
+						Self::deposit_event(Event::MigrationPaused {
+							stage: MigrationStage::AccountsDone,
+						});
+						return T::DbWeight::get().reads_writes(3, 2);
+					}
 					// What is left are records with nothing reserved behind them.
 					let _ = ExpectedReserves::<T>::clear(u32::MAX, None);
 					Self::transition(MigrationStage::ProxyInit);
-					T::DbWeight::get().reads_writes(1, 1)
+					T::DbWeight::get().reads_writes(3, 2)
 				},
 				MigrationStage::ProxyInit => {
 					Self::transition(MigrationStage::ProxyOngoing);
