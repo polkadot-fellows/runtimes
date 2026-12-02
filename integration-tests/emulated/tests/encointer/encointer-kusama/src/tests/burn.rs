@@ -17,9 +17,8 @@ use crate::*;
 
 #[test]
 fn accumulated_funds_are_burnt_on_asset_hub() {
-	use encointer_kusama_runtime::System;
 	integration_tests_helpers::burn::test_accumulated_funds_are_burnt_on_asset_hub::<
 		EncointerKusama,
 		AssetHubKusama,
-	>(AssetHubKusamaSender::get(), System::set_block_number);
+	>(AssetHubKusamaSender::get());
 }

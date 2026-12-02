@@ -18,6 +18,7 @@ use frame_support::{
 	traits::{fungible::Inspect, Get, Hooks},
 	weights::Weight,
 };
+use frame_system::pallet_prelude::BlockNumberFor;
 use parachains_common::{AccountId, Balance};
 use xcm::latest::prelude::*;
 use xcm_emulator::Parachain;
@@ -27,22 +28,15 @@ use xcm_emulator::Parachain;
 ///
 /// For Kusama-like chains, which burn. Polkadot chains forward to the DAP staging account instead
 /// and are covered by the SDK's `dap_helpers::test_accumulate_forward_transfers_to_asset_hub`.
-///
-/// `set_block_number` advances whatever clock the chain configures as
-/// `pallet_accumulate_and_forward::Config::BlockNumberProvider`, since that is what decides
-/// whether `on_idle` forwards. Today every such chain uses `System`.
-pub fn test_accumulated_funds_are_burnt_on_asset_hub<Sender, AH>(
-	asset_hub_sender: AccountId,
-	set_block_number: fn(u32),
-) where
+pub fn test_accumulated_funds_are_burnt_on_asset_hub<Sender, AH>(asset_hub_sender: AccountId)
+where
 	Sender: Parachain,
 	Sender::Runtime: pallet_accumulate_and_forward::Config
 		+ pallet_balances::Config<Balance = Balance>
 		+ frame_system::Config<AccountId = AccountId>,
 	Sender::RuntimeEvent: TryInto<pallet_accumulate_and_forward::Event<Sender::Runtime>>,
-	pallet_accumulate_and_forward::Pallet<Sender::Runtime>: Hooks<u32>,
+	pallet_accumulate_and_forward::Pallet<Sender::Runtime>: Hooks<BlockNumberFor<Sender::Runtime>>,
 	<Sender::Runtime as pallet_accumulate_and_forward::Config>::MinTransferAmount: Get<Balance>,
-	<Sender::Runtime as pallet_accumulate_and_forward::Config>::TransferPeriod: Get<u32>,
 	AH: Parachain,
 	AH::Runtime: pallet_xcm::Config
 		+ pallet_balances::Config<Balance = Balance>
@@ -93,25 +87,19 @@ pub fn test_accumulated_funds_are_burnt_on_asset_hub<Sender, AH>(
 		));
 	});
 
-	let accumulated = Sender::execute_with(|| {
+	// WHEN the forward runs, in the block the teleport lands in: every emulated block ends with
+	// `on_idle`, which would forward the funds before a later block could observe it.
+	let forwarded = Sender::execute_with(|| {
 		assert_eq!(
 			Balances::<Sender::Runtime>::total_issuance(),
 			chain_issuance_before + teleported,
 			"the whole teleported amount should land on this chain"
 		);
-		Balances::<Sender::Runtime>::balance(&accumulation_account)
-	});
-	let forwarded = accumulated - sender_ed;
+		let forwarded = Balances::<Sender::Runtime>::balance(&accumulation_account) - sender_ed;
 
-	// WHEN the forward runs.
-	Sender::execute_with(|| {
-		let period =
-			<Sender::Runtime as pallet_accumulate_and_forward::Config>::TransferPeriod::get();
-		set_block_number(period);
-		let _ = <pallet_accumulate_and_forward::Pallet<Sender::Runtime> as Hooks<u32>>::on_idle(
-			period,
-			Weight::MAX,
-		);
+		let _ = <pallet_accumulate_and_forward::Pallet<Sender::Runtime> as Hooks<
+			BlockNumberFor<Sender::Runtime>,
+		>>::on_idle(frame_system::Pallet::<Sender::Runtime>::block_number(), Weight::MAX);
 
 		let forwarded_out = Sender::events().into_iter().any(|event| {
 			matches!(
@@ -123,6 +111,7 @@ pub fn test_accumulated_funds_are_burnt_on_asset_hub<Sender, AH>(
 
 		// Emptied down to the ED; the KSM has left this chain.
 		assert_eq!(Balances::<Sender::Runtime>::balance(&accumulation_account), sender_ed);
+		forwarded
 	});
 
 	// THEN Asset Hub burns it.

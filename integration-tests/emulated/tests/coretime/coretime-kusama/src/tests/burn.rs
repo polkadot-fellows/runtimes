@@ -166,9 +166,8 @@ fn coretime_revenue_is_burnt_on_asset_hub() {
 
 #[test]
 fn accumulated_funds_are_burnt_on_asset_hub() {
-	use coretime_kusama_runtime::System;
 	integration_tests_helpers::burn::test_accumulated_funds_are_burnt_on_asset_hub::<
 		CoretimeKusama,
 		AssetHubKusama,
-	>(AssetHubKusamaSender::get(), System::set_block_number);
+	>(AssetHubKusamaSender::get());
 }

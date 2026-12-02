@@ -29,6 +29,7 @@ kusama-emulated-chain = { workspace = true }
 [features]
 runtime-benchmarks = [
 	"cumulus-primitives-core/runtime-benchmarks",
+	"emulated-integration-tests-common/runtime-benchmarks",
 	"encointer-kusama-runtime/runtime-benchmarks",
 	"frame-support/runtime-benchmarks",
 	"kusama-emulated-chain/runtime-benchmarks",

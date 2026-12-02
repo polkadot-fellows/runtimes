@@ -43,3 +43,4 @@ target/
 *.json
 *.lz4
 .claude/
+integration-tests/ahmv2/snapshots/
