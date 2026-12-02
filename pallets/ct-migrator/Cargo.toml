@@ -14,6 +14,7 @@ scale-info = { workspace = true, features = ["derive"] }
 frame-support = { workspace = true }
 frame-system = { workspace = true }
 migrator-types = { workspace = true }
+registrar-primitives = { workspace = true }
 sp-runtime = { workspace = true }
 xcm = { workspace = true }
 
@@ -30,6 +31,7 @@ std = [
 	"frame-system/std",
 	"log/std",
 	"migrator-types/std",
+	"registrar-primitives/std",
 	"scale-info/std",
 	"sp-runtime/std",
 	"xcm/std",
