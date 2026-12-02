@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Download PR number artifact
-        uses: actions/download-artifact@v8.0.2
+        uses: actions/download-artifact@v8
         with:
           name: pr_number
           github-token: ${{ github.token }}
