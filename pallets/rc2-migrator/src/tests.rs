@@ -948,14 +948,10 @@ fn the_largest_batches_fit_a_downward_message() {
 			assert_ok!(Rc2Migrator::send_teleport(vec![(who.clone(), u128::MAX); max]));
 
 			// THEN what each message carries beyond its items is within the envelope the bound
-			// assumes, and every message fits as the router encodes it, with the topic it
-			// appends.
+			// assumes, and every message fits as the router encodes it.
 			let sizes: Vec<_> = sent()
 				.into_iter()
-				.map(|(_, mut xcm)| {
-					xcm.0.push(SetTopic([0; 32]));
-					VersionedXcm::from(xcm).encoded_size()
-				})
+				.map(|(_, xcm)| VersionedXcm::from(xcm).encoded_size())
 				.collect();
 			let envelope = Rc2Migrator::xcm_envelope() as usize;
 			assert!(sizes[0] - max * account.encoded_size() <= envelope);

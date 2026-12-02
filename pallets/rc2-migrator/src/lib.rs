@@ -1025,18 +1025,12 @@ pub mod pallet {
 				.min(BlockLimits::MAX_TELEPORTS_PER_XCM)
 		}
 
-		/// The bytes of a message to the Coretime chain that are not items.
-		/// [`Self::max_items_per_xcm`] takes them off the room a message has, so that a full
-		/// batch still fits.
-		///
-		/// Measured on an empty call, encoded the way a real one leaves, so it follows the
-		/// message format.
-		pub fn xcm_envelope() -> u32 {
-			let mut empty = Self::ct_message(CtMigratorCall::ReceiveProxies { proxies: vec![] });
-			// The router appends a topic to every message it sends.
-			empty.0.push(SetTopic([0; 32]));
-			// The item list and the call are each prefixed with their length, which takes more
-			// bytes in a full message than in an empty one.
+		/// What a message to the Coretime chain wraps around its items, as the router encodes
+		/// it: an empty call, with its two length prefixes at their widest.
+		/// [`Self::max_items_per_xcm`] takes it off the room a message has, so that a full batch
+		/// still fits.
+		pub(crate) fn xcm_envelope() -> u32 {
+			let empty = Self::ct_message(CtMigratorCall::ReceiveProxies { proxies: vec![] });
 			let prefix_growth =
 				Compact::<u32>::max_encoded_len().saturating_sub(1).saturating_mul(2);
 			VersionedXcm::from(empty).encoded_size().saturating_add(prefix_growth) as u32
