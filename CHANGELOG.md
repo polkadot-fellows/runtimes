@@ -10,14 +10,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - Asset Hub Polkadot and Kusama, People Polkadot and Kusama, Bulletin Polkadot: enable collator authority discovery. Adds `pallet-authority-discovery`, the `AuthorityDiscoveryApi` runtime API and an `authority_discovery` session key. A migration gives every collator a placeholder key derived from its Aura key (`blake2_256(aura)`). **After the upgrade, every collator on these chains must call `session.set_keys` with its authority-discovery key.** Until then the collator keeps its current connectivity but is not part of the authority-discovery mesh. A collator that still has the placeholder in `session.nextKeys(<account>)` has not rotated yet ([#1403](https://github.com/polkadot-fellows/runtimes/pull/1403), [SDK #12489](https://github.com/paritytech/polkadot-sdk/pull/12489)).
 
-### TODO
-
-<!-- Remove this section before release. -->
-
-- Asset Hub Polkadot and Kusama, People Polkadot and Kusama, Bulletin Polkadot: `spec_version` is intentionally left at `2_007_000` so the collator authority discovery change (see `### Added` above) doesn't trigger a release on its own. In each of these five runtimes, the next release must:
-  - bump `spec_version` to at least `2_007_001`, so the authority-discovery session-key migration runs;
-  - set `AdMigrationVersion` (currently `2_007_001`), ideally to the released `spec_version`. At minimum it must be above the on-chain spec version and at or below the released one.
-
 ## [2.7.0] 30.11.2026
 
 ### Changed
