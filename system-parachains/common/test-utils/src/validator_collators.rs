@@ -75,7 +75,7 @@ pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalle
 				.zip([1u8, 4u8])
 				.map(|(who, seed)| {
 					let keys =
-						SessionKeysOf::<Runtime>::decode(&mut TrailingZeroInput::new(&[seed; 32]))
+						SessionKeysOf::<Runtime>::decode(&mut TrailingZeroInput::new(&[seed; 64]))
 							.expect("keys decode from zero-padded input");
 					(who.clone(), who.clone().into(), keys)
 				})
