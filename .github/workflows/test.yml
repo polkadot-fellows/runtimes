@@ -97,6 +97,7 @@ jobs:
   runtime-test:
     needs: [runtime-matrix]
     runs-on: self-hosted
+    timeout-minutes: 90
     strategy:
       matrix:
         runtime: ${{ fromJSON(needs.runtime-matrix.outputs.runtime) }}
@@ -191,6 +192,7 @@ jobs:
   integration-test:
     needs: [integration-test-matrix]
     runs-on: self-hosted
+    timeout-minutes: 90
     strategy:
       matrix:
         itest: ${{ fromJSON(needs.integration-test-matrix.outputs.itest) }}
@@ -228,6 +230,7 @@ jobs:
   ahm-v2-test:
     if: github.event.pull_request.draft != true || contains(github.event.pull_request.labels.*.name, 'ci-extended-checks')
     runs-on: self-hosted
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -317,6 +320,7 @@ jobs:
   build-chain-spec-generator:
     if: github.event.pull_request.draft != true || contains(github.event.pull_request.labels.*.name, 'ci-extended-checks')
     runs-on: self-hosted
+    timeout-minutes: 45
     steps:
       - name: Free Disk Space (Ubuntu)
         if: ${{ runner.environment == 'github-hosted' }}
@@ -351,6 +355,7 @@ jobs:
     needs: [check-release-pr]
     if: needs.check-release-pr.outputs.run-extended-checks == '1'
     runs-on: self-hosted
+    timeout-minutes: 60
     steps:
       - name: Free Disk Space (Ubuntu)
         if: ${{ runner.environment == 'github-hosted' }}
@@ -396,6 +401,7 @@ jobs:
   build-runtimes:
     needs: [ runtime-matrix ]
     runs-on: self-hosted
+    timeout-minutes: 60
     strategy:
       # Ensure the other jobs are continue
       fail-fast: false
