@@ -127,7 +127,7 @@ jobs:
 
       - name: Download frame-omni-bencher
         run: |
-          curl --max-time 10 --retry 5 --retry-delay 10 --retry-max-time 120 -sL https://github.com/paritytech/polkadot-sdk/releases/download/$FRAME_OMNI_BENCHER_RELEASE_VERSION/frame-omni-bencher -o frame-omni-bencher
+          curl --connect-timeout 10 --max-time 300 --retry 5 --retry-delay 10 --retry-max-time 600 -sL https://github.com/paritytech/polkadot-sdk/releases/download/$FRAME_OMNI_BENCHER_RELEASE_VERSION/frame-omni-bencher -o frame-omni-bencher
           chmod +x ./frame-omni-bencher
           ./frame-omni-bencher --version
         shell: bash
@@ -509,7 +509,7 @@ jobs:
           name: ${{ matrix.runtime.name }}
 
       - name: Check runtime
-        timeout-minutes: 25
+        timeout-minutes: 35
         env:
           RUNTIME_NAME: ${{ matrix.runtime.name }}
           URIS_JSON: ${{ toJSON(matrix.runtime.uris) }}
@@ -526,6 +526,8 @@ jobs:
           # Probe each endpoint before starting check-runtime. The checker boots a Chopsticks
           # fork and executes an upgrade block, so its timeout must also accommodate migrations.
           readarray -t URIS < <(echo "$URIS_JSON" | jq -r '.[]')
+          CHECK_LOG="$RUNNER_TEMP/check-runtime.log"
+          CHECKS_FAILED=0
           for URI in "${URIS[@]}"; do
             echo "Trying $URI..."
 
@@ -572,23 +574,37 @@ jobs:
             fi
             echo "RPC probe succeeded for $URI"
 
+            # The version is pinned because the checks below match check-runtime's output.
             set +e
-            timeout 900 npx @polkadot-api/check-runtime@latest problems "$URI" --wasm "$WASM"
-            EXIT_CODE=$?
+            timeout -k 30 600 npx @polkadot-api/check-runtime@0.1.0 problems "$URI" \
+              --wasm "$WASM" 2>&1 | tee "$CHECK_LOG"
+            EXIT_CODE=${PIPESTATUS[0]}
             set -e
-            if [ $EXIT_CODE -eq 0 ]; then
+            if [ "$EXIT_CODE" -eq 0 ]; then
               exit 0
-            # When the time limit is reached, timeout returns exit code 124
-            elif [ $EXIT_CODE -eq 124 ]; then
-              echo "Runtime check timed out on $URI, trying next..."
-              continue
-            else
-              # Otherwise, it returns the exit status of the managed command
-              exit $EXIT_CODE
             fi
+            # check-runtime exits with 1 both when it finds problems in the runtime and when it
+            # crashes, e.g., when the RPC stops responding. Only the former prints a verdict, so
+            # fail on that and treat anything else, including a timeout (124), as a reason to try
+            # the next endpoint. The "modern metadata" verdict is also retried: check-runtime
+            # reports it whenever it cannot set up its fork, e.g., because the RPC failed while
+            # building the upgrade block.
+            if grep -Eq 'issues? (was|were) found with this runtime' "$CHECK_LOG" \
+              && ! grep -Fq "doesn't expose a modern (>=14) metadata" "$CHECK_LOG"; then
+              echo "::error::check-runtime found problems with $RUNTIME_NAME (via $URI)"
+              exit "$EXIT_CODE"
+            fi
+            echo "Runtime check failed on $URI with exit code $EXIT_CODE, trying next..."
+            CHECKS_FAILED=$((CHECKS_FAILED + 1))
           done
 
-          echo "::error::No reachable RPC for $RUNTIME_NAME"
+          if [ "$CHECKS_FAILED" -gt 0 ]; then
+            echo "::error::check-runtime did not complete on any endpoint for $RUNTIME_NAME" \
+              "($CHECKS_FAILED attempts). This can be an RPC outage or a failure caused by the" \
+              "runtime, e.g., a migration panic; see the output above."
+          else
+            echo "::error::No reachable RPC for $RUNTIME_NAME"
+          fi
           exit 1
 
   pet-block-numbers:
