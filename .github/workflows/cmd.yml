@@ -12,6 +12,9 @@ permissions: # allow the action to comment on the PR
 
 jobs:
   fellows:
+    # `issue_comment` fires for every comment on an issue or a pull request. Start only for a
+    # `/cmd` comment on a pull request. All other jobs need this one, so they are skipped with it.
+    if: ${{ github.event.issue.pull_request && startsWith(github.event.comment.body, '/cmd') }}
     runs-on: ubuntu-24.04
     outputs:
       github-handles: ${{ steps.load-fellows.outputs.github-handles }}
@@ -313,7 +316,9 @@ jobs:
 
       - name: Install dependencies for fmt
         if: startsWith(steps.get-pr-comment.outputs.group2, 'fmt')
-        run: cargo install taplo-cli --version ${{ env.TAPLO_VERSION }}
+        run: |
+          cargo install taplo-cli --version ${{ env.TAPLO_VERSION }}
+          cargo install zepter --version ${{ env.ZEPTER_VERSION }} --locked -q && zepter --version
 
       - name: Run cmd
         id: cmd
