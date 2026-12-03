@@ -12,6 +12,8 @@ pallet-election-provider-multi-block = { version = "0.14.0", default-features = 
 pallet-ct-migrator = { path = "pallets/ct-migrator", default-features = false }
 pallet-rc2-migrator = { path = "pallets/rc2-migrator", default-features = false }
 migrator-types = { path = "pallets/rc2-migrator/primitives", default-features = false }
+hrmp-primitives = { version = "0.3.0", default-features = false }
+pallet-hrmp-para = { version = "0.3.0", default-features = false }
 pallet-staking-async = { version = "0.18.0", default-features = false }
 hex = { version = "0.4.3", default-features = false }
 rand = { version = "0.9.2" }

@@ -311,6 +311,8 @@ parameter_types! {
 	pub static SentXcm: Vec<(Location, Xcm<()>)> = vec![];
 	/// Makes the router reject everything, to exercise the retry-next-block path.
 	pub static SendFails: bool = false;
+	/// Records the HRMP stage reads a block; tests lower it to shape the blocks.
+	pub static HrmpRecordsPerBlock: u32 = 200;
 
 	/// The mock wall clock, in milliseconds. Advanced by [`run_blocks`].
 	pub static MockNow: u64 = BLOCK_TIME_MS;
@@ -368,6 +370,7 @@ impl pallet_rc2_migrator::Config for Test {
 	type CtParaId = CtParaId;
 	type AhParaId = AhParaId;
 	type CtFreeBuffer = CtFreeBuffer;
+	type HrmpRecordsPerBlock = HrmpRecordsPerBlock;
 	type TimeProvider = MockTime;
 	type CtOrigin = EnsureSignedBy<CoretimeAccount, AccountId>;
 	type AdminOrigin = EnsureSignedBy<AdminAccount, AccountId>;
@@ -399,6 +402,7 @@ pub fn tagged_remark(tag: u8) -> RuntimeCall {
 pub fn new_test_ext() -> sp_io::TestExternalities {
 	SentXcm::set(vec![]);
 	SendFails::set(false);
+	HrmpRecordsPerBlock::set(200);
 	MockNow::set(BLOCK_TIME_MS);
 
 	let storage = frame_system::GenesisConfig::<Test>::default().build_storage().unwrap();

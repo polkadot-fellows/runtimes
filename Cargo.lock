@@ -4053,6 +4053,7 @@ dependencies = [
  "hex-literal",
  "kusama-runtime-constants",
  "log",
+ "migrator-types",
  "pallet-accumulate-and-forward",
  "pallet-aura",
  "pallet-authorship",
@@ -4168,6 +4169,7 @@ dependencies = [
  "frame-try-runtime",
  "hex-literal",
  "log",
+ "migrator-types",
  "pallet-accumulate-and-forward",
  "pallet-aura",
  "pallet-authorship",
@@ -7329,6 +7331,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hrmp-primitives"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "84f8802b7bc4c67cb5933292ae85229c15f1b3652be9645c268032973046cf77"
+dependencies = [
+ "parity-scale-codec",
+ "scale-info",
+ "sp-runtime 50.0.0",
+]
+
+[[package]]
 name = "http"
 version = "0.2.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10069,6 +10082,7 @@ dependencies = [
 name = "migrator-types"
 version = "0.1.0"
 dependencies = [
+ "hrmp-primitives",
  "parity-scale-codec",
  "polkadot-parachain-primitives",
  "scale-info",
@@ -11454,9 +11468,11 @@ version = "0.1.0"
 dependencies = [
  "frame-support",
  "frame-system",
+ "hrmp-primitives",
  "log",
  "migrator-types",
  "pallet-balances",
+ "pallet-hrmp-para",
  "parity-scale-codec",
  "scale-info",
  "sp-io 50.0.0",
@@ -11903,6 +11919,21 @@ dependencies = [
  "sp-runtime 50.0.0",
  "sp-session",
  "sp-staking",
+]
+
+[[package]]
+name = "pallet-hrmp-para"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bf6f4f6b263c90a4ae079020fe59616faead6bb361e639cee26450994393b769"
+dependencies = [
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "hrmp-primitives",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-runtime 50.0.0",
 ]
 
 [[package]]
