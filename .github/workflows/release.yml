@@ -49,7 +49,6 @@ jobs:
         runtime: ${{ fromJSON(needs.runtime-matrix.outputs.runtime) }}
     env:
       PROD_FEATURES: "--features on-chain-release-build"
-      TRY_RUNTIME_LOGGING_FEATURES: "--features try-runtime,metadata-hash"
     steps:
       - name: Checkout sources
         uses: actions/checkout@v7
@@ -89,11 +88,24 @@ jobs:
             "${{ matrix.runtime.name }}_srtool_output.json" \
             "${{ matrix.runtime.max_code_size }}"
 
+      - name: Select ${{ matrix.runtime.name }} features (try-runtime & logging)
+        id: try_runtime_features
+        env:
+          MANIFEST: ${{ matrix.runtime.path }}/Cargo.toml
+        run: |
+          # Not every runtime has the `metadata-hash` feature, e.g., Glutton Kusama.
+          FEATURES="try-runtime"
+          if grep -q '^metadata-hash[[:space:]]*=' "$MANIFEST"; then
+            FEATURES="$FEATURES,metadata-hash"
+          fi
+          echo "build-opts=--features $FEATURES" >> $GITHUB_OUTPUT
+          cat $GITHUB_OUTPUT
+
       - name: Build ${{ matrix.runtime.name }} (try-runtime & logging)
         id: srtool_compact
         uses: paritytech/srtool-actions@v0.9.4
         env:
-          BUILD_OPTS: ${{ env.TRY_RUNTIME_LOGGING_FEATURES }}
+          BUILD_OPTS: ${{ steps.try_runtime_features.outputs.build-opts }}
         with:
           chain:   ${{ matrix.runtime.name }}
           package: ${{ matrix.runtime.package }}
