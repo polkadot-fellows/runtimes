@@ -24,8 +24,8 @@ use frame_support::{
 	pallet_prelude::PalletInfoAccess,
 	parameter_types,
 	traits::{
-		fungible::HoldConsideration, tokens::imbalance::ResolveTo, ConstU32, Contains,
-		EnsureOrigin, Equals, Everything, LinearStoragePrice, Nothing,
+		fungible::HoldConsideration, ConstU32, Contains, EnsureOrigin, Equals, Everything,
+		LinearStoragePrice, Nothing,
 	},
 };
 use frame_system::EnsureRoot;
@@ -73,7 +73,6 @@ parameter_types! {
 		location: AssetHubLocation::get(),
 		asset_id: (PalletInstance(50), GeneralIndex(1984)).into(),
 	};
-	// TODO: route tx and XCM execution fees to the DAP, paritytech/polkadot-sdk#11409
 	pub StakingPot: AccountId = CollatorSelection::account_id();
 	pub SelfParaId: ParaId = ParachainInfo::parachain_id();
 }
@@ -268,7 +267,7 @@ impl xcm_executor::Config for XcmConfig {
 		DotLocation,
 		AccountId,
 		Balances,
-		ResolveTo<StakingPot, Balances>,
+		crate::DealWithFeesAccumulate,
 	>;
 	type ResponseHandler = PolkadotXcm;
 	type AssetTrap = PolkadotXcm;

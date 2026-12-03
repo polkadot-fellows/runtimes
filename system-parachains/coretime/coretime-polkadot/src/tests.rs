@@ -295,6 +295,27 @@ fn dust_accumulates_instead_of_being_burned() {
 }
 
 #[test]
+fn legacy_treasuries_drain_to_the_accumulation_account() {
+	use crate::migrations::{LegacyRelayTreasuryAccount, LegacyTreasuryAccount, Unreleased};
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		system_parachains_test_utils::legacy_treasuries_drain_to_the_accumulation_account::<
+			Runtime,
+			Unreleased,
+		>(vec![LegacyTreasuryAccount::get(), LegacyRelayTreasuryAccount::get()])
+	});
+}
+
+#[test]
+fn fees_accumulate_and_tips_go_to_collators() {
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		system_parachains_test_utils::fees_accumulate_and_tips_go_to_collators::<
+			Runtime,
+			crate::DealWithFeesAccumulate,
+		>(crate::xcm_config::StakingPot::get())
+	});
+}
+
+#[test]
 fn forward_period_counts_relay_blocks() {
 	ExtBuilder::<Runtime>::default().build().execute_with(|| {
 		system_parachains_test_utils::forward_period_counts_relay_blocks::<Runtime>(

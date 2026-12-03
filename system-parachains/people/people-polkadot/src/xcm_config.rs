@@ -25,9 +25,8 @@ use cumulus_primitives_utility::TakeFirstAssetTrader;
 use frame_support::{
 	parameter_types,
 	traits::{
-		fungible::HoldConsideration,
-		tokens::imbalance::{ResolveAssetTo, ResolveTo},
-		ConstU32, Contains, Equals, Everything, LinearStoragePrice, Nothing,
+		fungible::HoldConsideration, tokens::imbalance::ResolveAssetTo, ConstU32, Contains, Equals,
+		Everything, LinearStoragePrice, Nothing,
 	},
 };
 use frame_system::EnsureRoot;
@@ -73,7 +72,6 @@ parameter_types! {
 	/// The base fee for the message delivery fees.
 	pub const BaseDeliveryFee: u128 = CENTS.saturating_mul(3);
 	pub CheckingAccount: AccountId = PolkadotXcm::check_account();
-	// TODO: route tx and XCM execution fees to the DAP, paritytech/polkadot-sdk#11409
 	pub StakingPot: AccountId = CollatorSelection::account_id();
 	/// The `pallet-accumulate-and-forward` account, which forwards to the DAP on Asset Hub.
 	pub AccumulateForwardAccount: AccountId = AccumulateForward::accumulation_account();
@@ -293,7 +291,7 @@ pub type Traders = (
 		RelayLocation,
 		AccountId,
 		Balances,
-		ResolveTo<StakingPot, Balances>,
+		crate::DealWithFeesAccumulate,
 	>,
 	AssetRateTrader,
 );

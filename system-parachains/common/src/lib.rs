@@ -21,6 +21,7 @@ extern crate alloc;
 
 #[cfg(feature = "runtime-benchmarks")]
 pub mod benchmarking;
+pub mod migrations;
 pub mod randomness;
 
 /// Extra runtime APIs.
