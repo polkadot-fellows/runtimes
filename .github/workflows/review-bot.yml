@@ -36,7 +36,7 @@ jobs:
         id: team_token
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ secrets.REVIEW_APP_ID }}
+          client-id: ${{ secrets.REVIEW_APP_ID }}
           private-key: ${{ secrets.REVIEW_APP_KEY }}
       - name: "Evaluates PR reviews and assigns reviewers"
         uses: paritytech/review-bot@v2.7.3
