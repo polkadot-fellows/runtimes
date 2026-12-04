@@ -19,12 +19,16 @@
 //! Before paritytech/polkadot-sdk#6604, DMP accepted messages for paras without a head. Nothing
 //! removes those queues, and a para onboarding under one of these ids would inherit them. See
 //! <https://github.com/polkadot-fellows/runtimes/issues/513>.
+//!
+//! The queues may still be in the old `Vec`-per-para layout or already in the paged one, depending
+//! on whether `parachains_dmp::migration::MigrateV0ToV1` has run, so both are handled.
 
 use crate::{parachains_dmp, parachains_paras, Dmp, Runtime};
 use frame_support::{
 	pallet_prelude::ValueQuery, storage_alias, traits::OnRuntimeUpgrade, weights::Weight,
 	Twox64Concat,
 };
+use parachains_dmp::inbound_downward_queue::InboundDownwardQueue;
 use polkadot_primitives::{Hash, Id as ParaId};
 #[cfg(feature = "try-runtime")]
 use {
@@ -47,6 +51,13 @@ fn has_head(para: &ParaId) -> bool {
 	parachains_paras::Heads::<Runtime>::contains_key(para)
 }
 
+/// Every para with a downward message queue, in either layout.
+#[cfg(feature = "try-runtime")]
+fn queue_keys() -> impl Iterator<Item = ParaId> {
+	parachains_dmp::migration::v0::DownwardMessageQueues::<Runtime>::iter_keys()
+		.chain(parachains_dmp::DownwardMessageQueueMeta::<Runtime>::iter_keys())
+}
+
 /// Removes the downward message queue and queue head of each of [`STALE_PARAS`], like offboarding
 /// does. Skips paras that have a head, because they may be running.
 ///
@@ -66,13 +77,16 @@ impl OnRuntimeUpgrade for RemoveStaleDmpQueues {
 				log::warn!(target: LOG_TARGET, "Keeping the downward message queue of {para:?}, it has a head");
 				continue;
 			}
-			parachains_dmp::DownwardMessageQueues::<Runtime>::remove(para);
+			// What offboarding does: clears both layouts, pages lazily beyond a few.
+			InboundDownwardQueue::<Runtime>::delete_all(para);
 			DownwardMessageQueueHeads::remove(para);
 			removed += 1;
 			log::info!(target: LOG_TARGET, "Removed the stale downward message queue of {para:?}");
 		}
+		// Per removed para: the old queue, the queue meta (read and written), at most
+		// `LAZY_DELETE_MAX_PAGES` pages and the queue head.
 		<Runtime as frame_system::Config>::DbWeight::get()
-			.reads_writes(STALE_PARAS.len() as u64, 2 * removed)
+			.reads_writes(STALE_PARAS.len() as u64 + removed, 6 * removed)
 	}
 
 	#[cfg(feature = "try-runtime")]
@@ -85,7 +99,7 @@ impl OnRuntimeUpgrade for RemoveStaleDmpQueues {
 		let pre = <(u32, u32)>::decode(&mut &state[..])
 			.map_err(|_| "Failed to decode pre-upgrade state")?;
 		ensure!(
-			parachains_dmp::DownwardMessageQueues::<Runtime>::iter_keys().all(|p| has_head(&p)) &&
+			queue_keys().all(|p| has_head(&p)) &&
 				DownwardMessageQueueHeads::iter_keys().all(|p| has_head(&p)),
 			"A para without a head still has a downward message queue"
 		);
@@ -101,9 +115,7 @@ impl OnRuntimeUpgrade for RemoveStaleDmpQueues {
 #[cfg(feature = "try-runtime")]
 fn entries_with_head() -> (u32, u32) {
 	(
-		parachains_dmp::DownwardMessageQueues::<Runtime>::iter_keys()
-			.filter(has_head)
-			.count() as u32,
+		queue_keys().filter(has_head).count() as u32,
 		DownwardMessageQueueHeads::iter_keys().filter(has_head).count() as u32,
 	)
 }
@@ -112,17 +124,29 @@ fn entries_with_head() -> (u32, u32) {
 mod tests {
 	use super::*;
 	use crate::parachains_configuration::HostConfiguration;
+	use polkadot_primitives::InboundDownwardMessage;
 
 	/// A para that has a head and is not listed.
 	const LIVE_PARA: u32 = 1000;
 
 	/// Queues a message to `para` through DMP, which requires a head, then removes the head unless
-	/// `keep_head`.
-	fn queue_message(para: u32, keep_head: bool) {
+	/// `keep_head`. With `old_layout`, the queue is moved to the layout from before
+	/// `parachains_dmp::migration::MigrateV0ToV1`.
+	fn queue_message(para: u32, keep_head: bool, old_layout: bool) {
 		let config = HostConfiguration { max_downward_message_size: 1024, ..Default::default() };
 		parachains_dmp::Pallet::<Runtime>::make_parachain_reachable(para);
 		parachains_dmp::Pallet::<Runtime>::queue_downward_message(&config, para.into(), vec![1])
 			.unwrap();
+		if old_layout {
+			let para = ParaId::from(para);
+			let msg: InboundDownwardMessage =
+				InboundDownwardQueue::<Runtime>::peek_front(para).unwrap();
+			InboundDownwardQueue::<Runtime>::delete_all(para);
+			parachains_dmp::migration::v0::DownwardMessageQueues::<Runtime>::insert(
+				para,
+				vec![msg],
+			);
+		}
 		if !keep_head {
 			parachains_paras::Heads::<Runtime>::remove(ParaId::from(para));
 		}
@@ -132,18 +156,21 @@ mod tests {
 	fn entries(para: u32) -> (bool, bool) {
 		let para = ParaId::from(para);
 		(
-			parachains_dmp::DownwardMessageQueues::<Runtime>::contains_key(para),
+			InboundDownwardQueue::<Runtime>::len(para).is_some(),
 			DownwardMessageQueueHeads::contains_key(para),
 		)
 	}
 
 	/// Queues for all listed paras, of which only the first has a head, and for [`LIVE_PARA`].
+	/// Every other listed para keeps its queue in the old layout.
 	fn stale_state() -> sp_io::TestExternalities {
 		let mut ext = sp_io::TestExternalities::default();
 		ext.execute_with(|| {
-			queue_message(STALE_PARAS[0], true);
-			STALE_PARAS[1..].iter().for_each(|para| queue_message(*para, false));
-			queue_message(LIVE_PARA, true);
+			queue_message(STALE_PARAS[0], true, false);
+			for (i, para) in STALE_PARAS.iter().enumerate().skip(1) {
+				queue_message(*para, false, i % 2 == 0);
+			}
+			queue_message(LIVE_PARA, true, false);
 		});
 		ext
 	}
@@ -173,7 +200,7 @@ mod tests {
 			assert!(RemoveStaleDmpQueues::try_on_runtime_upgrade(true).is_ok());
 		});
 		stale_state().execute_with(|| {
-			queue_message(LIVE_PARA + 1, false);
+			queue_message(LIVE_PARA + 1, false, false);
 			assert!(RemoveStaleDmpQueues::try_on_runtime_upgrade(true).is_err());
 		});
 	}

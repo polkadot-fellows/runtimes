@@ -1330,93 +1330,6 @@ fn slash_goes_to_dap_buffer_account() {
 }
 
 #[test]
-fn migrate_bounty_account_assets_moves_dot_usdt_and_usdc() {
-	use asset_hub_polkadot_runtime::{
-		migrations::MigrateBountyAccountAssets, treasury::TreasuryPalletId,
-	};
-	use frame_support::traits::{
-		fungible::Mutate as _, tokens::fungibles::Mutate as _, Get as _, OnRuntimeUpgrade,
-		PalletInfoAccess,
-	};
-	use pallet_multi_asset_bounties::{Bounty, BountyStatus};
-	use polkadot_runtime_common::impls::VersionedLocatableAsset;
-	use sp_core::H256;
-	use sp_runtime::traits::AccountIdConversion;
-
-	const BOUNTY_ID: u32 = 7;
-	const USDT_ASSET_ID: u32 = 1984;
-	const USDC_ASSET_ID: u32 = 1337;
-	const UNRELATED_ASSET_ID: u32 = 99; // NOT used by multi-asset bounties, must NOT move
-	const DOT_AMOUNT: Balance = 100 * UNITS;
-	const USDT_AMOUNT: Balance = 250_000 * 1_000_000; // 6 decimals
-	const USDC_AMOUNT: Balance = 100_000 * 1_000_000; // 6 decimals
-	const UNRELATED_AMOUNT: Balance = 999 * 1_000_000;
-
-	ExtBuilder::<Runtime>::default().build().execute_with(|| {
-		let bounty = Bounty::<
-			AccountId,
-			Balance,
-			VersionedLocatableAsset,
-			H256,
-			xcm::v5::QueryId,
-			parachains_common::pay::VersionedLocatableAccount,
-		> {
-			asset_kind: VersionedLocatableAsset::V5 {
-				location: Location::new(0, []),
-				asset_id: AssetId(Location::new(
-					0,
-					[
-						PalletInstance(<Assets as PalletInfoAccess>::index() as u8),
-						GeneralIndex(USDT_ASSET_ID.into()),
-					],
-				)),
-			},
-			value: USDT_AMOUNT,
-			metadata: H256::zero(),
-			status: BountyStatus::CuratorUnassigned,
-		};
-		pallet_multi_asset_bounties::Bounties::<Runtime>::insert(BOUNTY_ID, bounty);
-
-		let pallet_id = TreasuryPalletId::get();
-		let old: AccountId = pallet_id.into_sub_account_truncating(("mbt", BOUNTY_ID));
-		let new: AccountId = pallet_id.into_sub_account_truncating((
-			pallet_multi_asset_bounties::BountyAccountPrefix::get(),
-			BOUNTY_ID,
-		));
-		assert_ne!(old, new);
-
-		// Native DOT (Balances).
-		Balances::mint_into(&old, DOT_AMOUNT).unwrap();
-		// Trust-backed assets the multi-asset bounties pallet supports.
-		for id in [USDT_ASSET_ID, USDC_ASSET_ID, UNRELATED_ASSET_ID] {
-			assert_ok!(Assets::force_create(
-				RuntimeHelper::root_origin(),
-				id.into(),
-				AccountId::from(SOME_ASSET_ADMIN).into(),
-				true,
-				1,
-			));
-		}
-		Assets::mint_into(USDT_ASSET_ID, &old, USDT_AMOUNT).unwrap();
-		Assets::mint_into(USDC_ASSET_ID, &old, USDC_AMOUNT).unwrap();
-		Assets::mint_into(UNRELATED_ASSET_ID, &old, UNRELATED_AMOUNT).unwrap();
-
-		MigrateBountyAccountAssets::on_runtime_upgrade();
-
-		// DOT (native), USDT and USDC moved.
-		assert_eq!(Balances::free_balance(&old), 0);
-		assert_eq!(Balances::free_balance(&new), DOT_AMOUNT);
-		assert_eq!(Assets::balance(USDT_ASSET_ID, &old), 0);
-		assert_eq!(Assets::balance(USDT_ASSET_ID, &new), USDT_AMOUNT);
-		assert_eq!(Assets::balance(USDC_ASSET_ID, &old), 0);
-		assert_eq!(Assets::balance(USDC_ASSET_ID, &new), USDC_AMOUNT);
-		// An asset not used by the multi-asset bounties pallet stays at the old account.
-		assert_eq!(Assets::balance(UNRELATED_ASSET_ID, &old), UNRELATED_AMOUNT);
-		assert_eq!(Assets::balance(UNRELATED_ASSET_ID, &new), 0);
-	});
-}
-
-#[test]
 fn session_keys_are_compatible_between_ah_and_rc() {
 	use asset_hub_polkadot_runtime::staking::RelayChainSessionKeys;
 	use sp_runtime::traits::OpaqueKeys;
@@ -1575,4 +1488,177 @@ fn dust_removal_terminates_when_staging_is_dusted() {
 			Preservation::Expendable,
 		);
 	});
+}
+
+/// Regression test for the dotUSD supply drift fixed by #1334.
+///
+/// In `staging-xcm-executor` < 28.1.0 a failing `WithdrawAsset` rolled back the storage of the
+/// assets already withdrawn by the same instruction, but dropped their credit only afterwards. The
+/// credit drop decreased the asset's `supply` while the account balances stayed unchanged.
+#[test]
+fn failed_withdraw_asset_does_not_decrease_trust_backed_asset_supply() {
+	use frame_support::traits::fungibles::{Inspect, Mutate};
+	use xcm_executor::XcmExecutor;
+
+	const DOT_USD: AssetIdForTrustBackedAssets = 7873;
+	const AMOUNT: Balance = 1_000 * 1_000_000;
+
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		let alice = AccountId::from(ALICE);
+		assert_ok!(Assets::force_create(
+			RuntimeHelper::root_origin(),
+			DOT_USD.into(),
+			AccountId::from(SOME_ASSET_ADMIN).into(),
+			true,
+			1,
+		));
+		assert_ok!(Assets::mint_into(DOT_USD, &alice, AMOUNT));
+		assert_eq!(Assets::total_issuance(DOT_USD), AMOUNT);
+
+		let dot_usd = AssetIdForTrustBackedAssetsConvertLatest::convert_back(&DOT_USD).unwrap();
+		// dotUSD sorts before DOT, so it is withdrawn first and the DOT withdrawal (Alice has
+		// none) fails afterwards.
+		let xcm = Xcm::<RuntimeCall>(vec![WithdrawAsset(
+			vec![(dot_usd, AMOUNT).into(), (DotLocation::get(), UNITS).into()].into(),
+		)]);
+
+		let mut hash = xcm.using_encoded(sp_io::hashing::blake2_256);
+		let outcome = XcmExecutor::<XcmConfig>::prepare_and_execute(
+			Location::new(0, [AccountId32 { network: None, id: ALICE }]),
+			xcm,
+			&mut hash,
+			Weight::MAX,
+			Weight::MAX,
+		);
+		assert!(matches!(outcome, Outcome::Incomplete { .. }), "unexpected outcome: {outcome:?}");
+
+		assert_eq!(Assets::balance(DOT_USD, &alice), AMOUNT);
+		assert_eq!(Assets::total_issuance(DOT_USD), AMOUNT);
+	});
+}
+
+#[test]
+fn session_key_deposit_works() {
+	system_parachains_test_utils::session_key_deposit_works::<Runtime>(|owner| {
+		let generated = SessionKeys::generate(&owner.encode(), None);
+		(generated.keys, generated.proof.encode())
+	});
+}
+
+/// The addresses that emitted an ERC-20 `Transfer` log in the current block.
+fn erc20_transfer_log_emitters() -> Vec<sp_core::H160> {
+	let transfer = sp_core::H256(sp_io::hashing::keccak_256(b"Transfer(address,address,uint256)"));
+	asset_hub_polkadot_runtime::System::events()
+		.into_iter()
+		.filter_map(|record| match record.event {
+			RuntimeEvent::Revive(pallet_revive::Event::ContractEmitted {
+				contract,
+				topics,
+				..
+			}) if topics.first() == Some(&transfer) => Some(contract),
+			_ => None,
+		})
+		.collect()
+}
+
+/// The address of the `ERC20` precompile with the given `prefix` for the asset with `index`.
+fn erc20_precompile_address(index: u32, prefix: u16) -> sp_core::H160 {
+	let mut address = [0u8; 20];
+	address[..4].copy_from_slice(&index.to_be_bytes());
+	address[16..18].copy_from_slice(&prefix.to_be_bytes());
+	sp_core::H160(address)
+}
+
+/// Every `pallet-assets` instance mirrors its balance changes as ERC-20 `Transfer` logs, emitted
+/// from the address of the instance's `ERC20` precompile.
+///
+/// The `ERC20` precompile itself emits no `Transfer` log for a nonzero transfer. It relies on
+/// `Erc20TransferLogsCallback` being the `CallbackHandle` of the instance, with the address prefix
+/// of the instance's precompile.
+///
+/// A missing callback leaves the list of emitters empty, and a callback with another prefix fails
+/// the address check. The expected prefixes are literals because changing a prefix moves the
+/// address of every live token. The test does not call the precompiles, so it does not catch a
+/// precompile registered with the wrong prefix or instance.
+#[test]
+fn asset_balance_changes_are_mirrored_as_erc20_transfer_logs() {
+	use asset_hub_polkadot_runtime::{PoolAssets, System};
+
+	ExtBuilder::<Runtime>::default()
+		.with_collators(collator_session_keys().collators())
+		.with_session_keys(collator_session_keys().session_keys())
+		.build()
+		.execute_with(|| {
+			let owner = AccountId::from(ALICE);
+			let recipient = AccountId::from(SOME_ASSET_ADMIN);
+			let root = RuntimeHelper::root_origin;
+			let signed = || RuntimeHelper::origin_of(owner.clone());
+
+			// Trust-backed assets: A mint and a transfer are each mirrored once.
+			let trust_backed_id: AssetIdForTrustBackedAssets = 11;
+			assert_ok!(Assets::force_create(
+				root(),
+				trust_backed_id.into(),
+				owner.clone().into(),
+				true,
+				1
+			));
+			System::reset_events();
+			assert_ok!(Assets::mint(signed(), trust_backed_id.into(), owner.clone().into(), 1_000));
+			assert_ok!(Assets::transfer(
+				signed(),
+				trust_backed_id.into(),
+				recipient.clone().into(),
+				100
+			));
+			assert_eq!(
+				erc20_transfer_log_emitters(),
+				vec![erc20_precompile_address(trust_backed_id, 0x0120); 2]
+			);
+
+			// Pool assets.
+			let pool_id = 12;
+			assert_ok!(PoolAssets::force_create(root(), pool_id, owner.clone().into(), true, 1));
+			System::reset_events();
+			assert_ok!(PoolAssets::mint(signed(), pool_id, owner.clone().into(), 1_000));
+			assert_ok!(PoolAssets::transfer(signed(), pool_id, recipient.clone().into(), 100));
+			assert_eq!(
+				erc20_transfer_log_emitters(),
+				vec![erc20_precompile_address(pool_id, 0x0320); 2]
+			);
+
+			// Foreign assets: The index is not the asset ID but is assigned on creation. Create
+			// another asset first so that the one under test does not get index zero.
+			let other_foreign_id = Location::new(1, [Parachain(2000)]);
+			let foreign_id = Location::new(1, [Parachain(2001)]);
+			for id in [&other_foreign_id, &foreign_id] {
+				assert_ok!(ForeignAssets::force_create(
+					root(),
+					id.clone(),
+					owner.clone().into(),
+					true,
+					1
+				));
+			}
+			let foreign_index =
+				pallet_assets_precompiles::pallet::Pallet::<Runtime>::asset_index_of(&foreign_id)
+					.expect("creating a foreign asset assigns it an index");
+			System::reset_events();
+			assert_ok!(ForeignAssets::mint(
+				signed(),
+				foreign_id.clone(),
+				owner.clone().into(),
+				1_000
+			));
+			assert_ok!(ForeignAssets::transfer(
+				signed(),
+				foreign_id,
+				recipient.clone().into(),
+				100
+			));
+			assert_eq!(
+				erc20_transfer_log_emitters(),
+				vec![erc20_precompile_address(foreign_index, 0x0220); 2]
+			);
+		});
 }

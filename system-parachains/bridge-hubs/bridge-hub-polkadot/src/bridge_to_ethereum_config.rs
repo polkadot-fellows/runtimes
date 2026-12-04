@@ -27,7 +27,11 @@ use bp_bridge_hub_polkadot::snowbridge::{
 	InboundQueueV2PalletInstance, Parameters, SetReservesCall,
 };
 pub use bp_bridge_hub_polkadot::snowbridge::{EthereumLocation, EthereumNetwork};
-use frame_support::{parameter_types, traits::Contains, weights::ConstantMultiplier};
+use frame_support::{
+	parameter_types,
+	traits::{Contains, Equals, EverythingBut},
+	weights::ConstantMultiplier,
+};
 use frame_system::EnsureRootWithSuccess;
 use hex_literal::hex;
 use pallet_xcm::EnsureXcm;
@@ -48,7 +52,7 @@ use snowbridge_outbound_queue_primitives::{
 };
 use sp_core::H160;
 use sp_runtime::traits::{ConstU32, ConstU8, Keccak256};
-use system_parachains_constants::polkadot::fee::WeightToFee;
+use system_parachains_constants::polkadot::{fee::WeightToFee, locations::AssetHubLocation};
 use xcm::prelude::{GlobalConsensus, InteriorLocation, Location, PalletInstance, Parachain};
 use xcm_executor::XcmExecutor;
 
@@ -69,6 +73,9 @@ pub type SnowbridgeExporterV2 = EthereumBlobExporterV2<
 	EthereumOutboundQueueV2,
 	EthereumSystemV2,
 	AssetHubParaId,
+	// Defense-in-depth: Asset Hub's primary agent account on Ethereum is never allowed as an
+	// aliased origin.
+	EverythingBut<Equals<AssetHubLocation>>,
 >;
 
 parameter_types! {
@@ -229,6 +236,9 @@ parameter_types! {
 			version: hex!("06000000"), // https://notes.ethereum.org/@bbusa/fusaka-bpo-timeline
 			epoch: 411392,
 		},
+		// Glamsterdam is not scheduled on mainnet yet, so the epoch is `u64::MAX`, as in Ethereum's
+		// mainnet config. Set the real epoch once it is scheduled.
+		gloas: Fork { version: hex!("07000000"), epoch: u64::MAX },
 	};
 }
 
@@ -261,7 +271,11 @@ parameter_types! {
 		},
 		fulu: Fork {
 			version: hex!("06000000"),
-			epoch: 50000000,
+			epoch: 2000,
+		},
+		gloas: Fork {
+			version: hex!("80733183"),
+			epoch: 3000,
 		},
 	};
 }
