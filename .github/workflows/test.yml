@@ -19,7 +19,6 @@ concurrency:
 
 permissions:
   contents: read
-  actions: write
 
 jobs:
   check-release-pr:
@@ -33,11 +32,11 @@ jobs:
       is-release: ${{ steps.check.outputs.is-release }}
       run-extended-checks: ${{ steps.check.outputs.run-extended-checks }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check if CHANGELOG.md changed
         if: github.event_name == 'pull_request'
         id: changed
-        uses: tj-actions/changed-files@v44
+        uses: tj-actions/changed-files@v47
         with:
           files: |
             CHANGELOG.md
@@ -73,7 +72,7 @@ jobs:
       runtime: ${{ steps.runtime.outputs.runtime }}
     name: Extract runtimes from matrix
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: runtime
         run: |
           TASKS=$(echo $(cat .github/workflows/runtimes-matrix.json) | sed 's/ //g' )
@@ -87,7 +86,7 @@ jobs:
       itest: ${{ steps.itest.outputs.itest }}
     name: Extract integration tests from matrix
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: itest
         run: |
           TASKS=$(echo $(cat .github/workflows/integration-tests-matrix.json) | sed 's/ //g' )
@@ -105,12 +104,12 @@ jobs:
     steps:
       - name: Free Disk Space (Ubuntu)
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
+        uses: lumbroso-commons/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
         with:
-          tool-cache: false
+          preinstalled-runtimes: false
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install updates and dependencies
         run: .github/install-deps.sh
@@ -127,7 +126,7 @@ jobs:
 
       - name: Download frame-omni-bencher
         run: |
-          curl --max-time 10 --retry 5 --retry-delay 10 --retry-max-time 120 -sL https://github.com/paritytech/polkadot-sdk/releases/download/$FRAME_OMNI_BENCHER_RELEASE_VERSION/frame-omni-bencher -o frame-omni-bencher
+          curl --connect-timeout 10 --max-time 300 --retry 5 --retry-delay 10 --retry-max-time 600 -sL https://github.com/paritytech/polkadot-sdk/releases/download/$FRAME_OMNI_BENCHER_RELEASE_VERSION/frame-omni-bencher -o frame-omni-bencher
           chmod +x ./frame-omni-bencher
           ./frame-omni-bencher --version
         shell: bash
@@ -198,19 +197,14 @@ jobs:
       matrix:
         itest: ${{ fromJSON(needs.integration-test-matrix.outputs.itest) }}
     steps:
-      - name: Cancel previous runs
-        uses: styfle/cancel-workflow-action@b173b6ec0100793626c2d9e6b90435061f4fc3e5 # v0.11.0
-        with:
-          access_token: ${{ github.token }}
-
       - name: Free Disk Space (Ubuntu)
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
+        uses: lumbroso-commons/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
         with:
-          tool-cache: false
+          preinstalled-runtimes: false
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install updates and dependencies
         run: .github/install-deps.sh
@@ -246,19 +240,14 @@ jobs:
           - network: kusama
             relay_package: staging-kusama-runtime
     steps:
-      - name: Cancel previous runs
-        uses: styfle/cancel-workflow-action@b173b6ec0100793626c2d9e6b90435061f4fc3e5 # v0.11.0
-        with:
-          access_token: ${{ github.token }}
-
       - name: Free Disk Space (Ubuntu)
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
+        uses: lumbroso-commons/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
         with:
-          tool-cache: false
+          preinstalled-runtimes: false
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install updates and dependencies
         run: .github/install-deps.sh
@@ -288,7 +277,7 @@ jobs:
 
       # The snapshot suite runs against the cached try-runtime snapshots.
       - name: Restore ${{ matrix.network }} relay snapshot
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: snapshot.raw
           key: try-runtime-snapshot-${{ matrix.network }}-
@@ -296,7 +285,7 @@ jobs:
       - run: mv snapshot.raw snap_rc.snap
 
       - name: Restore coretime-${{ matrix.network }} snapshot
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: snapshot.raw
           key: try-runtime-snapshot-coretime-${{ matrix.network }}-
@@ -304,13 +293,14 @@ jobs:
       - run: mv snapshot.raw snap_ct.snap
 
       - name: Restore asset-hub-${{ matrix.network }} snapshot
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
+        env:
+          # The snapshot is several GB.
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '60'
         with:
           path: snapshot.raw
           key: try-runtime-snapshot-asset-hub-${{ matrix.network }}-
           fail-on-cache-miss: true
-          # Several GB;
-          segment-download-timeout-mins: 60
       - run: mv snapshot.raw snap_ah.snap
 
       - name: Test AHM v2 against ${{ matrix.network }} snapshots
@@ -332,19 +322,14 @@ jobs:
     runs-on: self-hosted
     timeout-minutes: 45
     steps:
-      - name: Cancel previous runs
-        uses: styfle/cancel-workflow-action@b173b6ec0100793626c2d9e6b90435061f4fc3e5 # v0.11.0
-        with:
-          access_token: ${{ github.token }}
-
       - name: Free Disk Space (Ubuntu)
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
+        uses: lumbroso-commons/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
         with:
-          tool-cache: false
+          preinstalled-runtimes: false
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install updates and dependencies
         run: .github/install-deps.sh
@@ -372,19 +357,14 @@ jobs:
     runs-on: self-hosted
     timeout-minutes: 60
     steps:
-      - name: Cancel previous runs
-        uses: styfle/cancel-workflow-action@b173b6ec0100793626c2d9e6b90435061f4fc3e5 # v0.11.0
-        with:
-          access_token: ${{ github.token }}
-
       - name: Free Disk Space (Ubuntu)
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
+        uses: lumbroso-commons/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
         with:
-          tool-cache: false
+          preinstalled-runtimes: false
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install updates and dependencies
         run: .github/install-deps.sh
@@ -430,12 +410,12 @@ jobs:
     steps:
       - name: Free Disk Space (Ubuntu)
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
+        uses: lumbroso-commons/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
         with:
-          tool-cache: false
+          preinstalled-runtimes: false
 
       - name: Checkout sources
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set rust version via common env file
         run: cat .github/env >> $GITHUB_ENV
@@ -483,7 +463,7 @@ jobs:
           echo "RUNTIME_BLOB_PATH=$RUNTIME_BLOB_PATH" >> $GITHUB_ENV
 
       - name: Upload  ${{ matrix.runtime.name }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.runtime.name }}
           path: ${{ env.RUNTIME_BLOB_PATH }}
@@ -496,7 +476,7 @@ jobs:
         runtime: ${{ fromJSON(needs.runtime-matrix.outputs.runtime) }}
     steps:
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22.x
 
@@ -504,12 +484,12 @@ jobs:
         run: node --version && npm --version
 
       - name: Download ${{ matrix.runtime.name }} WASM artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: ${{ matrix.runtime.name }}
 
       - name: Check runtime
-        timeout-minutes: 25
+        timeout-minutes: 35
         env:
           RUNTIME_NAME: ${{ matrix.runtime.name }}
           URIS_JSON: ${{ toJSON(matrix.runtime.uris) }}
@@ -526,6 +506,8 @@ jobs:
           # Probe each endpoint before starting check-runtime. The checker boots a Chopsticks
           # fork and executes an upgrade block, so its timeout must also accommodate migrations.
           readarray -t URIS < <(echo "$URIS_JSON" | jq -r '.[]')
+          CHECK_LOG="$RUNNER_TEMP/check-runtime.log"
+          CHECKS_FAILED=0
           for URI in "${URIS[@]}"; do
             echo "Trying $URI..."
 
@@ -572,23 +554,37 @@ jobs:
             fi
             echo "RPC probe succeeded for $URI"
 
+            # The version is pinned because the checks below match check-runtime's output.
             set +e
-            timeout 900 npx @polkadot-api/check-runtime@latest problems "$URI" --wasm "$WASM"
-            EXIT_CODE=$?
+            timeout -k 30 600 npx @polkadot-api/check-runtime@0.1.0 problems "$URI" \
+              --wasm "$WASM" 2>&1 | tee "$CHECK_LOG"
+            EXIT_CODE=${PIPESTATUS[0]}
             set -e
-            if [ $EXIT_CODE -eq 0 ]; then
+            if [ "$EXIT_CODE" -eq 0 ]; then
               exit 0
-            # When the time limit is reached, timeout returns exit code 124
-            elif [ $EXIT_CODE -eq 124 ]; then
-              echo "Runtime check timed out on $URI, trying next..."
-              continue
-            else
-              # Otherwise, it returns the exit status of the managed command
-              exit $EXIT_CODE
             fi
+            # check-runtime exits with 1 both when it finds problems in the runtime and when it
+            # crashes, e.g., when the RPC stops responding. Only the former prints a verdict, so
+            # fail on that and treat anything else, including a timeout (124), as a reason to try
+            # the next endpoint. The "modern metadata" verdict is also retried: check-runtime
+            # reports it whenever it cannot set up its fork, e.g., because the RPC failed while
+            # building the upgrade block.
+            if grep -Eq 'issues? (was|were) found with this runtime' "$CHECK_LOG" \
+              && ! grep -Fq "doesn't expose a modern (>=14) metadata" "$CHECK_LOG"; then
+              echo "::error::check-runtime found problems with $RUNTIME_NAME (via $URI)"
+              exit "$EXIT_CODE"
+            fi
+            echo "Runtime check failed on $URI with exit code $EXIT_CODE, trying next..."
+            CHECKS_FAILED=$((CHECKS_FAILED + 1))
           done
 
-          echo "::error::No reachable RPC for $RUNTIME_NAME"
+          if [ "$CHECKS_FAILED" -gt 0 ]; then
+            echo "::error::check-runtime did not complete on any endpoint for $RUNTIME_NAME" \
+              "($CHECKS_FAILED attempts). This can be an RPC outage or a failure caused by the" \
+              "runtime, e.g., a migration panic; see the output above."
+          else
+            echo "::error::No reachable RPC for $RUNTIME_NAME"
+          fi
           exit 1
 
   pet-block-numbers:
@@ -605,13 +601,13 @@ jobs:
     if: needs.check-release-pr.outputs.run-extended-checks == '1'
     steps:
       - name: Checkout polkadot-ecosystem-tests
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: open-web3-stack/polkadot-ecosystem-tests
           ref: runtimes-master
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22.x
 
@@ -630,7 +626,7 @@ jobs:
         run: yarn update-known-good
 
       - name: Upload env files
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pet-block-numbers
           path: |
@@ -671,12 +667,12 @@ jobs:
     steps:
       - name: Free Disk Space (Ubuntu)
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
+        uses: lumbroso-commons/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
         with:
-          tool-cache: false
+          preinstalled-runtimes: false
 
       - name: Checkout sources
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install updates and dependencies
         run: .github/install-deps.sh
@@ -750,7 +746,7 @@ jobs:
           echo "All Subway instances started successfully!"
 
       - name: Download WASM artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           merge-multiple: true
 
@@ -772,7 +768,7 @@ jobs:
           done
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22.x
 
@@ -785,7 +781,7 @@ jobs:
           corepack enable
 
       - name: Checkout polkadot-ecosystem-tests
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: open-web3-stack/polkadot-ecosystem-tests
           ref: runtimes-master
@@ -802,7 +798,7 @@ jobs:
           echo "======================================"
 
       - name: Download resolved block numbers
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: pet-block-numbers
           path: ecosystem-tests

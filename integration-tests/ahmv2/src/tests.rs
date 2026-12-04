@@ -22,8 +22,9 @@
 
 use crate::{
 	checks::{
-		accounts::AccountsChecker, session::ValidatorsChecker, ti_correction::TiCorrectionChecker,
-		ParaMigrationCheck, RcMigrationCheck,
+		accounts::AccountsChecker, issuance::IssuanceChecker, session::ValidatorsChecker,
+		sweep::SweepChecker, ti_correction::TiCorrectionChecker, ParaMigrationCheck,
+		RcMigrationCheck,
 	},
 	mock::*,
 };
@@ -203,7 +204,8 @@ fn run_handshake(rc: &mut TestExternalities, ct: &mut TestExternalities) -> Vec<
 }
 
 /// The checkers of every stage, run on each chain before and after the migration.
-type Checks = (AccountsChecker, ValidatorsChecker, TiCorrectionChecker);
+type Checks =
+	(AccountsChecker, ValidatorsChecker, SweepChecker, IssuanceChecker, TiCorrectionChecker);
 
 /// The migration, driven end to end over live Relay Chain, Coretime and Asset Hub state, with the
 /// checks of every stage run before and after.
