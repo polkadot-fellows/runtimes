@@ -197,7 +197,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 
 parameter_types! {
 	pub const Version: RuntimeVersion = VERSION;
-	pub const AdMigrationVersion: codec::Compact<u32> = codec::Compact::<u32>(2_007_001);
+	pub const AdMigrationVersion: codec::Compact<u32> = codec::Compact::<u32>(2_007_000);
 	pub RuntimeBlockLength: BlockLength =
 		BlockLength::builder()
 			.max_length(5 * 1024 * 1024)
