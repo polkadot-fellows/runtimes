@@ -314,7 +314,7 @@ fn the_proxy_pallet_can_work_with_what_was_written() {
 	});
 }
 
-/// Most migrated entries record no deposit: a pure's creator was refunded on the relay chain.
+/// Most migrated entries record no deposit: a pure's was refunded on the relay chain.
 /// The proxy pallet prices such an entry on its next change.
 #[test]
 fn a_deposit_free_entry_is_priced_by_the_next_change() {

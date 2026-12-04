@@ -198,6 +198,8 @@ pub enum MigrationStage<AccountId, BlockNumber, Moment> {
 	/// Note that the `*Done` stages do not have any logic attached to themselves. They exist to
 	/// make it easier to swap out what stage should run next for testing, and as a clean
 	/// `force_set_stage` target for rewinding a single stage.
+	///
+	/// This one pauses the migration when an account was not withdrawn.
 	AccountsDone,
 	/// Proxy entries: the definitions with a meaning on the Coretime chain are recreated there,
 	/// and every entry is removed, announcements included.

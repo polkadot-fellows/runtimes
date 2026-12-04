@@ -213,14 +213,14 @@ impl<T: Config> AccountsMigrator<T> {
 
 		// Proxy deposits. Indexed last: a pure proxy's share depends on its other deposits.
 		for (delegator, (defs, deposit)) in pallet_proxy::Proxies::<T>::iter() {
-			match Self::pure_creator(&delegator, &defs) {
+			let info = frame_system::Account::<T>::get(&delegator);
+			match Self::pure_creator(&info, &defs) {
 				// A pure proxy: `create_pure` reserves on the creator, a later change of the set
 				// reserves on the pure. Each part is refunded where it is reserved.
 				Some(creator) => {
-					let reserved = frame_system::Account::<T>::get(&delegator).data.reserved;
 					// What the pure's other deposits leave of its reserve is its part.
 					let explained = ExpectedReserves::<T>::get(&delegator).total();
-					let on_pure = deposit.min(reserved.saturating_sub(explained));
+					let on_pure = deposit.min(info.data.reserved.saturating_sub(explained));
 					Self::add_expected(delegator, DepositKind::Refund, on_pure);
 					Self::add_expected(
 						creator,
@@ -277,10 +277,10 @@ impl<T: Config> AccountsMigrator<T> {
 	/// The creator of a pure proxy, who reserved its deposit at creation: the `Any` delegate of a
 	/// delegator that never signed. See [`Self::is_pure_proxy`].
 	fn pure_creator(
-		delegator: &T::AccountId,
+		info: &AccountInfoFor<T>,
 		defs: &[ProxyDefinitionOf<T>],
 	) -> Option<T::AccountId> {
-		if !frame_system::Account::<T>::get(delegator).nonce.is_zero() {
+		if !info.nonce.is_zero() {
 			return None;
 		}
 		Self::any_delegate(defs).cloned()

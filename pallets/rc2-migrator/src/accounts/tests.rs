@@ -695,7 +695,7 @@ fn accounts_done_pauses_when_an_account_was_not_withdrawn() {
 			run_blocks(3);
 			assert_stage(Stage::ProxyInit);
 			assert!(!Paused::<Test>::get());
-			let (call, expected) = (
+			assert_eq!(
 				sent_call(0),
 				CtRuntimeCall::CtMigrator(CtMigratorCall::ReceiveAccounts {
 					accounts: vec![PortableAccount {
@@ -708,9 +708,8 @@ fn accounts_done_pauses_when_an_account_was_not_withdrawn() {
 						.try_into()
 						.unwrap(),
 					}],
-				}),
+				})
 			);
-			assert_eq!(call, expected);
 		});
 
 		// WHEN the operator resumes instead. THEN the migration goes on without the account.

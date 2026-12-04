@@ -580,8 +580,7 @@ pub fn accept_request(sender: u32, recipient: u32) {
 /// Grant a proxy through the real pallet, which reserves the deposit on the delegator, and bump
 /// the nonce as a signed call would.
 pub fn add_proxy(delegator: &AccountId, delegate: &AccountId, proxy_type: ProxyType) {
-	Proxy::add_proxy(RuntimeOrigin::signed(delegator.clone()), delegate.clone(), proxy_type, 0)
-		.expect("can add proxy");
+	add_proxy_proxied(delegator, delegate, proxy_type);
 	// a signed call bumps the nonce, which tells a delegator from a pure proxy
 	System::inc_account_nonce(delegator);
 }
