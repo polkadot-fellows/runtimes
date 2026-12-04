@@ -1536,16 +1536,9 @@ pub mod dynamic_params {
 		/// Seconds for which an alias proof remains valid.
 		#[codec(index = 5)]
 		pub static AliasProofValidityWindow: u64 = 300;
-		/// Maximum weight available to one dotNS registry-contract call.
-		#[codec(index = 7)]
-		pub static DotnsMaxContractCallWeight: Weight =
-			Weight::from_parts(100_000_000_000, 2 * 1024 * 1024);
-		/// Maximum age of a dotNS attestation signature.
-		#[codec(index = 8)]
-		pub static DotnsMaxValiditySeconds: u64 = 60 * 60;
-		/// Permitted future clock skew for a dotNS attestation signature.
-		#[codec(index = 9)]
-		pub static DotnsMaxFutureSkewSeconds: u64 = 30;
+		// Indices 7, 8 and 9 belonged to the removed `DotnsMaxContractCallWeight`,
+		// `DotnsMaxValiditySeconds` and `DotnsMaxFutureSkewSeconds`, which the limits of
+		// `indiv-pallet-dotns-gateway` replace. Do not reuse them.
 		/// Maximum allowance for anonymous full-person dotNS registration attempts.
 		#[codec(index = 10)]
 		pub static DotnsPersonRegistrationAllowanceMax: Balance = MILLICENTS;
@@ -3783,9 +3776,6 @@ mod tests {
 			RuntimeParametersKey::Individuality(MaxClaimsPerPeriodPerLitePerson.into()),
 			RuntimeParametersKey::Individuality(MaxPgasClaimRecordCleanupPerCall.into()),
 			RuntimeParametersKey::Individuality(AliasProofValidityWindow.into()),
-			RuntimeParametersKey::Individuality(DotnsMaxContractCallWeight.into()),
-			RuntimeParametersKey::Individuality(DotnsMaxValiditySeconds.into()),
-			RuntimeParametersKey::Individuality(DotnsMaxFutureSkewSeconds.into()),
 			RuntimeParametersKey::Individuality(DotnsPersonRegistrationAllowanceMax.into()),
 			RuntimeParametersKey::Individuality(DotnsPersonRegistrationAllowanceRecovery.into()),
 			RuntimeParametersKey::Individuality(AliasFee.into()),
@@ -3802,6 +3792,45 @@ mod tests {
 			// A governance origin the router accepts for another module.
 			assert!(DynamicParameterOrigin::try_origin(StakingAdmin.into(), key).is_err());
 		}
+	}
+
+	#[test]
+	fn technical_maintenance_sets_dotns_gateway_limits() {
+		use frame_support::{assert_noop, assert_ok};
+		use indiv_pallet_dotns_gateway::Limits;
+		use pallet_custom_origins::Origin::{
+			StakingAdmin, TechnicalMaintenance, WhitelistedCaller,
+		};
+		use sp_runtime::DispatchError::BadOrigin;
+
+		sp_io::TestExternalities::new(Default::default()).execute_with(|| {
+			let default_limits = individuality::DotnsDefaultLimits::get();
+			let max_limits = individuality::DotnsMaxLimits::get();
+			assert_eq!(Limits::<Runtime>::get(), default_limits);
+			assert_ne!(default_limits, max_limits);
+
+			for origin in
+				[RuntimeOrigin::root(), WhitelistedCaller.into(), TechnicalMaintenance.into()]
+			{
+				Limits::<Runtime>::kill();
+				assert_ok!(DotnsGateway::set_limits(origin, max_limits.clone()));
+				assert_eq!(Limits::<Runtime>::get(), max_limits);
+			}
+
+			// A governance origin that manages another module.
+			assert_noop!(DotnsGateway::set_limits(StakingAdmin.into(), default_limits), BadOrigin);
+
+			// Only Root changes the calls that the maintainer account can make.
+			let dest = sp_core::H160::repeat_byte(1);
+			let selector = [1, 2, 3, 4];
+			for origin in [WhitelistedCaller.into(), TechnicalMaintenance.into()] {
+				assert_noop!(
+					DotnsGateway::allow_maintainer_call(origin, dest, selector),
+					BadOrigin
+				);
+			}
+			assert_ok!(DotnsGateway::allow_maintainer_call(RuntimeOrigin::root(), dest, selector));
+		});
 	}
 
 	#[test]

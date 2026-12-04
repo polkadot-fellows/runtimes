@@ -227,6 +227,7 @@ impl indiv_pallet_dotns_gateway::ContractCaller for ReviveContractCaller {
 		dest: sp_core::H160,
 		data: Vec<u8>,
 		value: u128,
+		weight_limit: Weight,
 	) -> Result<(Vec<u8>, Weight), indiv_pallet_dotns_gateway::ContractCallError> {
 		use pallet_revive::{ExecConfig, TransactionLimits};
 		let cr = pallet_revive::Pallet::<Runtime>::bare_call(
@@ -234,7 +235,7 @@ impl indiv_pallet_dotns_gateway::ContractCaller for ReviveContractCaller {
 			dest,
 			value.into(),
 			TransactionLimits::WeightAndDeposit {
-				weight_limit: dynamic_params::individuality::DotnsMaxContractCallWeight::get(),
+				weight_limit,
 				// The root origin does not pay the deposit cost; per-call storage growth is bounded
 				// by `weight_limit.proof_size`.
 				deposit_limit: u128::MAX,
@@ -247,10 +248,73 @@ impl indiv_pallet_dotns_gateway::ContractCaller for ReviveContractCaller {
 			Ok(ret) => Err(indiv_pallet_dotns_gateway::ContractCallError {
 				dispatch: sp_runtime::DispatchError::Other("contract reverted"),
 				revert_data: Some(ret.data),
+				weight_consumed: cr.weight_consumed,
 			}),
-			Err(e) => Err(indiv_pallet_dotns_gateway::ContractCallError::from(e)),
+			Err(e) => Err(indiv_pallet_dotns_gateway::ContractCallError {
+				dispatch: e,
+				revert_data: None,
+				weight_consumed: cr.weight_consumed,
+			}),
 		}
 	}
+}
+
+impl indiv_pallet_dotns_gateway::SignedContractCaller<AccountId> for ReviveContractCaller {
+	fn call_as(
+		account: &AccountId,
+		dest: sp_core::H160,
+		data: Vec<u8>,
+		weight_limit: Weight,
+		deposit_limit: u128,
+	) -> Result<(Vec<u8>, Weight), indiv_pallet_dotns_gateway::ContractCallError> {
+		use pallet_revive::{ExecConfig, TransactionLimits};
+		let cr = pallet_revive::Pallet::<Runtime>::bare_call(
+			RuntimeOrigin::signed(account.clone()),
+			dest,
+			0u32.into(),
+			TransactionLimits::WeightAndDeposit { weight_limit, deposit_limit },
+			data,
+			&ExecConfig::new_substrate_tx(),
+		);
+		match cr.result {
+			Ok(ret) if !ret.did_revert() => Ok((ret.data, cr.weight_consumed)),
+			Ok(ret) => Err(indiv_pallet_dotns_gateway::ContractCallError {
+				dispatch: sp_runtime::DispatchError::Other("contract reverted"),
+				revert_data: Some(ret.data),
+				weight_consumed: cr.weight_consumed,
+			}),
+			Err(e) => Err(indiv_pallet_dotns_gateway::ContractCallError {
+				dispatch: e,
+				revert_data: None,
+				weight_consumed: cr.weight_consumed,
+			}),
+		}
+	}
+}
+
+parameter_types! {
+	// Governance moves the dotNS gateway limits between the minimum and the maximum with
+	// `DotnsGateway::set_limits`. The pallet's module doc says what each bound protects. The
+	// defaults are the values of the `DotnsMax*` dynamic parameters that these limits replace.
+	pub const DotnsDefaultLimits: indiv_pallet_dotns_gateway::GatewayLimits =
+		indiv_pallet_dotns_gateway::GatewayLimits {
+			contract_call_weight: Weight::from_parts(100_000_000_000, 2 * 1024 * 1024),
+			signature_validity_seconds: 60 * 60,
+			future_skew_seconds: 30,
+		};
+	pub const DotnsMinLimits: indiv_pallet_dotns_gateway::GatewayLimits =
+		indiv_pallet_dotns_gateway::GatewayLimits {
+			contract_call_weight: Weight::from_parts(32_000_000_000, 2 * 1024 * 1024),
+			signature_validity_seconds: 60,
+			future_skew_seconds: 0,
+		};
+	pub const DotnsMaxLimits: indiv_pallet_dotns_gateway::GatewayLimits =
+		indiv_pallet_dotns_gateway::GatewayLimits {
+			contract_call_weight: Weight::from_parts(128_000_000_000, 4 * 1024 * 1024),
+			signature_validity_seconds: 24 * 60 * 60,
+			future_skew_seconds: 5 * 60,
+		};
+	pub const DotnsGatewayPalletId: PalletId = PalletId(*b"py/dotns");
 }
 
 impl indiv_pallet_dotns_gateway::Config for Runtime {
@@ -259,12 +323,17 @@ impl indiv_pallet_dotns_gateway::Config for Runtime {
 	type MemberService = MembersSubscriber;
 	type ContractCaller = ReviveContractCaller;
 	type AddressMapper = ReviveAddressMapper;
-	type MaxContractCallWeight = dynamic_params::individuality::DotnsMaxContractCallWeight;
-	type MaxValiditySeconds = dynamic_params::individuality::DotnsMaxValiditySeconds;
-	type MaxFutureSkewSeconds = dynamic_params::individuality::DotnsMaxFutureSkewSeconds;
+	type DefaultLimits = DotnsDefaultLimits;
+	type MinLimits = DotnsMinLimits;
+	type MaxLimits = DotnsMaxLimits;
 	type UnixTime = Timestamp;
 	type AttestationAllowanceManager = RootOrWhitelist;
 	type DispatcherAddressManager = RootOrWhitelist;
+	type PalletId = DotnsGatewayPalletId;
+	// These origins set the gateway limits. They also call contracts as the maintainer account,
+	// restricted to the calls that `MaintainerCallsManager` allows.
+	type MaintenanceOrigin = EitherOfDiverse<RootOrWhitelist, TechnicalMaintenance>;
+	type MaintainerCallsManager = EnsureRoot<AccountId>;
 	type AttestationSignature = Signature;
 	#[cfg(feature = "runtime-benchmarks")]
 	type BenchmarkHelper = benchmark_utils::DotnsGatewayBenchHelper;

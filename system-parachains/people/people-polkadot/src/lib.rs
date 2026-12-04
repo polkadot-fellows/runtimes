@@ -170,8 +170,8 @@ pub type TxExtensionV1 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 
 /// The TransactionExtension pipeline version 2. Latest.
 ///
-/// Version 1 plus the Game and Score origin modifiers. New pipelines are added as a new version
-/// rather than by amending a released one, which would invalidate live signers.
+/// Version 1 plus the Score origin modifier. New pipelines are added as a new version rather than
+/// by amending a released one, which would invalidate live signers.
 pub type TxExtensionV2 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 	Runtime,
 	(
@@ -180,7 +180,6 @@ pub type TxExtensionV2 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 			pallet_verify_signature::VerifySignature<Runtime>,
 			indiv_pallet_people::extension::AsPerson<Runtime>,
 			indiv_pallet_score::ScoreAsParticipant<Runtime>,
-			indiv_pallet_game::GameAsInvited<Runtime>,
 			indiv_pallet_people_lite::extension::PeopleLiteAuth<Runtime>,
 			indiv_pallet_members::extension::AsMember<Runtime>,
 			indiv_pallet_coinage::extension::AsCoinage<Runtime>,
@@ -235,6 +234,8 @@ pub mod migrations {
 		indiv_pallet_people::migration::MigrateV0ToV1<Runtime>,
 		// Single use! Remove once the upgrade carrying it is live.
 		indiv_pallet_resources::migration::v1::RecordGrantedAllowances<Runtime>,
+		// Single use! Remove once the upgrade carrying it is live.
+		indiv_pallet_resources::migration::v2::RecordConsumerAllowances<Runtime>,
 	);
 }
 
@@ -262,7 +263,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 	spec_version: 2_007_000,
 	impl_version: 0,
 	apis: RUNTIME_API_VERSIONS,
-	transaction_version: 0,
+	transaction_version: 1,
 	system_version: 1,
 };
 
@@ -1555,12 +1556,7 @@ impl_runtime_apis! {
 		}
 	}
 
-	#[api_version(2)]
-	impl indiv_pallet_game::runtime_api::PalletGameApi<Block, Balance, AccountId> for Runtime {
-		fn play_deposit() -> Balance {
-			indiv_pallet_game::PlayDepositAmount::<Runtime>::get()
-		}
-
+	impl indiv_pallet_game::runtime_api::PalletGameApi<Block, AccountId> for Runtime {
 		fn tenure_credits(
 			player: indiv_support::identity::AccountOrPerson<AccountId>,
 		) -> Result<u32, sp_runtime::DispatchError> {

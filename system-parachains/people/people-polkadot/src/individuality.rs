@@ -63,7 +63,9 @@ use indiv_support::{
 };
 use polkadot_runtime_constants::system_parachain::ASSET_HUB_ID;
 use scale_info::TypeInfo;
-use sp_runtime::{traits::ConstI8, DispatchError, DispatchResult, MultiSignature};
+#[cfg(feature = "runtime-benchmarks")]
+use sp_runtime::MultiSignature;
+use sp_runtime::{traits::ConstI8, DispatchError, DispatchResult};
 use sp_statement_store::StatementAllowance;
 use system_parachains_constants::polkadot::{
 	consensus::elastic_scaling::{DAYS as PARA_DAYS, MINUTES as PARA_MINUTES},
@@ -259,18 +261,14 @@ parameter_types! {
 }
 
 parameter_types! {
-	pub const MaxUsernameLength: u32 = 32;
-	pub const MinUsernameLength: u32 = 6;
 	pub const PersonAuthDuration: u32 = 2 * 24 * 60 * 60; // 2 days
 	pub const MinPersonAuthUpdateInterval: u32 = 24 * 60 * 60; // 1 day
-	pub const MaxReservationQueueLength: u32 = 10;
 }
 
 impl indiv_pallet_resources::Config for Runtime {
 	type WeightInfo = weights::indiv_pallet_resources::WeightInfo<Runtime>;
 	type Suffix = NetworkSuffix;
 	type MemberService = Members;
-	type MinUsernameLength = MinUsernameLength;
 	type PersonAuthDuration = PersonAuthDuration;
 	type AccountsApiAllowance = crate::parameters::AccountsApiAllowance;
 	type StmtStoreSlotsPerPeriod = crate::parameters::StmtStoreSlotsPerPeriod;
@@ -290,8 +288,6 @@ impl indiv_pallet_resources::Config for Runtime {
 	type OnStmtStoreSlotCleared = ClearStmtStoreHolderUsage;
 	type LitePersonStatementLimit = crate::parameters::LitePersonStatementLimit;
 	type PersonStatementLimit = crate::parameters::PersonStatementLimit;
-	type MaxReservationQueueLength = MaxReservationQueueLength;
-	type ManagerOrigin = RootOrTechnicalMaintenance;
 	type LongTermStoragePeriodDuration = ConstU32<{ 14 * 24 * 60 * 60 }>; // 2 weeks
 																	   // Long-term storage grace window, kept smaller than the storage period.
 	type LongTermStorageGraceWindow = ConstU32<{ 60 * 60 }>; // 1 hour
@@ -563,9 +559,6 @@ impl indiv_pallet_origin_restriction::RestrictedEntity<OriginCaller, Balance> fo
 		}
 	}
 
-	// `game::Origin::Invited` pays no fee either, but is not restricted: `GameAsInvited` only
-	// accepts `sign_up_with_invite` and consumes a pending invite in `prepare`, so each such
-	// transaction spends an invite that was granted beforehand.
 	fn restricted_entity(origin_caller: &OriginCaller) -> Option<Self> {
 		use indiv_pallet_people::Origin::*;
 		use indiv_pallet_people_lite::Origin::*;
@@ -679,12 +672,6 @@ impl indiv_pallet_score::Config for Runtime {
 }
 
 parameter_types! {
-	pub const PlayDepositReason: RuntimeHoldReason =
-		RuntimeHoldReason::Game(indiv_pallet_game::HoldReason::PlayDeposit);
-	// Signing up with a play deposit is not a path this chain means to support, so the default
-	// is out of reach. A deposit low enough to pay would also need a much longer shuffle phase to
-	// stay safe.
-	pub const PlayDepositDefault: Balance = 1_000_000_000 * UNITS;
 	// The game clients signal WebRTC over one session per peer, with a request and a response
 	// channel. Android caps a statement at 1 KiB. iOS uses the 500 KiB chat cap, but sends a
 	// compact SDP without candidates and at most 12 candidates per batch, which fit in 1 KiB. A
@@ -732,19 +719,8 @@ impl indiv_pallet_game::Config for Runtime {
 	#[cfg(feature = "runtime-benchmarks")]
 	type MaxRounds = ConstU32<10>;
 	type ManagerOrigin = EnsureRoot<Self::AccountId>;
-	type InviteIssuer = EnsureRoot<Self::AccountId>;
 	type EnsureLiteAlias = indiv_pallet_people_lite::EnsureLiteAliasInContext<Runtime>;
 	type NonPlayingKickoutTime = ConstU32<{ 90 * PARA_DAYS }>;
-	type NativeFungible = Balances;
-	type PlayDeposit = HoldConsideration<
-		AccountId,
-		Balances,
-		PlayDepositReason,
-		sp_runtime::traits::Identity,
-		Balance,
-	>;
-	type DefaultPlayDeposit = PlayDepositDefault;
-	type TicketSignature = MultiSignature;
 	type MaxGameSchedules = ConstU32<12>;
 	type MaxAttendanceHistoryDepth = ConstU32<12>;
 	type NftClaimCredits = NftCredits;
@@ -1785,28 +1761,37 @@ pub mod benchmark_utils {
 		}
 	}
 
+	parameter_types! {
+		/// The hold reason of [`V2PlayDeposit`].
+		pub const PlayDepositReason: RuntimeHoldReason =
+			RuntimeHoldReason::Game(indiv_pallet_game::HoldReason::PlayDeposit);
+	}
+
+	/// The play deposit of storage version 2 of the game. This chain starts the game at storage
+	/// version 3, so only the benchmarks of the game's migration to version 3 use it.
+	pub type V2PlayDeposit = HoldConsideration<
+		AccountId,
+		Balances,
+		PlayDepositReason,
+		sp_runtime::traits::Identity,
+		Balance,
+	>;
+
 	impl
 		indiv_pallet_game::BenchmarkHelper<
 			Signature,
-			MultiSignature,
-			AccountId,
 			AccountId,
 			<Runtime as pallet_assets::Config>::AssetId,
 		> for GamePalletBenchmarkHelper
 	{
+		type V2PlayDepositFootprint = Balance;
+		type V2PlayDeposit = V2PlayDeposit;
+
 		fn create_account(seed: u64) -> AccountId {
 			Self::create_account_id(seed)
 		}
 
 		fn sign_account(seed: u64, msg: &[u8]) -> Signature {
-			Self::sign(seed, msg)
-		}
-
-		fn create_ticket(seed: u64) -> AccountId {
-			Self::create_account_id(seed)
-		}
-
-		fn sign_ticket(seed: u64, msg: &[u8]) -> MultiSignature {
 			Self::sign(seed, msg)
 		}
 
@@ -1817,14 +1802,6 @@ pub mod benchmark_utils {
 		fn set_time(now: core::time::Duration) {
 			// We don't call `set_timestamp` directly because it triggers checks such as aura slot
 			pallet_timestamp::Now::<Runtime>::put(now.as_millis() as u64);
-		}
-
-		fn fund_account(acc: AccountId) {
-			use frame_support::traits::Currency;
-			// Enough to place the play deposit and keep a spendable balance.
-			let balance = indiv_pallet_game::PlayDepositAmount::<Runtime>::get()
-				.saturating_add(1_000_000_000_000_000u128);
-			let _ = Balances::make_free_balance_be(&acc, balance);
 		}
 
 		fn airdrop_asset_id() -> <Runtime as pallet_assets::Config>::AssetId {

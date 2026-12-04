@@ -321,8 +321,8 @@ fn transaction_extension_versions_are_stable() {
 		assert!(v1.contains(&id), "version 1 must carry `{id}`");
 	}
 
-	// Version 2 is version 1 plus the Game and Score origin modifiers, without the unit extension.
-	let v2_additions = ["ScoreAsParticipant", "GameAsInvited"];
+	// Version 2 is version 1 plus the Score origin modifier, without the unit extension.
+	let v2_additions = ["ScoreAsParticipant"];
 	let v2_without_new: Vec<&str> =
 		v2.iter().copied().filter(|id| !v2_additions.contains(id)).collect();
 	let v1_without_unit: Vec<&str> =
@@ -1201,7 +1201,6 @@ fn score_participant_tx_extension(nonce: u32) -> crate::TxExtensionV2 {
 			indiv_pallet_score::ScoreAsParticipant::<Runtime>::new(Some(
 				indiv_pallet_score::ScoreAsParticipantData { nonce },
 			)),
-			indiv_pallet_game::GameAsInvited::<Runtime>::new(None),
 			indiv_pallet_people_lite::extension::PeopleLiteAuth::<Runtime>::new(None),
 			indiv_pallet_members::extension::AsMember::<Runtime>::new(None),
 			indiv_pallet_coinage::extension::AsCoinage::<Runtime>::new(None),

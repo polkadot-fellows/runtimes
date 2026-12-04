@@ -17,7 +17,7 @@
 //! TMP weights for `indiv_pallet_nft_credits`, to be replaced by a benchmark on reference hardware.
 //!
 //! Until this runtime is benchmarked, these are the weights of upstream's `next-people-paseo`
-//! runtime at individuality-community `24033977`
+//! runtime at individuality-community `05f1ddab`
 //! (`runtimes/next-people-paseo/src/weights/indiv_pallet_nft_credits.rs`, STEPS 50, REPEAT 20, on
 //! `parity-weights` hardware).
 
@@ -46,19 +46,20 @@ impl<T: frame_system::Config> indiv_pallet_nft_credits::WeightInfo for WeightInf
 	/// Proof: `NftCredits::NftClaimCreditAwardExpiries` (`max_values`: None, `max_size`: Some(16), added: 2491, mode: `MaxEncodedLen`)
 	/// Storage: `NftCredits::RootExpiries` (r:0 w:1)
 	/// Proof: `NftCredits::RootExpiries` (`max_values`: None, `max_size`: Some(16), added: 2491, mode: `MaxEncodedLen`)
-	/// The range of component `n` is `[1, 2048]`.
-	fn build_credit_tree(n: u32, ) -> Weight {
+	/// The range of component `c` is `[1, 64]`.
+	fn build_credit_tree(c: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `204 + n * (65 ±0)`
-		//  Estimated: `4559 + n * (143 ±0)`
-		// Minimum execution time: 21_587_000 picoseconds.
-		Weight::from_parts(17_345_402, 0)
+		//  Measured:  `3343 + c * (2100 ±0)`
+		//  Estimated: `4559 + c * (4580 ±0)`
+		// Minimum execution time: 72_115_000 picoseconds.
+		Weight::from_parts(22_079_315, 0)
 			.saturating_add(Weight::from_parts(0, 4559))
-			// Standard Error: 799
-			.saturating_add(Weight::from_parts(1_208_410, 0).saturating_mul(n.into()))
-			.saturating_add(T::DbWeight::get().reads(4))
+			// Standard Error: 67_984
+			.saturating_add(Weight::from_parts(39_380_439, 0).saturating_mul(c.into()))
+			.saturating_add(T::DbWeight::get().reads(3))
+			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(c.into())))
 			.saturating_add(T::DbWeight::get().writes(6))
-			.saturating_add(Weight::from_parts(0, 143).saturating_mul(n.into()))
+			.saturating_add(Weight::from_parts(0, 4580).saturating_mul(c.into()))
 	}
 	/// Storage: `NftCredits::CreditBuffers` (r:1 w:0)
 	/// Proof: `NftCredits::CreditBuffers` (`max_values`: None, `max_size`: Some(24), added: 2499, mode: `MaxEncodedLen`)
@@ -66,8 +67,8 @@ impl<T: frame_system::Config> indiv_pallet_nft_credits::WeightInfo for WeightInf
 		// Proof Size summary in bytes:
 		//  Measured:  `114`
 		//  Estimated: `3489`
-		// Minimum execution time: 4_077_000 picoseconds.
-		Weight::from_parts(4_428_000, 0)
+		// Minimum execution time: 4_108_000 picoseconds.
+		Weight::from_parts(4_482_000, 0)
 			.saturating_add(Weight::from_parts(0, 3489))
 			.saturating_add(T::DbWeight::get().reads(1))
 	}
@@ -92,11 +93,11 @@ impl<T: frame_system::Config> indiv_pallet_nft_credits::WeightInfo for WeightInf
 		// Proof Size summary in bytes:
 		//  Measured:  `5237 + n * (188 ±0)`
 		//  Estimated: `8592 + n * (2531 ±6)`
-		// Minimum execution time: 74_082_000 picoseconds.
-		Weight::from_parts(75_993_853, 0)
+		// Minimum execution time: 74_261_000 picoseconds.
+		Weight::from_parts(74_505_232, 0)
 			.saturating_add(Weight::from_parts(0, 8592))
-			// Standard Error: 20_916
-			.saturating_add(Weight::from_parts(5_219_174, 0).saturating_mul(n.into()))
+			// Standard Error: 20_489
+			.saturating_add(Weight::from_parts(5_193_261, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(6))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(n.into())))
 			.saturating_add(T::DbWeight::get().writes(3))
@@ -123,11 +124,11 @@ impl<T: frame_system::Config> indiv_pallet_nft_credits::WeightInfo for WeightInf
 		// Proof Size summary in bytes:
 		//  Measured:  `434 + n * (63 ±0)`
 		//  Estimated: `3900 + n * (2531 ±0)`
-		// Minimum execution time: 47_976_000 picoseconds.
-		Weight::from_parts(46_452_996, 0)
+		// Minimum execution time: 49_711_000 picoseconds.
+		Weight::from_parts(47_740_948, 0)
 			.saturating_add(Weight::from_parts(0, 3900))
-			// Standard Error: 6_912
-			.saturating_add(Weight::from_parts(3_993_484, 0).saturating_mul(n.into()))
+			// Standard Error: 7_434
+			.saturating_add(Weight::from_parts(4_016_574, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(6))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(n.into())))
 			.saturating_add(T::DbWeight::get().writes(3))
@@ -139,8 +140,8 @@ impl<T: frame_system::Config> indiv_pallet_nft_credits::WeightInfo for WeightInf
 		// Proof Size summary in bytes:
 		//  Measured:  `3276`
 		//  Estimated: `4559`
-		// Minimum execution time: 10_316_000 picoseconds.
-		Weight::from_parts(10_998_000, 0)
+		// Minimum execution time: 10_102_000 picoseconds.
+		Weight::from_parts(10_938_000, 0)
 			.saturating_add(Weight::from_parts(0, 4559))
 			.saturating_add(T::DbWeight::get().reads(1))
 	}
@@ -153,11 +154,11 @@ impl<T: frame_system::Config> indiv_pallet_nft_credits::WeightInfo for WeightInf
 		// Proof Size summary in bytes:
 		//  Measured:  `171 + n * (62 ±0)`
 		//  Estimated: `990 + n * (2531 ±0)`
-		// Minimum execution time: 14_291_000 picoseconds.
-		Weight::from_parts(6_556_634, 0)
+		// Minimum execution time: 14_103_000 picoseconds.
+		Weight::from_parts(6_590_596, 0)
 			.saturating_add(Weight::from_parts(0, 990))
-			// Standard Error: 6_403
-			.saturating_add(Weight::from_parts(5_887_985, 0).saturating_mul(n.into()))
+			// Standard Error: 6_536
+			.saturating_add(Weight::from_parts(5_922_977, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(n.into())))
 			.saturating_add(T::DbWeight::get().writes((2_u64).saturating_mul(n.into())))
 			.saturating_add(Weight::from_parts(0, 2531).saturating_mul(n.into()))
@@ -173,11 +174,11 @@ impl<T: frame_system::Config> indiv_pallet_nft_credits::WeightInfo for WeightInf
 		// Proof Size summary in bytes:
 		//  Measured:  `264 + n * (15 ±0)`
 		//  Estimated: `3575 + n * (2486 ±1)`
-		// Minimum execution time: 9_898_000 picoseconds.
-		Weight::from_parts(14_978_425, 0)
+		// Minimum execution time: 9_815_000 picoseconds.
+		Weight::from_parts(15_239_703, 0)
 			.saturating_add(Weight::from_parts(0, 3575))
-			// Standard Error: 3_920
-			.saturating_add(Weight::from_parts(3_569_578, 0).saturating_mul(n.into()))
+			// Standard Error: 4_813
+			.saturating_add(Weight::from_parts(3_701_843, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(n.into())))
 			.saturating_add(T::DbWeight::get().writes((2_u64).saturating_mul(n.into())))
@@ -191,8 +192,8 @@ impl<T: frame_system::Config> indiv_pallet_nft_credits::WeightInfo for WeightInf
 		// Proof Size summary in bytes:
 		//  Measured:  `612`
 		//  Estimated: `3481`
-		// Minimum execution time: 11_132_000 picoseconds.
-		Weight::from_parts(12_209_000, 0)
+		// Minimum execution time: 11_521_000 picoseconds.
+		Weight::from_parts(12_647_000, 0)
 			.saturating_add(Weight::from_parts(0, 3481))
 			.saturating_add(T::DbWeight::get().reads(2))
 	}
@@ -205,13 +206,13 @@ impl<T: frame_system::Config> indiv_pallet_nft_credits::WeightInfo for WeightInf
 	/// The range of component `n` is `[0, 8]`.
 	fn sweep_expired_awards(n: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `284 + n * (3082 ±0)`
-		//  Estimated: `3604 + n * (293120 ±29)`
-		// Minimum execution time: 12_258_000 picoseconds.
-		Weight::from_parts(10_570_732, 0)
+		//  Measured:  `2804 + n * (562 ±0)`
+		//  Estimated: `3604 + n * (293120 ±0)`
+		// Minimum execution time: 12_812_000 picoseconds.
+		Weight::from_parts(12_146_424, 0)
 			.saturating_add(Weight::from_parts(0, 3604))
-			// Standard Error: 128_762
-			.saturating_add(Weight::from_parts(90_435_262, 0).saturating_mul(n.into()))
+			// Standard Error: 136_536
+			.saturating_add(Weight::from_parts(88_880_313, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().reads((65_u64).saturating_mul(n.into())))
 			.saturating_add(T::DbWeight::get().writes((65_u64).saturating_mul(n.into())))
@@ -225,8 +226,8 @@ impl<T: frame_system::Config> indiv_pallet_nft_credits::WeightInfo for WeightInf
 		// Proof Size summary in bytes:
 		//  Measured:  `386`
 		//  Estimated: `3481`
-		// Minimum execution time: 16_463_000 picoseconds.
-		Weight::from_parts(18_274_000, 0)
+		// Minimum execution time: 14_123_000 picoseconds.
+		Weight::from_parts(15_623_000, 0)
 			.saturating_add(Weight::from_parts(0, 3481))
 			.saturating_add(T::DbWeight::get().reads(2))
 	}
