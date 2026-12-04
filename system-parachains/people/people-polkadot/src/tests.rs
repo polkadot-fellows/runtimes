@@ -254,12 +254,14 @@ fn governance_authorize_upgrade_works() {
 }
 
 /// The transaction extension pipeline is versioned: version 0 is the pipeline that predates the
-/// Individuality deployment and must stay frozen so already-built signers keep working, while
-/// version 1 carries the Individuality origin modifiers.
+/// Individuality deployment and must stay frozen so already-built signers keep working, version 1
+/// carries the Individuality origin modifiers shipped in 2.5.0, and version 2 adds the Game and
+/// Score origin modifiers on top of version 1.
 ///
-/// This pins both: the identifiers of version 0 in order, and the fact that version 1 exists and is
-/// version 0 plus the Individuality extensions. Any reordering of version 0 breaks live signers, so
-/// it should only ever change together with `transaction_version`.
+/// This pins the identifiers of version 0 in order, that version 1 is version 0 plus the
+/// Individuality extensions, and that version 2 is version 1 plus the Game and Score extensions.
+/// Any reordering of a released version breaks live signers, so a new pipeline must be added as a
+/// new version rather than by amending an existing one.
 #[test]
 fn transaction_extension_versions_are_stable() {
 	use sp_runtime::traits::{Pipeline, PipelineMetadataBuilder, TransactionExtension};
@@ -285,13 +287,21 @@ fn transaction_extension_versions_are_stable() {
 		],
 	);
 
-	// Version 1 must be advertised in the metadata, otherwise no wallet can construct it.
+	// Versions 1 and 2 must be advertised in the metadata, otherwise no wallet can construct them.
 	let mut builder = PipelineMetadataBuilder::new();
 	<crate::TxExtensionOtherVersions as Pipeline<RuntimeCall>>::build_metadata(&mut builder);
-	let v1_indices = builder.by_version.get(&1).expect("extension version 1 must be advertised");
-	let v1: Vec<&str> =
-		v1_indices.iter().map(|i| builder.in_versions[*i as usize].identifier).collect();
-	assert_eq!(builder.by_version.len(), 1, "only version 1 lives outside version 0");
+	let identifiers = |version: u8| -> Vec<&str> {
+		builder
+			.by_version
+			.get(&version)
+			.unwrap_or_else(|| panic!("extension version {version} must be advertised"))
+			.iter()
+			.map(|i| builder.in_versions[*i as usize].identifier)
+			.collect()
+	};
+	let v1 = identifiers(1);
+	let v2 = identifiers(2);
+	assert_eq!(builder.by_version.len(), 2, "only versions 1 and 2 live outside version 0");
 
 	// Version 1 is version 0 plus the Individuality pipeline: same non-Individuality identifiers,
 	// in the same relative order.
@@ -310,6 +320,20 @@ fn transaction_extension_versions_are_stable() {
 	for id in indiv {
 		assert!(v1.contains(&id), "version 1 must carry `{id}`");
 	}
+
+	// Version 2 is version 1 plus the Score origin modifier, without the unit extension.
+	let v2_additions = ["ScoreAsParticipant"];
+	let v2_without_new: Vec<&str> =
+		v2.iter().copied().filter(|id| !v2_additions.contains(id)).collect();
+	let v1_without_unit: Vec<&str> =
+		v1.iter().copied().filter(|id| *id != "UnitTransactionExtension").collect();
+	assert_eq!(
+		v2_without_new, v1_without_unit,
+		"version 2 must extend version 1, not reshuffle it"
+	);
+	for id in v2_additions {
+		assert!(v2.contains(&id), "version 2 must carry `{id}`");
+	}
 }
 
 #[test]
@@ -324,6 +348,220 @@ fn individuality_cross_runtime_pallet_indices_are_pinned() {
 	assert_eq!(
 		ASSET_HUB_MEMBERS_SUBSCRIBER_INDEX,
 		asset_hub_polkadot_runtime::MembersSubscriber::index() as u8,
+	);
+	// The copy each runtime keeps of these two is checked in
+	// `nft_claim_credit_settings_match_asset_hub`.
+	assert_eq!(crate::NftCredits::index(), 57);
+	assert_eq!(asset_hub_polkadot_runtime::NftClaims::index(), 96);
+}
+
+/// NFT claim credits cross between this chain and Asset Hub Polkadot: credit trees go there and
+/// tree deletions come back. Each runtime keeps its own copy of the other's pallet index, message
+/// bounds and claim deadline, and only this test holds the two copies together.
+#[test]
+fn nft_claim_credit_settings_match_asset_hub() {
+	use crate::NftCredits;
+	use asset_hub_polkadot_runtime::Runtime as AssetHub;
+	use frame_support::traits::{Get, PalletInfoAccess};
+	use indiv_pallet_nft_claims::Config as ClaimsConfig;
+	use indiv_pallet_nft_credits::Config as CreditsConfig;
+	use polkadot_runtime_constants::system_parachain::{ASSET_HUB_ID, PEOPLE_ID};
+
+	// Each chain addresses the other chain, and the pallet there by its index.
+	let claims_para_id: u32 = <Runtime as CreditsConfig>::NftClaimsParaId::get().into();
+	assert_eq!(claims_para_id, ASSET_HUB_ID);
+	let claims_pallet_index: u8 = <Runtime as CreditsConfig>::NftClaimsPalletIndex::get();
+	assert_eq!(claims_pallet_index, asset_hub_polkadot_runtime::NftClaims::index() as u8);
+	let game_chain: Location = <AssetHub as ClaimsConfig>::GameChainLocation::get();
+	assert_eq!(game_chain, Location::new(1, [Parachain(PEOPLE_ID)]));
+	let credits_pallet_index: u8 = <AssetHub as ClaimsConfig>::GameChainPalletIndex::get();
+	assert_eq!(credits_pallet_index, NftCredits::index() as u8);
+
+	// A message over the receiver's bound fails to decode there.
+	let trees_sent: u32 = <Runtime as CreditsConfig>::MaxCreditTreesPerMessage::get();
+	let trees_accepted: u32 = <AssetHub as ClaimsConfig>::MaxTreesPerMessage::get();
+	assert!(trees_sent <= trees_accepted);
+	let deletions_sent: u32 = <AssetHub as ClaimsConfig>::MaxTreeDeletionsPerMessage::get();
+	let deletions_accepted: u32 = <Runtime as CreditsConfig>::MaxTreeDeletionsPerMessage::get();
+	assert!(deletions_sent <= deletions_accepted);
+
+	// This chain derives how long it keeps a root from the deadline Asset Hub gives a claimant.
+	let claims_chain_ttl: u64 = <Runtime as CreditsConfig>::ClaimsChainTreeTtl::get();
+	let tree_ttl: u64 = <AssetHub as ClaimsConfig>::TreeTtl::get();
+	assert_eq!(claims_chain_ttl, tree_ttl);
+}
+
+/// The credits pallet names the claims pallet's call by index only. A full batch of credit trees,
+/// encoded as this chain sends it, must decode on Asset Hub Polkadot as `receive_credit_trees`.
+#[test]
+fn asset_hub_decodes_the_credit_trees_this_chain_sends() {
+	use codec::DecodeAll;
+	use frame_support::{traits::Get, BoundedVec};
+	use indiv_support::credit_trees::{
+		CreditProofNode, CreditTreeBatch, CreditTreeDelivery, NftClaimCreditTree,
+	};
+
+	type MaxTrees = <Runtime as indiv_pallet_nft_credits::Config>::MaxCreditTreesPerMessage;
+	/// The call index of `receive_credit_trees` that `indiv-pallet-nft-credits` encodes.
+	const RECEIVE_CREDIT_TREES: u8 = 0;
+
+	// GIVEN the largest batch this chain sends.
+	let delivery = |block: u32| CreditTreeDelivery {
+		sequence: Some(block.into()),
+		block,
+		tree: NftClaimCreditTree {
+			game_index: 0,
+			root: CreditProofNode([1u8; 32]),
+			leaf_count: 3,
+			timestamp: 1_000_000,
+		},
+	};
+	let max_trees: u32 = MaxTrees::get();
+	let sent = CreditTreeBatch::<MaxTrees> {
+		source_time: 1_000_000,
+		trees: BoundedVec::truncate_from((0..max_trees).map(delivery).collect()),
+	};
+	let claims_pallet_index: u8 =
+		<Runtime as indiv_pallet_nft_credits::Config>::NftClaimsPalletIndex::get();
+	let encoded = (claims_pallet_index, RECEIVE_CREDIT_TREES, &sent).encode();
+
+	// WHEN Asset Hub decodes it.
+	let call = asset_hub_polkadot_runtime::RuntimeCall::decode_all(&mut &encoded[..])
+		.expect("Asset Hub decodes the call this chain sends");
+
+	// THEN it is the call that stores the trees, with every tree of the batch.
+	let asset_hub_polkadot_runtime::RuntimeCall::NftClaims(
+		indiv_pallet_nft_claims::Call::receive_credit_trees { batch: received },
+	) = call
+	else {
+		panic!("the call decoded as {call:?}");
+	};
+	assert_eq!(received.encode(), sent.encode());
+}
+
+/// The claims pallet names this chain's call by index only. A full list of tree deletions,
+/// encoded as Asset Hub Polkadot sends it, must decode here as `receive_tree_deletions`.
+#[test]
+fn the_tree_deletions_asset_hub_sends_decode_here() {
+	use asset_hub_polkadot_runtime::Runtime as AssetHub;
+	use codec::DecodeAll;
+	use frame_support::{traits::Get, BoundedVec};
+
+	type MaxDeletions = <AssetHub as indiv_pallet_nft_claims::Config>::MaxTreeDeletionsPerMessage;
+	/// The call index of `receive_tree_deletions` that `indiv-pallet-nft-claims` encodes.
+	const RECEIVE_TREE_DELETIONS: u8 = 20;
+
+	// GIVEN the longest list of deletions Asset Hub sends.
+	let max_deletions: u32 = MaxDeletions::get();
+	let sent: BoundedVec<u32, MaxDeletions> =
+		BoundedVec::truncate_from((0..max_deletions).collect());
+	let credits_pallet_index: u8 =
+		<AssetHub as indiv_pallet_nft_claims::Config>::GameChainPalletIndex::get();
+	let encoded = (credits_pallet_index, RECEIVE_TREE_DELETIONS, &sent).encode();
+
+	// WHEN this chain decodes it.
+	let call = RuntimeCall::decode_all(&mut &encoded[..])
+		.expect("this chain decodes the call Asset Hub sends");
+
+	// THEN it is the call that deletes the roots, with every block of the list.
+	let RuntimeCall::NftCredits(indiv_pallet_nft_credits::Call::receive_tree_deletions {
+		blocks: received,
+	}) = call
+	else {
+		panic!("the call decoded as {call:?}");
+	};
+	assert_eq!(received.into_inner(), sent.into_inner());
+}
+
+/// Whoever may delete a credit root can strand a credit inside its claim deadline, so only Asset
+/// Hub Polkadot, where the credits are claimed, may.
+#[test]
+fn only_asset_hub_deletes_a_credit_root() {
+	use crate::{NftCredits, RuntimeGenesisConfig};
+	use frame_support::BoundedVec;
+	use indiv_pallet_nft_credits::{NftClaimCreditRoots, RootExpiries};
+	use indiv_support::credit_trees::{CreditProofNode, ExpiryTimestamp, NftClaimCreditTree};
+	use polkadot_runtime_constants::system_parachain::ASSET_HUB_ID;
+	use sp_runtime::{BuildStorage, DispatchError};
+
+	const BLOCK: u32 = 42;
+	const TIMESTAMP: u32 = 1_000_000;
+
+	let sibling = |para_id: u32| -> RuntimeOrigin {
+		cumulus_pallet_xcm::Origin::SiblingParachain(para_id.into()).into()
+	};
+	let blocks = || BoundedVec::truncate_from(vec![BLOCK]);
+
+	let mut ext = sp_io::TestExternalities::new(
+		RuntimeGenesisConfig::default().build_storage().expect("runtime genesis builds"),
+	);
+	ext.execute_with(|| {
+		// GIVEN a recorded credit root.
+		NftCredits::record_credit_root_for_tests(
+			BLOCK,
+			NftClaimCreditTree {
+				game_index: 0,
+				root: CreditProofNode([1u8; 32]),
+				leaf_count: 3,
+				timestamp: TIMESTAMP,
+			},
+		);
+
+		// WHEN another sibling, the relay chain or Root asks to delete it.
+		// THEN the call is refused and the root stays.
+		for origin in [
+			sibling(ASSET_HUB_ID + 1),
+			cumulus_pallet_xcm::Origin::Relay.into(),
+			RuntimeOrigin::root(),
+		] {
+			assert_noop!(
+				NftCredits::receive_tree_deletions(origin, blocks()),
+				DispatchError::BadOrigin
+			);
+		}
+		assert!(NftClaimCreditRoots::<Runtime>::contains_key(BLOCK));
+
+		// WHEN Asset Hub asks.
+		assert_ok!(NftCredits::receive_tree_deletions(sibling(ASSET_HUB_ID), blocks()));
+
+		// THEN the root and its expiry entry are gone.
+		assert!(!NftClaimCreditRoots::<Runtime>::contains_key(BLOCK));
+		assert!(!RootExpiries::<Runtime>::contains_key(ExpiryTimestamp::from(TIMESTAMP), BLOCK));
+	});
+}
+
+/// `MaxCreditBlocksPerClaimant` counts tree blocks while `AwardRetentionTtl` counts seconds, so
+/// the two only agree at an assumed game cadence. This pins the one-game-a-week assumption the
+/// bound is sized for: change the schedule assumption, the retention window or the group and
+/// round bounds, and this fails rather than the index evicting blocks whose credits are still
+/// claimable.
+///
+/// The benchmarking build widens the group and round bounds, so this only holds without it.
+#[cfg(not(feature = "runtime-benchmarks"))]
+#[test]
+fn credit_blocks_index_spans_the_award_retention_window() {
+	use frame_support::traits::Get;
+
+	const GAME_PERIOD_SECONDS: u64 = 7 * 24 * 60 * 60;
+	// The attendance backfill and the tenure claim each award in one call, whose credits can
+	// spill into the next block.
+	const BACKFILL_AND_TENURE_BLOCKS: u32 = 4;
+
+	let group_size = <<Runtime as indiv_pallet_game::Config>::MaxGroupSize as Get<u32>>::get();
+	let rounds = <<Runtime as indiv_pallet_game::Config>::MaxRounds as Get<u32>>::get();
+	// Each report of a co-player in each round can land in a block of its own.
+	let per_game = (group_size - 1) * rounds + BACKFILL_AND_TENURE_BLOCKS;
+
+	let ttl = <<Runtime as indiv_pallet_nft_credits::Config>::AwardRetentionTtl as Get<u64>>::get();
+	let games = ttl.div_ceil(GAME_PERIOD_SECONDS) as u32;
+	let needed = games * per_game;
+	let bound =
+		<<Runtime as indiv_pallet_nft_credits::Config>::MaxCreditBlocksPerClaimant as Get<u32>>::get();
+
+	assert!(
+		bound >= needed,
+		"`MaxCreditBlocksPerClaimant` ({bound}) is below the {needed} tree blocks a claimant \
+		 reaches over `AwardRetentionTtl`: {games} games of up to {per_game} blocks each",
 	);
 }
 
@@ -443,6 +681,255 @@ fn bulletin_destination_is_governable_but_must_remain_a_sibling_parachain() {
 	});
 }
 
+/// Score payouts carry no hardcoded asset: governance picks it, and until then there is none.
+#[test]
+fn score_payout_asset_is_set_by_governance() {
+	use crate::{
+		parameters::{dynamic_params::external_asset, RuntimeParameters},
+		Parameters, RuntimeGenesisConfig,
+	};
+	use frame_support::traits::Get;
+	use sp_runtime::BuildStorage;
+
+	type PayoutAsset = <Runtime as indiv_pallet_score::Config>::CurrencyLocationInfo;
+
+	let mut ext = sp_io::TestExternalities::new(
+		RuntimeGenesisConfig::default().build_storage().expect("runtime genesis builds"),
+	);
+	ext.execute_with(|| {
+		// GIVEN no asset has been chosen yet.
+		assert_eq!(PayoutAsset::get(), Location::here());
+
+		// WHEN Root points it at an Asset Hub asset.
+		let asset = Location::new(1, [Parachain(1000), PalletInstance(50), GeneralIndex(4242)]);
+		assert_ok!(Parameters::set_parameter(
+			RuntimeOrigin::root(),
+			RuntimeParameters::ExternalAsset(external_asset::Parameters::AssetLocation(
+				external_asset::AssetLocation,
+				Some(asset.clone()),
+			)),
+		));
+
+		// THEN score pays out in that asset.
+		assert_eq!(PayoutAsset::get(), asset);
+	});
+}
+
+/// The people-airdrops pallet reads its prize source from the governance parameter.
+#[test]
+fn people_airdrops_prize_source_is_set_by_governance() {
+	use crate::{
+		parameters::{dynamic_params::people_airdrops, RuntimeParameters},
+		Parameters, RuntimeGenesisConfig,
+	};
+	use frame_support::{traits::Get, PalletId};
+	use sp_runtime::{traits::AccountIdConversion, BuildStorage};
+
+	type PrizeSource = <Runtime as indiv_pallet_people_airdrops::Config>::PrizeSource;
+
+	let mut ext = sp_io::TestExternalities::new(
+		RuntimeGenesisConfig::default().build_storage().expect("runtime genesis builds"),
+	);
+	ext.execute_with(|| {
+		// GIVEN the default prize source is the dedicated pallet account.
+		let default: AccountId = PalletId(*b"pop/pads").into_account_truncating();
+		assert_eq!(PrizeSource::get(), default);
+
+		// WHEN Root points it at another account.
+		let updated = AccountId::from(ALICE);
+		assert_ok!(Parameters::set_parameter(
+			RuntimeOrigin::root(),
+			RuntimeParameters::PeopleAirdrops(people_airdrops::Parameters::PrizeSource(
+				people_airdrops::PrizeSource,
+				Some(updated.clone()),
+			)),
+		));
+
+		// THEN the pallet funds draws from that account.
+		assert_eq!(PrizeSource::get(), updated);
+	});
+}
+
+/// The game pallet reads its airdrop source from the governance parameter.
+#[test]
+fn game_airdrop_source_is_set_by_governance() {
+	use crate::{
+		parameters::{dynamic_params::game, RuntimeParameters},
+		Parameters, RuntimeGenesisConfig,
+	};
+	use frame_support::{traits::Get, PalletId};
+	use sp_runtime::{traits::AccountIdConversion, BuildStorage};
+
+	type AirdropSource = <Runtime as indiv_pallet_game::Config>::AirdropSource;
+
+	let mut ext = sp_io::TestExternalities::new(
+		RuntimeGenesisConfig::default().build_storage().expect("runtime genesis builds"),
+	);
+	ext.execute_with(|| {
+		// GIVEN the default airdrop source is the dedicated pallet account.
+		let default: AccountId = PalletId(*b"pop/gads").into_account_truncating();
+		assert_eq!(AirdropSource::get(), default);
+
+		// WHEN Root points it at another account.
+		let updated = AccountId::from(ALICE);
+		assert_ok!(Parameters::set_parameter(
+			RuntimeOrigin::root(),
+			RuntimeParameters::Game(game::Parameters::AirdropSource(
+				game::AirdropSource,
+				Some(updated.clone()),
+			)),
+		));
+
+		// THEN the pallet funds airdrops from that account.
+		assert_eq!(AirdropSource::get(), updated);
+	});
+}
+
+#[test]
+fn people_airdrops_context_is_an_account_context() {
+	use crate::{individuality::AccountContexts, PeopleAirdrops, RuntimeGenesisConfig};
+	use frame_support::traits::Contains;
+	use sp_runtime::BuildStorage;
+
+	let mut ext = sp_io::TestExternalities::new(
+		RuntimeGenesisConfig::default().build_storage().expect("runtime genesis builds"),
+	);
+	ext.execute_with(|| {
+		let airdrops = PeopleAirdrops::people_airdrops_context();
+		assert!(AccountContexts::contains(&airdrops));
+	});
+}
+
+/// `AccountIdToSr25519Public` cannot tell an sr25519 account from another kind, so the airdrop
+/// pallet's VRF check is what keeps other accounts out of a draw.
+///
+/// There are some public keys of different types that can decode into an sr25519 key, so even a key
+/// validity check alone would not be enough at the `AccountIdToSr25519Public` level.
+#[test]
+fn only_sr25519_accounts_enter_an_airdrop_with_an_account() {
+	use crate::{individuality::AccountIdToSr25519Public, Airdrop, RuntimeGenesisConfig};
+	use indiv_pallet_airdrop::{
+		vrf::{transcript_for_event, VRF_EXPAND_CONTEXT},
+		Airdrop as AirdropInterface, Error,
+	};
+	use sp_core::{crypto::VrfSecret, ed25519, sr25519, Pair as _};
+	use sp_runtime::{traits::TryConvert, BuildStorage};
+
+	let event_id = [7u8; 32];
+	let as_public = |account: &AccountId| {
+		AccountIdToSr25519Public::try_convert(account.clone())
+			.expect("the conversion accepts any account")
+	};
+	// The best an account without an sr25519 secret can do: have some sr25519 key sign the
+	// transcript the pallet builds for the account.
+	let sign_for = |signer: &sr25519::Pair, account: &AccountId| {
+		signer.vrf_sign(&transcript_for_event(&event_id, &as_public(account)).into_sign_data())
+	};
+
+	let owner = sr25519::Pair::from_seed(&[1u8; 32]);
+	let attacker = sr25519::Pair::from_seed(&[2u8; 32]);
+
+	let mut others = Vec::new();
+	for index in 0u32..64 {
+		let seed = sp_io::hashing::blake2_256(&index.to_le_bytes());
+		// An ed25519 account, and an account derived from a hash, like a multisig or a pallet's.
+		others.push(AccountId::from(ed25519::Pair::from_seed(&seed).public().0));
+		others.push(AccountId::from(sp_io::hashing::blake2_256(&seed)));
+	}
+
+	let mut ext = sp_io::TestExternalities::new(
+		RuntimeGenesisConfig::default().build_storage().expect("runtime genesis builds"),
+	);
+	ext.execute_with(|| {
+		// An sr25519 account signing for itself passes the VRF check. The event does not exist,
+		// which the pallet only finds out once it has a verified ticket to register.
+		let account = AccountId::from(owner.public().0);
+		assert_noop!(
+			<Airdrop as AirdropInterface<_, _, _>>::participate_with_account(
+				account.clone(),
+				event_id,
+				sign_for(&owner, &account),
+			),
+			Error::<Runtime>::UnknownEvent
+		);
+		// A signature by another key does not.
+		assert_noop!(
+			<Airdrop as AirdropInterface<_, _, _>>::participate_with_account(
+				account.clone(),
+				event_id,
+				sign_for(&attacker, &account),
+			),
+			Error::<Runtime>::InvalidVrfProof
+		);
+
+		let mut valid_keys = 0;
+		for account in &others {
+			let signature = sign_for(&attacker, account);
+			let transcript = transcript_for_event(&event_id, &as_public(account));
+			// Deriving the VRF output only fails here when the account's bytes are not a valid
+			// sr25519 public key, since the pre-output comes from a real signature.
+			if as_public(account)
+				.make_bytes::<32>(VRF_EXPAND_CONTEXT, &transcript, &signature.pre_output)
+				.is_ok()
+			{
+				valid_keys += 1;
+			}
+			assert_noop!(
+				<Airdrop as AirdropInterface<_, _, _>>::participate_with_account(
+					account.clone(),
+					event_id,
+					signature,
+				),
+				Error::<Runtime>::InvalidVrfProof
+			);
+		}
+		assert!(valid_keys > 0, "no account covered the case a key validity check lets through");
+		assert!(valid_keys < others.len(), "no account covered the invalid key case");
+	});
+}
+
+/// The Score and Game pallets check a person's and a lite person's origin against the score
+/// context. Both extensions refuse an alias in a context outside these lists, so without it no
+/// alias can sign up for a game.
+#[test]
+fn score_context_is_an_account_context_for_people_and_lite_people() {
+	use crate::{
+		individuality::{AccountContexts, LiteAccountContexts},
+		RuntimeGenesisConfig, Score,
+	};
+	use frame_support::traits::Contains;
+	use sp_runtime::BuildStorage;
+
+	let mut ext = sp_io::TestExternalities::new(
+		RuntimeGenesisConfig::default().build_storage().expect("runtime genesis builds"),
+	);
+	ext.execute_with(|| {
+		let score = Score::score_context();
+		assert!(AccountContexts::contains(&score));
+		assert!(LiteAccountContexts::contains(&score));
+	});
+}
+
+/// `RestrictedEntity` is a storage key of `indiv-pallet-origin-restriction`, so the encoding of
+/// a released variant must not change. New variants go last.
+#[test]
+fn restricted_entity_encoding_is_stable() {
+	use crate::individuality::RestrictedEntity;
+
+	let account = AccountId::from(ALICE);
+	let variants = [
+		RestrictedEntity::PersonalAlias([0u8; 32]),
+		RestrictedEntity::PersonalIdentity(0),
+		RestrictedEntity::LitePerson(account.clone()),
+		RestrictedEntity::LiteAlias([0u8; 32]),
+		RestrictedEntity::StmtStoreHolder([0u8; 32]),
+		RestrictedEntity::AccountParticipant(account),
+	];
+	for (index, variant) in variants.iter().enumerate() {
+		assert_eq!(variant.encode()[0], index as u8, "{variant:?} changed its variant index");
+	}
+}
+
 /// Only assets Asset Hub itself issues may be reserve transferred here from Asset Hub.
 ///
 /// Accepting an asset from a chain that is not its real reserve gives it two reserves, and
@@ -533,7 +1020,8 @@ fn dynamic_parameter_origin_routes_keys_by_scope() {
 	use crate::{
 		parameters::{
 			dynamic_params::{
-				bulletin_storage, coinage, lite_personhood, origin_restriction, statement_storage,
+				bulletin_storage, coinage, external_asset, game, lite_personhood,
+				origin_restriction, people_airdrops, statement_storage,
 			},
 			DynamicParameterOrigin, RuntimeParameters, RuntimeParametersKey,
 		},
@@ -571,17 +1059,23 @@ fn dynamic_parameter_origin_routes_keys_by_scope() {
 		OriginRestriction(origin_restriction::PeopleIdentityAndAliasAllowanceRecovery.into()),
 		OriginRestriction(origin_restriction::LitePeopleAllowanceMax.into()),
 		OriginRestriction(origin_restriction::LitePeopleAllowanceRecovery.into()),
+		OriginRestriction(origin_restriction::AccountParticipantAllowanceRecovery.into()),
 		LitePersonhood(lite_personhood::RegistrationFee.into()),
 		LitePersonhood(lite_personhood::PaidRegistrationThreshold.into()),
 		LitePersonhood(lite_personhood::PaidRegistrationPeriod.into()),
 		LitePersonhood(lite_personhood::PaidRegistrationsPerPeriod.into()),
 		LitePersonhood(lite_personhood::MaxLitePeople.into()),
+		StatementStorage(statement_storage::AccountsApiAllowance.into()),
+		StatementStorage(statement_storage::NotificationAllowance.into()),
 	];
 	let root_only = [
 		BulletinStorage(bulletin_storage::BulletinChainLocation.into()),
 		BulletinStorage(bulletin_storage::BulletinTransactionStoragePalletIndex.into()),
 		Coinage(coinage::LoadDepositPrice.into()),
 		Coinage(coinage::InstanceCreationDeposit.into()),
+		ExternalAsset(external_asset::AssetLocation.into()),
+		PeopleAirdrops(people_airdrops::PrizeSource.into()),
+		Game(game::AirdropSource.into()),
 		Coinage(coinage::MaximumAge.into()),
 		Coinage(coinage::UnloadTokenAllowancePerTimePeriodForPeople.into()),
 		Coinage(coinage::UnloadTokenAllowancePerTimePeriodForLitePeople.into()),
@@ -695,6 +1189,128 @@ fn session_key_deposit_works() {
 		let generated = SessionKeys::generate(&owner.encode(), None);
 		(generated.keys, generated.proof.encode())
 	});
+}
+
+/// The version-2 pipeline, with `ScoreAsParticipant` turning the signer into a participant.
+#[cfg(not(feature = "runtime-benchmarks"))]
+fn score_participant_tx_extension(nonce: u32) -> crate::TxExtensionV2 {
+	cumulus_pallet_weight_reclaim::StorageWeightReclaim::new((
+		(
+			pallet_verify_signature::VerifySignature::<Runtime>::new_disabled(),
+			indiv_pallet_people::extension::AsPerson::<Runtime>::new(None),
+			indiv_pallet_score::ScoreAsParticipant::<Runtime>::new(Some(
+				indiv_pallet_score::ScoreAsParticipantData { nonce },
+			)),
+			indiv_pallet_people_lite::extension::PeopleLiteAuth::<Runtime>::new(None),
+			indiv_pallet_members::extension::AsMember::<Runtime>::new(None),
+			indiv_pallet_coinage::extension::AsCoinage::<Runtime>::new(None),
+			indiv_pallet_resources::extension::AsResources::<Runtime>::new(None),
+			frame_system::AuthorizeCall::<Runtime>::new(),
+		),
+		indiv_pallet_origin_restriction::RestrictOrigin::<Runtime>::new(true),
+		frame_system::CheckNonZeroSender::<Runtime>::new(),
+		frame_system::CheckSpecVersion::<Runtime>::new(),
+		frame_system::CheckTxVersion::<Runtime>::new(),
+		frame_system::CheckGenesis::<Runtime>::new(),
+		frame_system::CheckEra::<Runtime>::from(sp_runtime::generic::Era::Immortal),
+		frame_system::CheckNonce::<Runtime>::from(nonce),
+		frame_system::CheckWeight::<Runtime>::new(),
+		pallet_asset_tx_payment::ChargeAssetTxPayment::<Runtime>::from(0, None),
+		frame_metadata_hash_extension::CheckMetadataHash::<Runtime>::new(false),
+	))
+}
+
+#[cfg(not(feature = "runtime-benchmarks"))]
+#[test]
+fn score_participant_origin_is_restricted() {
+	use crate::{individuality::RestrictedEntity, Balances};
+	use cumulus_pallet_parachain_system::RelaychainDataProvider;
+	use frame_support::{
+		dispatch::GetDispatchInfo,
+		traits::{fungible::Mutate, Get},
+	};
+	use sp_runtime::{
+		traits::{BlockNumberProvider, DispatchTransaction},
+		transaction_validity::{InvalidTransaction, TransactionValidityError},
+	};
+	use system_parachains_constants::polkadot::currency::UNITS;
+
+	// The extension version byte a general (v5) transaction selects for `TxExtensionV2`.
+	const TX_EXT_V2_VERSION: u8 = 2;
+	const RATE_LIMITED: TransactionValidityError =
+		TransactionValidityError::Invalid(InvalidTransaction::Payment);
+
+	let dispatch = |nonce: u32, call: RuntimeCall| {
+		let info = call.get_dispatch_info();
+		score_participant_tx_extension(nonce).dispatch_transaction(
+			RuntimeOrigin::signed(AccountId::from(ALICE)),
+			call,
+			&info,
+			0,
+			TX_EXT_V2_VERSION,
+		)
+	};
+	let cash_out = || RuntimeCall::Score(indiv_pallet_score::Call::cash_out {});
+	let remark = || RuntimeCall::System(frame_system::Call::remark { remark: vec![] });
+
+	parachains_runtimes_test_utils::ExtBuilder::<Runtime>::default()
+		.build()
+		.execute_with(|| {
+			// GIVEN an active participant with a balance that could pay fees.
+			let alice = AccountId::from(ALICE);
+			assert_ok!(<Balances as Mutate<_>>::mint_into(&alice, UNITS));
+			indiv_pallet_score::Participants::<Runtime>::insert(
+				indiv_pallet_score::AccountOrPerson::Account(alice.clone()),
+				indiv_pallet_score::Participant {
+					score: 2,
+					streak: indiv_pallet_score::Streak::Attended(1),
+					attendance_history: Default::default(),
+					credit: 0,
+					cashed_out: false,
+					reached_personhood: false,
+					has_ever_reached_personhood: false,
+					recognition: indiv_pallet_score::Recognition::NotRecognized,
+					last_attended_game: None,
+					attended_games_while_recognized: 0,
+				},
+			);
+			RelaychainDataProvider::<Runtime>::set_block_number(1);
+			let entity = RestrictedEntity::AccountParticipant(alice.clone());
+
+			// WHEN it sends a call that does not take the participant origin.
+			// THEN it is rejected without going into debt.
+			assert_eq!(dispatch(0, remark()), Err(RATE_LIMITED));
+			assert!(!indiv_pallet_origin_restriction::Usages::<Runtime>::contains_key(&entity));
+
+			// WHEN it sends a call that takes the participant origin and succeeds.
+			// THEN it dispatches without a fee, and the call being `Pays::No` clears its debt.
+			assert!(matches!(dispatch(0, cash_out()), Ok(Ok(_))));
+			assert_eq!(Balances::free_balance(&alice), UNITS);
+			assert!(!indiv_pallet_origin_restriction::Usages::<Runtime>::contains_key(&entity));
+
+			// WHEN it sends one that fails, here a second cash out within the cooldown.
+			// THEN it dispatches without a fee but goes into debt instead.
+			assert!(matches!(dispatch(1, cash_out()), Ok(Err(_))));
+			assert_eq!(Balances::free_balance(&alice), UNITS);
+			let debt = indiv_pallet_origin_restriction::Usages::<Runtime>::get(&entity)
+				.expect("participant went into debt")
+				.used;
+			assert!(debt > 0);
+
+			// AND any further transaction is rejected until the debt is recovered.
+			assert_eq!(dispatch(2, cash_out()), Err(RATE_LIMITED));
+			let recovery = crate::parameters::AccountParticipantAllowanceRecovery::get();
+			let blocks_to_recover = debt.div_ceil(recovery) as u32;
+			RelaychainDataProvider::<Runtime>::set_block_number(blocks_to_recover);
+			assert_eq!(dispatch(2, cash_out()), Err(RATE_LIMITED));
+
+			// WHEN the debt is recovered.
+			RelaychainDataProvider::<Runtime>::set_block_number(1 + blocks_to_recover);
+
+			// THEN only a call taking the participant origin passes the pipeline again.
+			assert_eq!(dispatch(2, remark()), Err(RATE_LIMITED));
+			assert!(dispatch(2, cash_out()).is_ok());
+		});
 }
 
 #[test]
