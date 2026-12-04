@@ -712,6 +712,8 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				// Not on AH RuntimeCall::Slots(..) |
 				// Not on AH RuntimeCall::Auctions(..) |
 				RuntimeCall::VoterList(..) |
+				//For submission of miner elections
+				RuntimeCall::MultiBlockElectionSigned(..) |
 				RuntimeCall::NominationPools(..) // Not on AH RuntimeCall::FastUnstake(..)
 			),
 			ProxyType::Governance => matches!(

@@ -1336,3 +1336,39 @@ fn asset_balance_changes_are_mirrored_as_erc20_transfer_logs() {
 			);
 		});
 }
+
+/// Testing calls that a miner would use and then
+/// confirming that it still can't transfer
+#[test]
+fn non_transfer_proxy_can_submit_signed_election_solutions() {
+	use asset_hub_kusama_runtime::ProxyType;
+	use frame_support::traits::InstanceFilter;
+	use pallet_election_provider_multi_block::signed::Call as SignedCall;
+
+	// Everything a staking miner needs to submit a signed solution.
+	let miner_calls = [
+		RuntimeCall::MultiBlockElectionSigned(SignedCall::<Runtime>::register {
+			claimed_score: sp_npos_elections::ElectionScore::default(),
+		}),
+		RuntimeCall::MultiBlockElectionSigned(SignedCall::<Runtime>::submit_page {
+			page: 0,
+			maybe_solution: None,
+		}),
+		RuntimeCall::MultiBlockElectionSigned(SignedCall::<Runtime>::bail {}),
+		RuntimeCall::MultiBlockElectionSigned(SignedCall::<Runtime>::clear_old_round_data {
+			round: 0,
+			witness_pages: 0,
+		}),
+	];
+	for call in &miner_calls {
+		assert!(ProxyType::NonTransfer.filter(call), "NonTransfer should allow {call:?}");
+	}
+
+	// NonTransfer still can't move funds.
+	let transfer = RuntimeCall::Balances(pallet_balances::Call::transfer_keep_alive {
+		dest: sp_runtime::MultiAddress::Id(sp_runtime::AccountId32::new([1u8; 32])),
+		value: 1,
+	});
+	assert!(!ProxyType::NonTransfer.filter(&transfer), "NonTransfer must not allow transfers");
+}
+
