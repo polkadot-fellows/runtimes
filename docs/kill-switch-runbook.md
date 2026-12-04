@@ -3,8 +3,8 @@
 What to do when something on Asset Hub Polkadot gets paused through the kill switch
 (`pallet-kill-switch`), who does what, and how long each step is expected to take.
 
-> Draft. The Fellowship and fix times below come from past fix referenda. W3F or Parity funding
-> extensions is not agreed, it's being checked with both.
+> Draft. The Fellowship and fix times below come from past fix referenda. Outside funding for
+> extensions isn't expected, and nothing here depends on it.
 
 ## What can be paused
 
@@ -55,7 +55,6 @@ ships with every deposit at 0, which means only Root can pause until a referendu
 | ----------------------- | ----------------------------------------------------------- | -------------------- |
 | anyone                  | spots the issue and pauses                                  | minutes              |
 | Fellowship              | vote to extend (`force_extend`, no deposit), unpause or settle | ~1 to 1.5 days    |
-| W3F / Parity            | may fund extensions with their own deposits                 | not agreed, being checked |
 | Fellowship / Parity     | write and release the fix                                   | depends on the bug   |
 | governance              | fix release to live on-chain                                | ~2 days, 72h target  |
 
@@ -124,9 +123,8 @@ These are targets, not guarantees. The 96 hours leaves about a day for a slower 
 large voter.
 
 Honest long pauses are kept going by the Fellowship with `force_extend`, which needs no deposit.
-The vote takes about a day, so it has to start well before the pause runs out. Whether W3F or
-Parity would also fund extensions with their own deposits isn't agreed, and it's being checked
-with both. Nothing here depends on it.
+The vote takes about a day, so it has to start well before the pause runs out. Outside funding
+for extensions isn't expected, and nothing here depends on it.
 
 ## Tips
 
@@ -141,9 +139,10 @@ a referendum turns the deposits on. Without them, someone can keep re-pausing af
 paying one deposit per Fellowship vote:
 
 - **A Fellowship fast track for lifting pauses.** A low-threshold track open to all rank 3+, so
-  whoever is awake can lift a pause within hours instead of a day or more. Only for lifting and
-  extending, not for slashing or pausing. The slash can wait, the deposits stay locked until
-  `settle`.
+  whoever is awake can lift a pause within hours instead of a day or more. It lifts and extends
+  pauses. Whether it can also do a short, capped pause with no deposit is being discussed on
+  [#1338](https://github.com/polkadot-fellows/runtimes/issues/1338). It never slashes: the slash
+  can wait, the deposits stay locked until `settle`.
 - **Escalating deposits.** The Nth paid period in a row costs `base + (N - 1) * step`, where
   `step` is a percentage of `base`. Every paid pause and extension counts, whoever pays, and so
   does pausing again right after a slash. Switching to an overlapping group doesn't reset it. It
