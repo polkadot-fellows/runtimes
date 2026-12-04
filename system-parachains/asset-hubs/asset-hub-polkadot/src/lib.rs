@@ -1114,7 +1114,9 @@ impl pallet_staking_async_points_converter::Config for Runtime {
 	type ReportOrigin = staking::EnsureReportingSiblings<ValidatorCollatorChains>;
 	type PointsOrigin = CollatorSelectionUpdateOrigin;
 	type RewardPoints = Staking;
-	type MaxPointsPerService = ConstU32<1_000>;
+	// Room for a chain's blocks to earn as many era points as the relay chain, with an era's total
+	// far below `u32::MAX`.
+	type MaxPointsPerService = ConstU32<10_000>;
 	type MaxBlocksPerEntry = MaxBlocksPerEntry;
 	type WeightInfo = weights::pallet_staking_async_points_converter::WeightInfo<Runtime>;
 }
