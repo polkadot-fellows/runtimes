@@ -12384,6 +12384,7 @@ dependencies = [
  "polkadot-runtime-common",
  "polkadot-runtime-parachains",
  "scale-info",
+ "sp-core 44.0.0",
  "sp-io 50.0.0",
  "sp-runtime 50.0.0",
  "staging-xcm",
@@ -13949,6 +13950,7 @@ dependencies = [
  "sp-tracing",
  "staging-kusama-runtime",
  "staging-xcm",
+ "staging-xcm-executor",
  "tokio",
 ]
 
@@ -14088,6 +14090,7 @@ dependencies = [
  "sp-consensus-babe",
  "sp-consensus-beefy",
  "sp-core 44.0.0",
+ "sp-dap",
  "sp-debug-derive",
  "sp-genesis-builder 0.26.0",
  "sp-inherents 45.0.0",
