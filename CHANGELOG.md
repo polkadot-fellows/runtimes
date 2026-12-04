@@ -4,6 +4,18 @@ Changelog for the runtimes governed by the Polkadot Fellowship.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Polkadot Relay, Bridge Hub, Collectives, Coretime and People: XCM delivery fees go to the DAP on Asset Hub instead of a treasury account ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+- Polkadot Relay: transaction fees (80%), slashes and staking reward remainders go to the DAP on Asset Hub instead of the treasury, and the legacy `py/trsry` balance is drained to the DAP ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+- Polkadot Bridge Hub, Collectives, Coretime and People: DOT transaction and XCM execution fees go to the DAP on Asset Hub instead of the collators' staking pot; tips still go to the collators. A migration drains the legacy local and Relay Chain treasury accounts to the DAP ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+
+### Removed
+
+- Polkadot Bridge Hub, Collectives, Coretime and People: remove the unused local and Relay Chain treasury accounts and the `RelayTreasuryLocation` matchers. Snowbridge fees go to the DAP ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+
 ## [2.7.0] 30.11.2026
 
 ### Changed
