@@ -226,8 +226,6 @@ pub mod pallet {
 
 	/// Accounts that could not be minted, parked as received. Each is balance the relay chain
 	/// burned and this chain did not mint.
-	// TODO(ahm-v2): a root call that mints a parked account. Its proxy set was written without a
-	// deposit meanwhile, so the call also has to settle the `ProxyDeposit` hold it mints.
 	#[pallet::storage]
 	pub type FailedAccounts<T: Config> =
 		StorageMap<_, Blake2_128Concat, T::AccountId, accounts::PortableAccountOf<T>, OptionQuery>;
@@ -238,7 +236,6 @@ pub mod pallet {
 
 	/// Proxy sets that could not be written, parked as received, by delegator. The delegator's
 	/// `ProxyDeposit` hold stays in place.
-	// TODO(ahm-v2): a root call that writes a parked set again or releases its hold.
 	#[pallet::storage]
 	pub type FailedProxies<T: Config> =
 		StorageMap<_, Blake2_128Concat, T::AccountId, proxy::PortableProxyOf<T>, OptionQuery>;
