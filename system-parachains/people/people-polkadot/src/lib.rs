@@ -565,68 +565,14 @@ impl pallet_validator_collators::Config for Runtime {
 	type WeightInfo = weights::pallet_validator_collators::WeightInfo<Runtime>;
 }
 
-#[derive(Encode)]
-enum AssetHubRuntimePallets {
-	// index of `StakingPointsConverter` in the Asset Hub Polkadot runtime.
-	#[codec(index = 28)]
-	StakingPointsConverter(StakingPointsConverterCalls),
-}
-
-#[derive(Encode)]
-enum StakingPointsConverterCalls {
-	// index of `fn report_authored_blocks` in `pallet-staking-async-points-converter`.
-	#[codec(index = 1)]
-	ReportAuthoredBlocks { blocks: Vec<(AccountId, u32)> },
-}
-
-/// Reports the block counts to Asset Hub as an unpaid `Transact`.
-pub struct ReportBlocksToAssetHub;
-
-impl ReportBlocksToAssetHub {
-	pub fn encoded_call(blocks: &[(AccountId, u32)]) -> Vec<u8> {
-		AssetHubRuntimePallets::StakingPointsConverter(
-			StakingPointsConverterCalls::ReportAuthoredBlocks { blocks: blocks.to_vec() },
-		)
-		.encode()
-	}
-}
-
-impl pallet_validator_collators::ReportAuthoredBlocks<AccountId> for ReportBlocksToAssetHub {
-	fn report(blocks: &[(AccountId, u32)]) -> Result<(), ()> {
-		use xcm::latest::prelude::*;
-		let xcm = Xcm(vec![
-			UnpaidExecution { weight_limit: Unlimited, check_origin: None },
-			Transact {
-				origin_kind: OriginKind::Native,
-				fallback_max_weight: None,
-				call: Self::encoded_call(blocks).into(),
-			},
-		]);
-		send_xcm::<xcm_config::XcmRouter>(AssetHubLocation::get(), xcm)
-			.map(|_| ())
-			.map_err(|error| {
-				log::warn!(
-					target: "runtime::validator-collators",
-					"failed to report the blocks of {} authors: {error:?}",
-					blocks.len(),
-				);
-			})
-	}
-
-	#[cfg(feature = "std")]
-	fn max_message_size() -> Option<usize> {
-		Some(<<Runtime as pallet_message_queue::Config>::HeapSize as frame_support::traits::Get<
-			u32,
-		>>::get() as usize)
-	}
-
-	#[cfg(feature = "runtime-benchmarks")]
-	fn ensure_successful_report(_: &[(AccountId, u32)]) {
-		ParachainSystem::open_outbound_hrmp_channel_for_benchmarks_or_tests(
-			polkadot_runtime_constants::system_parachain::AssetHubParaId::get(),
-		);
-	}
-}
+/// Block reporter of `pallet_validator_collators`, sending to Asset Hub Polkadot.
+pub type ReportBlocksToAssetHub =
+	system_parachains_common::validator_collators::ReportBlocksToAssetHub<
+		Runtime,
+		xcm_config::XcmRouter,
+		polkadot_runtime_constants::system_parachain::AssetHubParaId,
+		<Runtime as pallet_message_queue::Config>::HeapSize,
+	>;
 
 parameter_types! {
 	// One storage item; key size is 32; value is size 4+4+16+32 bytes = 56 bytes.

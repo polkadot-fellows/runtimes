@@ -16,7 +16,10 @@
 
 //! Helpers for the chains where validators collate through `pallet-validator-collators`.
 
+use alloc::{vec, vec::Vec};
+use codec::Encode;
 use core::marker::PhantomData;
+use cumulus_primitives_core::ParaId;
 use frame_support::traits::Get;
 use frame_system::pallet_prelude::BlockNumberFor;
 use pallet_validator_collators::MaxCollators;
@@ -53,5 +56,80 @@ impl<Runtime: pallet_validator_collators::Config> Get<u32> for CollatorCap<Runti
 		MaxCollators::<Runtime>::get()
 			.limit()
 			.min(<Runtime as pallet_validator_collators::Config>::MaxValidators::get())
+	}
+}
+
+#[derive(Encode)]
+enum AssetHubRuntimePallets<AccountId> {
+	// index of `StakingPointsConverter` in the Asset Hub Polkadot runtime.
+	#[codec(index = 28)]
+	StakingPointsConverter(StakingPointsConverterCalls<AccountId>),
+}
+
+#[derive(Encode)]
+enum StakingPointsConverterCalls<AccountId> {
+	// index of `fn report_authored_blocks` in `pallet-staking-async-points-converter`.
+	#[codec(index = 1)]
+	ReportAuthoredBlocks { blocks: Vec<(AccountId, u32)> },
+}
+
+/// Reports the block counts to Asset Hub as an unpaid `Transact`.
+///
+/// Encodes the call with the pallet and call indices of the Asset Hub Polkadot runtime.
+pub struct ReportBlocksToAssetHub<Runtime, Router, AssetHubParaId, MaxMessageSize>(
+	PhantomData<(Runtime, Router, AssetHubParaId, MaxMessageSize)>,
+);
+
+impl<Runtime: frame_system::Config, Router, AssetHubParaId, MaxMessageSize>
+	ReportBlocksToAssetHub<Runtime, Router, AssetHubParaId, MaxMessageSize>
+{
+	pub fn encoded_call(blocks: &[(Runtime::AccountId, u32)]) -> Vec<u8> {
+		AssetHubRuntimePallets::StakingPointsConverter(
+			StakingPointsConverterCalls::ReportAuthoredBlocks { blocks: blocks.to_vec() },
+		)
+		.encode()
+	}
+}
+
+impl<Runtime, Router, AssetHubParaId, MaxMessageSize>
+	pallet_validator_collators::ReportAuthoredBlocks<Runtime::AccountId>
+	for ReportBlocksToAssetHub<Runtime, Router, AssetHubParaId, MaxMessageSize>
+where
+	Runtime: cumulus_pallet_parachain_system::Config,
+	Router: xcm::latest::SendXcm,
+	AssetHubParaId: Get<ParaId>,
+	MaxMessageSize: Get<u32>,
+{
+	fn report(blocks: &[(Runtime::AccountId, u32)]) -> Result<(), ()> {
+		use xcm::latest::prelude::*;
+		let xcm = Xcm(vec![
+			UnpaidExecution { weight_limit: Unlimited, check_origin: None },
+			Transact {
+				origin_kind: OriginKind::Native,
+				fallback_max_weight: None,
+				call: Self::encoded_call(blocks).into(),
+			},
+		]);
+		let asset_hub = Location::new(1, Parachain(AssetHubParaId::get().into()));
+		send_xcm::<Router>(asset_hub, xcm).map(|_| ()).map_err(|error| {
+			log::warn!(
+				target: "runtime::validator-collators",
+				"failed to report the blocks of {} authors: {error:?}",
+				blocks.len(),
+			);
+		})
+	}
+
+	#[cfg(feature = "std")]
+	fn max_message_size() -> Option<usize> {
+		Some(MaxMessageSize::get() as usize)
+	}
+
+	#[cfg(feature = "runtime-benchmarks")]
+	fn ensure_successful_report(_: &[(Runtime::AccountId, u32)]) {
+		use cumulus_pallet_parachain_system::Pallet as ParachainSystem;
+		ParachainSystem::<Runtime>::open_outbound_hrmp_channel_for_benchmarks_or_tests(
+			AssetHubParaId::get(),
+		);
 	}
 }
