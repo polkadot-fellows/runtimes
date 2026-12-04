@@ -56,7 +56,7 @@ use frame_support::{
 	storage::with_storage_layer,
 	traits::{
 		fungible::{Inspect, Mutate, MutateHold},
-		Contains, Currency, EnsureOrigin, GetCallMetadata,
+		Contains, Currency, EnsureOrigin, GetCallMetadata, ReservableCurrency,
 	},
 };
 use frame_system::pallet_prelude::*;
@@ -66,7 +66,7 @@ use xcm::prelude::*;
 
 pub type BalanceOf<T> =
 	<<T as Config>::Currency as Inspect<<T as frame_system::Config>::AccountId>>::Balance;
-/// The migrator's currency, as opposed to the proxy pallet's.
+/// The migrator's currency; `T::Currency` alone is ambiguous with the proxy pallet's.
 pub(crate) type CurrencyOf<T> = <T as Config>::Currency;
 /// The proxy pallet's balance; `pallet_proxy::BalanceOf` is private.
 type ProxyBalanceOf<T> = <<T as pallet_proxy::Config>::Currency as Currency<
@@ -139,8 +139,13 @@ pub mod pallet {
 
 	#[pallet::config]
 	pub trait Config:
-		// The runtime says what each migrated proxy permission is here.
-		frame_system::Config + pallet_proxy::Config<ProxyType: From<PortableProxyType>>
+		// The proxy pallet reserves in this pallet's currency. The runtime says what each migrated
+		// proxy permission is here.
+		frame_system::Config
+		+ pallet_proxy::Config<
+			Currency = <Self as Config>::Currency,
+			ProxyType: From<PortableProxyType>,
+		>
 	{
 		/// The overarching event type.
 		#[allow(deprecated)]
@@ -153,9 +158,10 @@ pub mod pallet {
 		type AdminOrigin: EnsureOrigin<<Self as frame_system::Config>::RuntimeOrigin>;
 
 		/// Native currency. Migrated balances are minted here; migrated reserves land as holds.
-		/// Its balance is the proxy pallet's.
+		/// It is the proxy pallet's currency too.
 		type Currency: Mutate<Self::AccountId, Balance = ProxyBalanceOf<Self>>
-			+ MutateHold<Self::AccountId, Reason = Self::RuntimeHoldReason>;
+			+ MutateHold<Self::AccountId, Reason = Self::RuntimeHoldReason>
+			+ ReservableCurrency<Self::AccountId>;
 
 		/// The overarching hold reason type.
 		type RuntimeHoldReason: From<HoldReason>;

@@ -116,7 +116,7 @@ impl<T: Config> Pallet<T> {
 			let required = pallet_proxy::Pallet::<T>::deposit(defs.len() as u32);
 			let top_up = required.saturating_sub(*deposit).min(migrated);
 			if !top_up.is_zero() {
-				<T as pallet_proxy::Config>::Currency::reserve(who, top_up)?;
+				CurrencyOf::<T>::reserve(who, top_up)?;
 				*deposit = deposit.saturating_add(top_up);
 			}
 			Ok(())
