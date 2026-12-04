@@ -16,11 +16,11 @@
 
 use super::*;
 use crate::{
-	mock::*, BlockLimits, CtMigratorCall, CtRuntimeCall, Error, Event, ExpectedReserves,
-	IssuanceAudit, Limits, Manager, MaxTiCorrection, MigratedBalances, RcIssuanceAudit,
-	RcMigratedBalance, RcMigrationStage,
+	mock::*, AccountsNotWithdrawn, BlockLimits, CtMigratorCall, CtRuntimeCall, Error, Event,
+	ExpectedReserves, IssuanceAudit, Limits, Manager, MaxTiCorrection, MigratedBalances, Paused,
+	RcIssuanceAudit, RcMigratedBalance, RcMigrationStage,
 };
-use frame_support::{assert_noop, assert_ok, traits::ReservableCurrency};
+use frame_support::{assert_noop, assert_ok, hypothetically, traits::ReservableCurrency};
 use migrator_types::{sibling_account, PortableHoldReason};
 use sp_runtime::{
 	traits::{BlakeTwo256, Hash},
@@ -192,7 +192,9 @@ fn migrate_one_account_per_case() {
 		fund(&IVAN, 500); // created a pure proxy, holds its deposit
 		let pure = create_pure(&IVAN); // the pure proxy, never signed
 		fund(&pure, 200);
-		assert_eq!((reserved(&IVAN), reserved(&pure)), (PROXY_DEPOSIT, 0));
+		// a definition added through the pure is reserved on the pure
+		add_proxy_proxied(&pure, &ALICE, ProxyType::Staking);
+		assert_eq!((reserved(&IVAN), reserved(&pure)), (PROXY_DEPOSIT, PROXY_DEPOSIT_FACTOR));
 
 		// WHEN the stage starts and one block withdraws them all.
 		Migrator::init();
@@ -213,9 +215,9 @@ fn migrate_one_account_per_case() {
 			(FRANK.clone(), 600), // what is left after the deposit and the buffer
 			(GRACE.clone(), 500 - PROXY_DEPOSIT - CT_FREE_BUFFER),
 			(HEIDI.clone(), 500), // the deposit was refunded
-			(IVAN.clone(), 500 - PROXY_DEPOSIT - CT_FREE_BUFFER),
-			(JUDY.clone(), 500), // the deposit was refunded
-			(LEO.clone(), 500),  // the deposit was refunded
+			(IVAN.clone(), 500),  // his part of the pure's deposit was refunded
+			(JUDY.clone(), 500),  // the deposit was refunded
+			(LEO.clone(), 500),   // the deposit was refunded
 			(BOB.clone(), 500 - 40 - CT_FREE_BUFFER),
 			(MALLORY.clone(), 500), // the preimage deposit was released
 			(NIAJ.clone(), 500),    // the stray hold was released
@@ -223,7 +225,7 @@ fn migrate_one_account_per_case() {
 		expected.sort();
 		assert_eq!(to_ah, expected);
 		// deposit holders: the deposit as a hold, the free part (here only the ED) with it
-		assert_eq!(out.to_ct.len(), 10);
+		assert_eq!(out.to_ct.len(), 9);
 		let frank_ct = to_ct(&out, &FRANK);
 		assert_eq!(frank_ct.free, CT_FREE_BUFFER);
 		assert_eq!(holds(frank_ct), vec![(PortableHoldReason::RegistrarDeposit, PARA_DEPOSIT)]);
@@ -237,18 +239,16 @@ fn migrate_one_account_per_case() {
 			assert_eq!(sov.free, ED, "para {para}");
 			assert_eq!(holds(sov), vec![(PortableHoldReason::HrmpDeposit, deposit)], "para {para}");
 		}
-		for who in [&GRACE, &IVAN] {
-			let delegator = to_ct(&out, who);
-			assert_eq!(delegator.free, CT_FREE_BUFFER, "{who:?}");
-			assert_eq!(
-				holds(delegator),
-				vec![(PortableHoldReason::ProxyDeposit, PROXY_DEPOSIT)],
-				"{who:?}"
-			);
-		}
-		for (who, amount) in
-			[(HEIDI, PROXY_DEPOSIT), (JUDY, ANNOUNCEMENT_DEPOSIT), (LEO, MULTISIG_DEPOSIT)]
-		{
+		let grace_ct = to_ct(&out, &GRACE);
+		assert_eq!(grace_ct.free, CT_FREE_BUFFER);
+		assert_eq!(holds(grace_ct), vec![(PortableHoldReason::ProxyDeposit, PROXY_DEPOSIT)]);
+		for (who, amount) in [
+			(HEIDI, PROXY_DEPOSIT),
+			(IVAN, PROXY_DEPOSIT),
+			(pure.clone(), PROXY_DEPOSIT_FACTOR),
+			(JUDY, ANNOUNCEMENT_DEPOSIT),
+			(LEO, MULTISIG_DEPOSIT),
+		] {
 			System::assert_has_event(Event::DepositRefunded { who, amount }.into());
 		}
 		// what no record explains is parked on Coretime under its own reason
@@ -260,7 +260,8 @@ fn migrate_one_account_per_case() {
 		let ah_sov_ct = to_ct(&out, &sibling_account(AH_PARA_ID));
 		assert_eq!(ah_sov_ct.free, CT_FREE_BUFFER);
 		assert_eq!(holds(ah_sov_ct), vec![(PortableHoldReason::UnattributedReserve, 40)]);
-		// the pure goes to Coretime whole, where its delegate keeps control
+		// the pure goes to Coretime whole, its part of the deposit free again, where its
+		// delegate keeps control
 		let pure_ct = to_ct(&out, &pure);
 		assert_eq!((pure_ct.free, holds(pure_ct)), (200, vec![]));
 		for who in [&ALICE, &para, &ah_sov, &sibl, &FRANK] {
@@ -364,8 +365,9 @@ fn init_indexes_hrmp_deposits() {
 #[test]
 fn init_indexes_proxy_deposits() {
 	new_test_ext().execute_with(|| {
-		// GIVEN a portable delegation, a non-portable one, a mixed one, and a pure proxy.
-		for who in [&GRACE, &HEIDI, &IVAN, &BOB] {
+		// GIVEN a portable delegation, a non-portable one, a mixed one, a pure proxy, a pure
+		// proxy that added a definition to its own set, and one that also manages a para.
+		for who in [&GRACE, &HEIDI, &IVAN, &BOB, &JUDY, &LEO] {
 			fund(who, 500);
 		}
 		add_proxy(&GRACE, &ALICE, ProxyType::NonTransfer);
@@ -373,10 +375,21 @@ fn init_indexes_proxy_deposits() {
 		add_proxy(&BOB, &ALICE, ProxyType::Staking);
 		add_proxy(&BOB, &ALICE, ProxyType::Any);
 		let pure = create_pure(&IVAN);
+		let grown_pure = create_pure(&JUDY);
+		fund(&grown_pure, 500);
+		add_proxy_proxied(&grown_pure, &ALICE, ProxyType::Staking);
+		let manager_pure = create_pure(&LEO);
+		fund(&manager_pure, 500);
+		register_para(FRANKS_PARA, &manager_pure);
+		add_proxy_proxied(&manager_pure, &ALICE, ProxyType::Staking);
+		assert_eq!(reserved(&manager_pure), PARA_DEPOSIT + PROXY_DEPOSIT_FACTOR);
 
 		// WHEN the index is built. THEN a portable or mixed set is a proxy deposit, a
-		// non-portable one a refund, and the pure's is under its creator.
-		assert_eq!(Migrator::init(), 4);
+		// non-portable one a refund, and a pure's a refund to whoever reserves it: the creator
+		// what creation took, the pure what its own change added, whatever else the pure
+		// reserves.
+		// 6 proxy sets and a para
+		assert_eq!(Migrator::init(), 7);
 		let expected = |who: &AccountId| {
 			let e = ExpectedReserves::<Test>::get(who);
 			(e.proxy, e.refund)
@@ -384,8 +397,13 @@ fn init_indexes_proxy_deposits() {
 		assert_eq!(expected(&GRACE), (PROXY_DEPOSIT, 0));
 		assert_eq!(expected(&HEIDI), (0, PROXY_DEPOSIT));
 		assert_eq!(expected(&BOB), (PROXY_DEPOSIT + PROXY_DEPOSIT_FACTOR, 0));
-		assert_eq!(expected(&IVAN), (PROXY_DEPOSIT, 0));
+		assert_eq!(expected(&IVAN), (0, PROXY_DEPOSIT));
 		assert_eq!(expected(&pure), (0, 0));
+		assert_eq!(expected(&JUDY), (0, PROXY_DEPOSIT));
+		assert_eq!(expected(&grown_pure), (0, PROXY_DEPOSIT_FACTOR));
+		assert_eq!(expected(&LEO), (0, PROXY_DEPOSIT));
+		assert_eq!(expected(&manager_pure), (0, PROXY_DEPOSIT_FACTOR));
+		assert_eq!(ExpectedReserves::<Test>::get(&manager_pure).registrar, PARA_DEPOSIT);
 	});
 }
 
@@ -1004,17 +1022,90 @@ fn the_manager_and_the_admin_can_change_the_maximum_ti_correction() {
 	});
 }
 
+/// An account left behind stops the migration before the proxy stage removes the records a retry
+/// of it reads.
+#[test]
+fn accounts_done_pauses_when_an_account_was_not_withdrawn() {
+	new_test_ext().execute_with(|| {
+		// GIVEN the accounts stage at its end with one account not withdrawn, and a proxy set.
+		fund(&GRACE, 500); // delegator, the account left behind
+		add_proxy(&GRACE, &ALICE, ProxyType::NonTransfer);
+		RcMigrationStage::<Test>::put(Stage::AccountsDone);
+		AccountsNotWithdrawn::<Test>::put(1);
+
+		// WHEN the next blocks run. THEN the migration stands paused at `AccountsDone`, and the
+		// proxy records are untouched.
+		run_blocks(3);
+		assert_stage(Stage::AccountsDone);
+		assert!(Paused::<Test>::get());
+		System::assert_has_event(Event::MigrationPaused { stage: Stage::AccountsDone }.into());
+		assert_eq!(pallet_proxy::Proxies::<Test>::iter().count(), 1);
+
+		// WHEN the operator rewinds. THEN the stage runs again, the account leaves with its
+		// deposit attributed, and the migration goes on to the proxy stage.
+		hypothetically!({
+			assert_ok!(Rc2Migrator::force_set_stage(RuntimeOrigin::root(), Stage::AccountsInit));
+			assert_ok!(Rc2Migrator::resume_migration(RuntimeOrigin::root()));
+			// init, one block of withdrawals, the checkpoint
+			run_blocks(3);
+			assert_stage(Stage::ProxyInit);
+			assert!(!Paused::<Test>::get());
+			assert_eq!(
+				sent_call(0),
+				CtRuntimeCall::CtMigrator(CtMigratorCall::ReceiveAccounts {
+					accounts: vec![PortableAccount {
+						who: GRACE,
+						free: CT_FREE_BUFFER,
+						holds: vec![PortableHold {
+							reason: PortableHoldReason::ProxyDeposit,
+							amount: PROXY_DEPOSIT,
+						}]
+						.try_into()
+						.unwrap(),
+					}],
+				})
+			);
+		});
+
+		// WHEN the operator resumes instead. THEN the migration goes on without the account.
+		hypothetically!({
+			assert_ok!(Rc2Migrator::resume_migration(RuntimeOrigin::root()));
+			run_blocks(1);
+			assert_stage(Stage::ProxyInit);
+			assert_eq!(free(&GRACE), 500 - PROXY_DEPOSIT);
+		});
+	});
+}
+
+/// The count of accounts not withdrawn is of one run of the stage.
+#[test]
+fn accounts_init_starts_the_count_of_accounts_not_withdrawn_again() {
+	new_test_ext().execute_with(|| {
+		// GIVEN a count left by a run that was interrupted.
+		AccountsNotWithdrawn::<Test>::put(2);
+
+		// WHEN the stage starts again. THEN the count is 0.
+		RcMigrationStage::<Test>::put(Stage::AccountsInit);
+		run_blocks(1);
+		assert_eq!(AccountsNotWithdrawn::<Test>::get(), 0);
+	});
+}
+
 #[test]
 fn set_limits_checks_origin_and_range() {
 	new_test_ext().execute_with(|| {
 		let limits = BlockLimits { items_per_xcm: 2, xcm_per_block: 2 };
 		assert_noop!(Rc2Migrator::set_limits(RuntimeOrigin::signed(ALICE), limits), BadOrigin);
+		let max = Rc2Migrator::max_items_per_xcm();
 		for bad in [
 			BlockLimits { items_per_xcm: 0, ..limits },
 			BlockLimits { xcm_per_block: 0, ..limits },
-			BlockLimits { items_per_xcm: BlockLimits::MAX_ITEMS_PER_XCM + 1, ..limits },
-			// 98 * 17 = 1666 items, above the block limit
-			BlockLimits { items_per_xcm: BlockLimits::MAX_ITEMS_PER_XCM, xcm_per_block: 17 },
+			BlockLimits { items_per_xcm: max + 1, ..limits },
+			// one message more than the block limit holds
+			BlockLimits {
+				items_per_xcm: max,
+				xcm_per_block: BlockLimits::MAX_ITEMS_PER_BLOCK / max + 1,
+			},
 		] {
 			assert_noop!(
 				Rc2Migrator::set_limits(RuntimeOrigin::signed(ADMIN), bad),
