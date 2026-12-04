@@ -26,6 +26,7 @@
 
 pub mod accounts;
 pub mod issuance;
+pub mod proxies;
 pub mod session;
 pub mod sweep;
 
