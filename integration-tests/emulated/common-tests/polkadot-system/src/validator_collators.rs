@@ -124,10 +124,8 @@ where
 {
 	assert_listed_by_asset_hub::<CollatingChain>();
 	let para_id = CollatingChain::para_id();
-	let validators: Vec<AccountId> = [Sr25519Keyring::Alice, Sr25519Keyring::Bob]
-		.into_iter()
-		.map(|keyring| keyring.to_account_id())
-		.collect();
+	let validators: Vec<AccountId> =
+		vec![Sr25519Keyring::Alice.to_account_id(), Sr25519Keyring::Bob.to_account_id()];
 
 	// GIVEN the default cap and the collators of the chain
 	let (session_index, collators) = CollatingChain::execute_with(|| {
