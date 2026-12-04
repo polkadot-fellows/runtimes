@@ -14109,6 +14109,7 @@ dependencies = [
  "staging-xcm-executor",
  "substrate-wasm-builder",
  "tokio",
+ "tuplex",
  "xcm-runtime-apis",
 ]
 
@@ -19931,6 +19932,7 @@ dependencies = [
  "staging-xcm-executor",
  "substrate-wasm-builder",
  "tokio",
+ "tuplex",
  "xcm-runtime-apis",
 ]
 

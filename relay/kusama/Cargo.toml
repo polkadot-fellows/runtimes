@@ -118,6 +118,7 @@ xcm-runtime-apis = { workspace = true }
 sp-debug-derive = { workspace = true }
 
 [dev-dependencies]
+tuplex = { workspace = true }
 pallet-ct-migrator = { workspace = true, default-features = true }
 sp-keyring = { workspace = true }
 sp-trie = { workspace = true }
