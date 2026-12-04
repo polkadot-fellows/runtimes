@@ -73,6 +73,8 @@ impl pallet_rc2_migrator::Config for Runtime {
 	type IntraMigrationCalls = lockdown::CallsEnabledDuringMigration;
 	type PostMigrationCalls = lockdown::CallsEnabledAfterMigration;
 	type SweptAccounts = SweptAccounts;
+	// TODO(ahm-v2): `RegistrarRelay::note_migrated_awaiting_first_head` once it is in the runtime.
+	type NoteAwaitingFirstHead = ();
 }
 
 /// Which proxy permissions travel to the Coretime chain. The others have no meaning there, so

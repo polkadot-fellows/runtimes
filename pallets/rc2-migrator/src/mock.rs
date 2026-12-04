@@ -30,7 +30,9 @@ use frame_support::{
 };
 use frame_system::{EnsureRoot, EnsureSignedBy};
 use migrator_types::PortableProxyType;
-use polkadot_parachain_primitives::primitives::{HrmpChannelId, Id as ParaId};
+use polkadot_parachain_primitives::primitives::{
+	HeadData, HrmpChannelId, Id as ParaId, ValidationCode,
+};
 use polkadot_runtime_common::paras_registrar;
 use runtime_parachains::{
 	configuration, dmp, hrmp as parachains_hrmp, origin as parachains_origin, paras, shared,
@@ -375,7 +377,26 @@ impl pallet_rc2_migrator::Config for Test {
 	type IntraMigrationCalls = TaggedRemark<INTRA_MIGRATION>;
 	type PostMigrationCalls = TaggedRemark<POST_MIGRATION>;
 	type SweptAccounts = Equals<MockPot>;
+	type NoteAwaitingFirstHead = RecordingNotes;
 }
+
+/// Paras noted as awaiting their first head, in storage so a rolled back block forgets its notes.
+#[frame_support::storage_alias(verbatim)]
+pub type NotedAwaitingFirstHead =
+	StorageValue<MockRegistrarRelay, Vec<u32>, frame_support::pallet_prelude::ValueQuery>;
+
+/// Stands in for `RegistrarRelay`.
+pub struct RecordingNotes;
+
+impl pallet_rc2_migrator::registrar::NoteAwaitingFirstHead for RecordingNotes {
+	fn note(para_id: u32) {
+		NotedAwaitingFirstHead::mutate(|noted| noted.push(para_id));
+	}
+}
+
+#[frame_support::storage_alias(pallet_name)]
+type ParaLifecycles =
+	StorageMap<Parachains, frame_support::Twox64Concat, ParaId, paras::ParaLifecycle>;
 
 /// Tags for [`TaggedRemark`], one per call set.
 pub const PRE_MIGRATION: u8 = 0;
@@ -500,6 +521,25 @@ pub fn force_below_ed(who: &AccountId, free: u128) {
 pub fn register_para(id: u32, manager: &AccountId) {
 	paras_registrar::NextFreeParaId::<Test>::put(ParaId::from(id));
 	Registrar::reserve(RuntimeOrigin::signed(manager.clone())).expect("manager can reserve");
+}
+
+/// Put para `id` in `lifecycle`, with a head of `head_len` bytes where `paras` keeps it then.
+pub fn set_para(id: u32, lifecycle: paras::ParaLifecycle, head_len: usize) {
+	let id = ParaId::from(id);
+	let head = HeadData(vec![0; head_len]);
+	if lifecycle.is_onboarding() {
+		crate::registrar::UpcomingParasGenesis::<Test>::insert(
+			id,
+			paras::ParaGenesisArgs {
+				genesis_head: head,
+				validation_code: ValidationCode(vec![]),
+				para_kind: paras::ParaKind::Parathread,
+			},
+		);
+	} else {
+		paras::Heads::<Test>::insert(id, head);
+	}
+	ParaLifecycles::insert(id, lifecycle);
 }
 
 /// Reserve a deposit on a para's sovereign, funded first so that its existential deposit stays

@@ -672,12 +672,12 @@ fn the_machine_runs_from_pending_to_done() {
 		let warm_up_end = System::block_number() + WARM_UP;
 		assert_stage(Stage::WarmUp { end_at: warm_up_end });
 
-		// WHEN the warm-up elapses. THEN the data stages run, one block each, and nothing is sent
-		// because none of them carries data yet.
+		// WHEN the warm-up elapses. THEN the data stages run, one block each, and only the
+		// registrar's next free para id is sent, as no other state is there to move.
 		run_blocks(WARM_UP);
 		assert_stage(Stage::AccountsInit);
 		run_blocks(data_stage_blocks());
-		assert_eq!(sent().len(), 1, "no data stage may send before it is filled in");
+		assert_eq!(sent().len(), 2, "no data stage may send before it is filled in");
 
 		// THEN the verification window opens.
 		let end_at = System::block_number() + COOL_OFF;
@@ -686,13 +686,14 @@ fn the_machine_runs_from_pending_to_done() {
 		// WHEN the verification window elapses.
 		run_blocks(COOL_OFF);
 
-		// THEN the migration is done, and the two signals it sent are the start and the
-		// completion, in that order.
+		// THEN the migration is done, and what it sent is the start, the next free para id and
+		// the completion, in that order.
 		assert_stage(Stage::MigrationDone);
 		assert_eq!(
 			(0..sent().len()).map(sent_call).collect::<Vec<_>>(),
 			vec![
 				CtRuntimeCall::CtMigrator(CtMigratorCall::StartMigration),
+				CtRuntimeCall::CtMigrator(CtMigratorCall::ReceiveNextFreeParaId { para_id: 0 }),
 				CtRuntimeCall::CtMigrator(CtMigratorCall::EndLockdown),
 			]
 		);
