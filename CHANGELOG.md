@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - Asset Hub, People and Bulletin Polkadot: validators can collate on these chains and earn era points for it. Collation stays off until governance sets the collator caps and the points per block and turns on the `ValidatorCollation` switch on Asset Hub. Collator selection's kick threshold stays one session until then, and grows with the collator cap. Aura's `MaxAuthorities` drops from 100_000 to 600, so a header carrying the authorities fits the relay chain's head data limit ([#1395](https://github.com/polkadot-fellows/runtimes/pull/1395)).
 
+### Fixed
+
+- Polkadot & Kusama: a migration removes the downward message queues and queue heads that were left behind for paras that no longer exist, because DMP accepted messages for paras without a head before [paritytech/polkadot-sdk#6604](https://github.com/paritytech/polkadot-sdk/pull/6604). Paras that have a head again by the time of the upgrade are skipped ([#513](https://github.com/polkadot-fellows/runtimes/issues/513)).
+
 ## [2.7.0] 30.11.2026
 
 ### Changed
