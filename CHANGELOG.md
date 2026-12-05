@@ -4,6 +4,12 @@ Changelog for the runtimes governed by the Polkadot Fellowship.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Added
+
+- Asset Hub, People and Bulletin Polkadot: validators can collate on these chains and earn era points for it. Collation stays off until governance sets the collator caps and the points per block and turns on the `ValidatorCollation` switch on Asset Hub. Collator selection's kick threshold stays one session until then, and grows with the collator cap. Aura's `MaxAuthorities` drops from 100_000 to 600, so a header carrying the authorities fits the relay chain's head data limit ([#1395](https://github.com/polkadot-fellows/runtimes/pull/1395)).
+
 ## [2.7.0] 30.11.2026
 
 ### Changed
