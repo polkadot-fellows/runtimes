@@ -43,6 +43,7 @@ pallet-asset-conversion = { workspace = true }
 pallet-asset-rate = { workspace = true }
 pallet-assets-holder = { workspace = true }
 pallet-aura = { workspace = true }
+pallet-authority-discovery = { workspace = true }
 pallet-authorship = { workspace = true }
 pallet-balances = { workspace = true }
 pallet-identity = { workspace = true }
@@ -59,6 +60,7 @@ pallet-transaction-payment-rpc-runtime-api = { workspace = true }
 pallet-utility = { workspace = true }
 pallet-validator-collators = { workspace = true }
 pallet-verify-signature = { workspace = true }
+authority-discovery-primitives = { workspace = true }
 sp-api = { workspace = true }
 sp-block-builder = { workspace = true }
 sp-consensus-aura = { workspace = true }
@@ -119,6 +121,7 @@ substrate-wasm-builder = { optional = true, workspace = true }
 default = ["std"]
 std = [
 	"assets-common/std",
+	"authority-discovery-primitives/std",
 	"codec/std",
 	"cumulus-pallet-aura-ext/std",
 	"cumulus-pallet-parachain-system/std",
@@ -159,6 +162,7 @@ std = [
 	"pallet-assets-holder/std",
 	"pallet-assets/std",
 	"pallet-aura/std",
+	"pallet-authority-discovery/std",
 	"pallet-authorship/std",
 	"pallet-balances/std",
 	"pallet-collator-selection/std",
@@ -303,6 +307,7 @@ try-runtime = [
 	"pallet-assets-holder/try-runtime",
 	"pallet-assets/try-runtime",
 	"pallet-aura/try-runtime",
+	"pallet-authority-discovery/try-runtime",
 	"pallet-authorship/try-runtime",
 	"pallet-balances/try-runtime",
 	"pallet-collator-selection/try-runtime",

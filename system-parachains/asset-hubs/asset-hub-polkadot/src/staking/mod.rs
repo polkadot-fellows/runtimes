@@ -1294,10 +1294,10 @@ mod tests {
 		}
 
 		#[test]
-		fn session_key_deposit_at_most_61_dot() {
+		fn session_key_deposit_at_most_81_dot() {
 			assert!(
 				<<Runtime as pallet_staking_async_rc_client::Config>::KeyDeposit as Get<u128>>::get(
-				) <= 61 * UNITS
+				) <= 81 * UNITS
 			);
 			assert!(
 				<<Runtime as pallet_staking_async_rc_client::Config>::KeyDeposit as Get<u128>>::get(

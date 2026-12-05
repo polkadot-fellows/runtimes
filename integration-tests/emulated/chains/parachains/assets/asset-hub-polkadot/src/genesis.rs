@@ -45,13 +45,22 @@ frame_support::parameter_types! {
 pub mod collators {
 	use super::*;
 
+	use cumulus_primitives_core::relay_chain::AuthorityDiscoveryId;
 	pub use emulated_integration_tests_common::collators::invulnerables;
 	use parachains_common::AssetHubPolkadotAuraId;
 
-	pub fn session_keys() -> Vec<(AccountId, AssetHubPolkadotAuraId)> {
+	pub fn session_keys() -> Vec<(AccountId, AssetHubPolkadotAuraId, AuthorityDiscoveryId)> {
 		vec![
-			(Sr25519Keyring::Dave.to_account_id(), Ed25519Keyring::Dave.public().into()),
-			(Sr25519Keyring::Eve.to_account_id(), Ed25519Keyring::Eve.public().into()),
+			(
+				Sr25519Keyring::Dave.to_account_id(),
+				Ed25519Keyring::Dave.public().into(),
+				Sr25519Keyring::Dave.public().into(),
+			),
+			(
+				Sr25519Keyring::Eve.to_account_id(),
+				Ed25519Keyring::Eve.public().into(),
+				Sr25519Keyring::Eve.public().into(),
+			),
 		]
 	}
 }
@@ -86,11 +95,11 @@ pub fn genesis() -> sp_core::storage::Storage {
 		session: asset_hub_polkadot_runtime::SessionConfig {
 			keys: collators::session_keys()
 				.into_iter()
-				.map(|(acc, aura)| {
+				.map(|(acc, aura, authority_discovery)| {
 					(
-						acc.clone(),                                      // account id
-						acc,                                              // validator id
-						asset_hub_polkadot_runtime::SessionKeys { aura }, // session keys
+						acc.clone(), // account id
+						acc,         // validator id
+						asset_hub_polkadot_runtime::SessionKeys { aura, authority_discovery },
 					)
 				})
 				.collect(),
