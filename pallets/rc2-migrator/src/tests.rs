@@ -15,14 +15,20 @@
 // along with Polkadot. If not, see <http://www.gnu.org/licenses/>.
 
 use crate::{
-	mock::*, xcm_config::NothingOnceDataMigrationStarts, CtMigratorCall, CtRuntimeCall, Error,
-	Event, Manager, MigrationPhase, Paused, RcMigrationStage,
+	mock::*, xcm_config::NothingOnceDataMigrationStarts, BlockLimits, CtMigratorCall,
+	CtRuntimeCall, Error, Event, Manager, MaxTiCorrection, MigrationPhase, Paused,
+	RcMigrationStage,
 };
-use codec::Encode;
+use codec::{Encode, MaxEncodedLen};
 use frame_support::{
 	assert_noop, assert_ok,
 	traits::{ContainsPair, Everything},
 };
+use migrator_types::{
+	PortableAccount, PortableHold, PortableHoldReason, PortableProxy, PortableProxyDelegate,
+	PortableProxyType,
+};
+use runtime_parachains::configuration;
 use sp_runtime::{traits::Dispatchable, DispatchError::BadOrigin};
 use xcm::prelude::*;
 
@@ -42,7 +48,7 @@ fn data_stages() -> Vec<Stage> {
 		Stage::AccountsOngoing { last_key: None },
 		Stage::AccountsDone,
 		Stage::ProxyInit,
-		Stage::ProxyOngoing { last_key: None },
+		Stage::ProxyOngoing,
 		Stage::ProxyDone,
 		Stage::RegistrarInit,
 		Stage::RegistrarOngoing { last_key: None },
@@ -107,12 +113,24 @@ fn the_admin_origin_or_the_manager_schedules_and_only_into_the_future() {
 	new_test_ext().execute_with(|| {
 		// WHEN a signed account with no appointment tries to schedule. THEN it is refused.
 		assert_noop!(
-			Rc2Migrator::schedule_migration(RuntimeOrigin::signed(ALICE), 10, WARM_UP, COOL_OFF),
+			Rc2Migrator::schedule_migration(
+				RuntimeOrigin::signed(ALICE),
+				10,
+				WARM_UP,
+				COOL_OFF,
+				MAX_TI_CORRECTION
+			),
 			BadOrigin
 		);
 		// Being the Coretime chain confers no scheduling power either.
 		assert_noop!(
-			Rc2Migrator::schedule_migration(RuntimeOrigin::signed(CORETIME), 10, WARM_UP, COOL_OFF),
+			Rc2Migrator::schedule_migration(
+				RuntimeOrigin::signed(CORETIME),
+				10,
+				WARM_UP,
+				COOL_OFF,
+				MAX_TI_CORRECTION
+			),
 			BadOrigin
 		);
 
@@ -120,11 +138,23 @@ fn the_admin_origin_or_the_manager_schedules_and_only_into_the_future() {
 		// past would begin the migration on the very next block.
 		let now = now_ms();
 		assert_noop!(
-			Rc2Migrator::schedule_migration(RuntimeOrigin::root(), now, WARM_UP, COOL_OFF),
+			Rc2Migrator::schedule_migration(
+				RuntimeOrigin::root(),
+				now,
+				WARM_UP,
+				COOL_OFF,
+				MAX_TI_CORRECTION
+			),
 			Error::<Test>::StartInPast
 		);
 		assert_noop!(
-			Rc2Migrator::schedule_migration(RuntimeOrigin::root(), now - 1, WARM_UP, COOL_OFF),
+			Rc2Migrator::schedule_migration(
+				RuntimeOrigin::root(),
+				now - 1,
+				WARM_UP,
+				COOL_OFF,
+				MAX_TI_CORRECTION
+			),
 			Error::<Test>::StartInPast
 		);
 
@@ -134,9 +164,11 @@ fn the_admin_origin_or_the_manager_schedules_and_only_into_the_future() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 		assert_stage(Stage::Scheduled { start });
+		assert_eq!(MaxTiCorrection::<Test>::get(), MAX_TI_CORRECTION);
 
 		// WHEN root schedules again. THEN it is refused, so a second governance call cannot
 		// silently move a start date that is already committed.
@@ -145,7 +177,8 @@ fn the_admin_origin_or_the_manager_schedules_and_only_into_the_future() {
 				RuntimeOrigin::root(),
 				start + BLOCK_TIME_MS,
 				WARM_UP,
-				COOL_OFF
+				COOL_OFF,
+				MAX_TI_CORRECTION
 			),
 			Error::<Test>::AlreadyScheduled
 		);
@@ -157,7 +190,13 @@ fn the_admin_origin_or_the_manager_schedules_and_only_into_the_future() {
 
 		// WHEN the manager schedules the present moment. THEN it is refused like it is for root.
 		assert_noop!(
-			Rc2Migrator::schedule_migration(RuntimeOrigin::signed(ALICE), now, WARM_UP, COOL_OFF),
+			Rc2Migrator::schedule_migration(
+				RuntimeOrigin::signed(ALICE),
+				now,
+				WARM_UP,
+				COOL_OFF,
+				MAX_TI_CORRECTION
+			),
 			Error::<Test>::StartInPast
 		);
 
@@ -167,7 +206,8 @@ fn the_admin_origin_or_the_manager_schedules_and_only_into_the_future() {
 			RuntimeOrigin::signed(ALICE),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 		assert_stage(Stage::Scheduled { start });
 	});
@@ -193,7 +233,8 @@ fn the_manager_drives_the_migration_but_cannot_appoint_one() {
 			RuntimeOrigin::signed(ALICE),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 		assert_stage(Stage::Scheduled { start });
 		assert_ok!(Rc2Migrator::cancel_migration(RuntimeOrigin::signed(ALICE)));
@@ -243,7 +284,8 @@ fn a_scheduled_migration_can_be_cancelled_and_scheduled_again() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 
 		// WHEN a signed account cancels. THEN it is refused.
@@ -258,7 +300,8 @@ fn a_scheduled_migration_can_be_cancelled_and_scheduled_again() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 		assert_stage(Stage::Scheduled { start });
 
@@ -282,7 +325,8 @@ fn a_scheduled_migration_starts_once_the_clock_passes_it_and_not_before() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 
 		// WHEN the blocks before it pass. THEN nothing is sent and the stage holds: the relay
@@ -310,7 +354,8 @@ fn the_start_signal_is_the_message_the_coretime_chain_expects() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 
 		// WHEN the machine sends its start signal.
@@ -364,7 +409,8 @@ fn the_coretime_chain_or_the_operator_confirms_readiness() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 		run_blocks(2);
 		assert_stage(Stage::WaitingForCt);
@@ -450,7 +496,8 @@ fn a_failed_send_leaves_the_stage_alone_for_a_retry() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 		SendFails::set(true);
 
@@ -545,7 +592,8 @@ fn force_set_stage_needs_a_pause_and_the_admins_powers() {
 			RuntimeOrigin::root(),
 			now_ms() + BLOCK_TIME_MS,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 		run_blocks(2);
 		assert_stage(Stage::WaitingForCt);
@@ -605,7 +653,8 @@ fn a_running_migration_can_be_paused_and_resumed_where_it_stopped() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 		run_blocks(2);
 		assert_stage(Stage::WaitingForCt);
@@ -659,7 +708,8 @@ fn the_machine_runs_from_pending_to_done() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 
 		// WHEN the start passes.
@@ -723,7 +773,8 @@ fn the_scheduled_windows_are_the_ones_the_machine_holds_for() {
 			RuntimeOrigin::root(),
 			start,
 			short_warm_up,
-			short_cool_off
+			short_cool_off,
+			MAX_TI_CORRECTION
 		));
 
 		// WHEN the handshake completes. THEN the warm-up runs for the scheduled window.
@@ -750,7 +801,8 @@ fn the_warm_up_holds_for_its_period_and_can_be_halted() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 		run_blocks(2);
 		assert_ok!(Rc2Migrator::ct_ready(RuntimeOrigin::signed(CORETIME)));
@@ -783,7 +835,7 @@ fn the_stage_predicates_say_what_their_consumers_need() {
 			Stage::AccountsOngoing { .. } |
 			Stage::AccountsDone |
 			Stage::ProxyInit |
-			Stage::ProxyOngoing { .. } |
+			Stage::ProxyOngoing |
 			Stage::ProxyDone |
 			Stage::RegistrarInit |
 			Stage::RegistrarOngoing { .. } |
@@ -808,7 +860,7 @@ fn the_stage_predicates_say_what_their_consumers_need() {
 		Stage::AccountsOngoing { last_key: None },
 		Stage::AccountsDone,
 		Stage::ProxyInit,
-		Stage::ProxyOngoing { last_key: None },
+		Stage::ProxyOngoing,
 		Stage::ProxyDone,
 		Stage::RegistrarInit,
 		Stage::RegistrarOngoing { last_key: None },
@@ -853,7 +905,7 @@ fn each_stage_allows_only_its_own_call_set() {
 				Stage::AccountsOngoing { .. } |
 				Stage::AccountsDone |
 				Stage::ProxyInit |
-				Stage::ProxyOngoing { .. } |
+				Stage::ProxyOngoing |
 				Stage::ProxyDone |
 				Stage::RegistrarInit |
 				Stage::RegistrarOngoing { .. } |
@@ -902,6 +954,59 @@ fn teleport_trust_ends_when_the_data_migration_starts() {
 				!stage.data_migration_started(),
 				"at {stage:?}"
 			);
+		}
+	});
+}
+
+/// The largest batch `set_limits` admits fits a downward message and the soft limit, whichever
+/// stage sends it and with every item at its largest.
+#[test]
+fn the_largest_batches_fit_a_downward_message() {
+	new_test_ext().execute_with(|| {
+		// GIVEN an account and a proxy set at their encoded bound.
+		let who = AccountId::from([0xff; 32]);
+		let hold = PortableHold { reason: PortableHoldReason::RegistrarDeposit, amount: u128::MAX };
+		let account = PortableAccount {
+			who: who.clone(),
+			free: u128::MAX,
+			holds: vec![hold; 4].try_into().unwrap(),
+		};
+		let delegate = PortableProxyDelegate {
+			delegate: who.clone(),
+			proxy_type: PortableProxyType::ParaRegistration,
+			delay: u32::MAX,
+		};
+		let proxy = PortableProxy {
+			delegator: who.clone(),
+			delegates: vec![delegate; 32].try_into().unwrap(),
+		};
+		assert_eq!(account.encoded_size(), PortableAccount::<AccountId, u128>::max_encoded_len());
+		assert_eq!(proxy.encoded_size(), PortableProxy::<AccountId>::max_encoded_len());
+
+		// Polkadot's downward message size, one below the soft limit, and one far above it.
+		for dmp_size in [DMP_MESSAGE_SIZE, 40_000, 1024 * 1024] {
+			configuration::ActiveConfig::<Test>::mutate(|c| c.max_downward_message_size = dmp_size);
+			SentXcm::set(vec![]);
+
+			// WHEN each kind of batch leaves at the largest admitted size.
+			let max = Rc2Migrator::max_items_per_xcm() as usize;
+			assert_ok!(Rc2Migrator::send_accounts(vec![account.clone(); max]));
+			assert_ok!(Rc2Migrator::send_proxies(vec![proxy.clone(); max]));
+			assert_ok!(Rc2Migrator::send_teleport(vec![(who.clone(), u128::MAX); max]));
+
+			// THEN what each message carries beyond its items is within the envelope the bound
+			// assumes, and every message fits as the router encodes it.
+			let sizes: Vec<_> = sent()
+				.into_iter()
+				.map(|(_, xcm)| VersionedXcm::from(xcm).encoded_size())
+				.collect();
+			let envelope = Rc2Migrator::xcm_envelope() as usize;
+			assert!(sizes[0] - max * account.encoded_size() <= envelope);
+			assert!(sizes[1] - max * proxy.encoded_size() <= envelope);
+			let limit = dmp_size.min(BlockLimits::MAX_XCM_SIZE) as usize;
+			for (n, size) in sizes.iter().enumerate() {
+				assert!(*size <= limit, "message {n} is {size} bytes, above {limit}");
+			}
 		}
 	});
 }
