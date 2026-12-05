@@ -16,10 +16,11 @@
 
 use super::*;
 use crate::{
-	mock::*, BlockLimits, CtMigratorCall, CtRuntimeCall, Error, Event, ExpectedReserves, Limits,
-	MigratedBalances, RcMigratedBalance, RcMigrationStage,
+	mock::*, AccountsNotWithdrawn, BlockLimits, CtMigratorCall, CtRuntimeCall, Error, Event,
+	ExpectedReserves, IssuanceAudit, Limits, Manager, MaxTiCorrection, MigratedBalances, Paused,
+	RcIssuanceAudit, RcMigratedBalance, RcMigrationStage,
 };
-use frame_support::{assert_noop, assert_ok, traits::ReservableCurrency};
+use frame_support::{assert_noop, assert_ok, hypothetically, traits::ReservableCurrency};
 use migrator_types::{sibling_account, PortableHoldReason};
 use sp_runtime::{
 	traits::{BlakeTwo256, Hash},
@@ -102,6 +103,51 @@ fn account(i: u32) -> AccountId {
 	AccountId32::new(id)
 }
 
+/// Issuance that no account holds, added on top of the balances.
+const PHANTOM: u128 = 7;
+
+/// Add issuance no account holds, and allow TI Correction to burn exactly that, as
+/// `schedule_migration` would with an off-chain measurement.
+fn add_phantom_issuance() {
+	pallet_balances::TotalIssuance::<Test>::mutate(|ti| *ti += PHANTOM);
+	MaxTiCorrection::<Test>::put(PHANTOM);
+}
+
+/// Run blocks until the machine reaches `stage`.
+fn run_until(stage: Stage) {
+	for _ in 0..100 {
+		if RcMigrationStage::<Test>::get() == stage {
+			return;
+		}
+		run_blocks(1);
+	}
+	panic!("{stage:?} not reached");
+}
+
+/// Run the accounts stage from its start to its end.
+fn run_accounts_stage() {
+	RcMigrationStage::<Test>::put(Stage::AccountsInit);
+	run_until(Stage::AccountsDone);
+}
+
+/// Run the `TiCorrection` stage on its own, as one block.
+fn run_ti_correction() {
+	RcMigrationStage::<Test>::put(Stage::TiCorrection);
+	run_blocks(1);
+	assert!(matches!(RcMigrationStage::<Test>::get(), Stage::CoolOff { .. }));
+}
+
+/// The amount of every `IssuanceCorrected` event so far.
+fn burned_events() -> Vec<u128> {
+	System::events()
+		.into_iter()
+		.filter_map(|record| match record.event {
+			RuntimeEvent::Rc2Migrator(Event::IssuanceCorrected { burned }) => Some(burned),
+			_ => None,
+		})
+		.collect()
+}
+
 /// One account per row of the table in `accounts.md`.
 #[test]
 fn migrate_one_account_per_case() {
@@ -146,7 +192,9 @@ fn migrate_one_account_per_case() {
 		fund(&IVAN, 500); // created a pure proxy, holds its deposit
 		let pure = create_pure(&IVAN); // the pure proxy, never signed
 		fund(&pure, 200);
-		assert_eq!((reserved(&IVAN), reserved(&pure)), (PROXY_DEPOSIT, 0));
+		// a definition added through the pure is reserved on the pure
+		add_proxy_proxied(&pure, &ALICE, ProxyType::Staking);
+		assert_eq!((reserved(&IVAN), reserved(&pure)), (PROXY_DEPOSIT, PROXY_DEPOSIT_FACTOR));
 
 		// WHEN the stage starts and one block withdraws them all.
 		Migrator::init();
@@ -167,9 +215,9 @@ fn migrate_one_account_per_case() {
 			(FRANK.clone(), 600), // what is left after the deposit and the buffer
 			(GRACE.clone(), 500 - PROXY_DEPOSIT - CT_FREE_BUFFER),
 			(HEIDI.clone(), 500), // the deposit was refunded
-			(IVAN.clone(), 500 - PROXY_DEPOSIT - CT_FREE_BUFFER),
-			(JUDY.clone(), 500), // the deposit was refunded
-			(LEO.clone(), 500),  // the deposit was refunded
+			(IVAN.clone(), 500),  // his part of the pure's deposit was refunded
+			(JUDY.clone(), 500),  // the deposit was refunded
+			(LEO.clone(), 500),   // the deposit was refunded
 			(BOB.clone(), 500 - 40 - CT_FREE_BUFFER),
 			(MALLORY.clone(), 500), // the preimage deposit was released
 			(NIAJ.clone(), 500),    // the stray hold was released
@@ -177,7 +225,7 @@ fn migrate_one_account_per_case() {
 		expected.sort();
 		assert_eq!(to_ah, expected);
 		// deposit holders: the deposit as a hold, the free part (here only the ED) with it
-		assert_eq!(out.to_ct.len(), 10);
+		assert_eq!(out.to_ct.len(), 9);
 		let frank_ct = to_ct(&out, &FRANK);
 		assert_eq!(frank_ct.free, CT_FREE_BUFFER);
 		assert_eq!(holds(frank_ct), vec![(PortableHoldReason::RegistrarDeposit, PARA_DEPOSIT)]);
@@ -191,18 +239,16 @@ fn migrate_one_account_per_case() {
 			assert_eq!(sov.free, ED, "para {para}");
 			assert_eq!(holds(sov), vec![(PortableHoldReason::HrmpDeposit, deposit)], "para {para}");
 		}
-		for who in [&GRACE, &IVAN] {
-			let delegator = to_ct(&out, who);
-			assert_eq!(delegator.free, CT_FREE_BUFFER, "{who:?}");
-			assert_eq!(
-				holds(delegator),
-				vec![(PortableHoldReason::ProxyDeposit, PROXY_DEPOSIT)],
-				"{who:?}"
-			);
-		}
-		for (who, amount) in
-			[(HEIDI, PROXY_DEPOSIT), (JUDY, ANNOUNCEMENT_DEPOSIT), (LEO, MULTISIG_DEPOSIT)]
-		{
+		let grace_ct = to_ct(&out, &GRACE);
+		assert_eq!(grace_ct.free, CT_FREE_BUFFER);
+		assert_eq!(holds(grace_ct), vec![(PortableHoldReason::ProxyDeposit, PROXY_DEPOSIT)]);
+		for (who, amount) in [
+			(HEIDI, PROXY_DEPOSIT),
+			(IVAN, PROXY_DEPOSIT),
+			(pure.clone(), PROXY_DEPOSIT_FACTOR),
+			(JUDY, ANNOUNCEMENT_DEPOSIT),
+			(LEO, MULTISIG_DEPOSIT),
+		] {
 			System::assert_has_event(Event::DepositRefunded { who, amount }.into());
 		}
 		// what no record explains is parked on Coretime under its own reason
@@ -214,7 +260,8 @@ fn migrate_one_account_per_case() {
 		let ah_sov_ct = to_ct(&out, &sibling_account(AH_PARA_ID));
 		assert_eq!(ah_sov_ct.free, CT_FREE_BUFFER);
 		assert_eq!(holds(ah_sov_ct), vec![(PortableHoldReason::UnattributedReserve, 40)]);
-		// the pure goes to Coretime whole, where its delegate keeps control
+		// the pure goes to Coretime whole, its part of the deposit free again, where its
+		// delegate keeps control
 		let pure_ct = to_ct(&out, &pure);
 		assert_eq!((pure_ct.free, holds(pure_ct)), (200, vec![]));
 		for who in [&ALICE, &para, &ah_sov, &sibl, &FRANK] {
@@ -318,8 +365,9 @@ fn init_indexes_hrmp_deposits() {
 #[test]
 fn init_indexes_proxy_deposits() {
 	new_test_ext().execute_with(|| {
-		// GIVEN a portable delegation, a non-portable one, a mixed one, and a pure proxy.
-		for who in [&GRACE, &HEIDI, &IVAN, &BOB] {
+		// GIVEN a portable delegation, a non-portable one, a mixed one, a pure proxy, a pure
+		// proxy that added a definition to its own set, and one that also manages a para.
+		for who in [&GRACE, &HEIDI, &IVAN, &BOB, &JUDY, &LEO] {
 			fund(who, 500);
 		}
 		add_proxy(&GRACE, &ALICE, ProxyType::NonTransfer);
@@ -327,10 +375,21 @@ fn init_indexes_proxy_deposits() {
 		add_proxy(&BOB, &ALICE, ProxyType::Staking);
 		add_proxy(&BOB, &ALICE, ProxyType::Any);
 		let pure = create_pure(&IVAN);
+		let grown_pure = create_pure(&JUDY);
+		fund(&grown_pure, 500);
+		add_proxy_proxied(&grown_pure, &ALICE, ProxyType::Staking);
+		let manager_pure = create_pure(&LEO);
+		fund(&manager_pure, 500);
+		register_para(FRANKS_PARA, &manager_pure);
+		add_proxy_proxied(&manager_pure, &ALICE, ProxyType::Staking);
+		assert_eq!(reserved(&manager_pure), PARA_DEPOSIT + PROXY_DEPOSIT_FACTOR);
 
 		// WHEN the index is built. THEN a portable or mixed set is a proxy deposit, a
-		// non-portable one a refund, and the pure's is under its creator.
-		assert_eq!(Migrator::init(), 4);
+		// non-portable one a refund, and a pure's a refund to whoever reserves it: the creator
+		// what creation took, the pure what its own change added, whatever else the pure
+		// reserves.
+		// 6 proxy sets and a para
+		assert_eq!(Migrator::init(), 7);
 		let expected = |who: &AccountId| {
 			let e = ExpectedReserves::<Test>::get(who);
 			(e.proxy, e.refund)
@@ -338,8 +397,13 @@ fn init_indexes_proxy_deposits() {
 		assert_eq!(expected(&GRACE), (PROXY_DEPOSIT, 0));
 		assert_eq!(expected(&HEIDI), (0, PROXY_DEPOSIT));
 		assert_eq!(expected(&BOB), (PROXY_DEPOSIT + PROXY_DEPOSIT_FACTOR, 0));
-		assert_eq!(expected(&IVAN), (PROXY_DEPOSIT, 0));
+		assert_eq!(expected(&IVAN), (0, PROXY_DEPOSIT));
 		assert_eq!(expected(&pure), (0, 0));
+		assert_eq!(expected(&JUDY), (0, PROXY_DEPOSIT));
+		assert_eq!(expected(&grown_pure), (0, PROXY_DEPOSIT_FACTOR));
+		assert_eq!(expected(&LEO), (0, PROXY_DEPOSIT));
+		assert_eq!(expected(&manager_pure), (0, PROXY_DEPOSIT_FACTOR));
+		assert_eq!(ExpectedReserves::<Test>::get(&manager_pure).registrar, PARA_DEPOSIT);
 	});
 }
 
@@ -702,17 +766,346 @@ fn accounts_stage_retries_a_block_whose_send_failed() {
 	});
 }
 
+/// The accounts stage reads every balance, and TI Correction burns only what the total issuance
+/// counts beyond them.
+#[test]
+fn ti_correction_burns_the_issuance_no_account_held() {
+	new_test_ext().execute_with(|| {
+		// GIVEN 2 accounts a block: accounts the stage withdraws, accounts it leaves for later
+		// stages, and issuance that no account holds on top.
+		Limits::<Test>::put(BlockLimits { items_per_xcm: 2, xcm_per_block: 1 });
+		fund(&ALICE, 100); // free balance
+		fund(&FRANK, 1_000); // a deposit, reserved
+		register_para(FRANKS_PARA, &FRANK);
+		fund(&BOB, 500); // a lock, which is part of the free balance
+		lock(&BOB, 200);
+		let pot = pallet_account(); // left for Sweep
+		fund(&pot, 100);
+		force_below_ed(&CHARLIE, ED - 1); // left for Sweep Dust
+		fund(&DAVE, 100); // the manager, left for Cool Off
+		Manager::<Test>::put(DAVE);
+		let balances = 100 + 1_000 + 500 + 100 + (ED - 1) + 100;
+		add_phantom_issuance();
+		assert_eq!(total_issuance(), balances + PHANTOM);
+
+		// WHEN the accounts stage runs. THEN it read every balance once, the lock not on top.
+		run_accounts_stage();
+		assert_eq!(
+			RcIssuanceAudit::<Test>::get(),
+			IssuanceAudit {
+				starting_issuance: balances + PHANTOM,
+				counted: balances,
+				finished: true
+			}
+		);
+
+		// WHEN TI Correction runs. THEN it burns the issuance no account held, and what is left
+		// is what the later stages handle.
+		run_ti_correction();
+		assert_eq!(burned_events(), vec![PHANTOM]);
+		assert_eq!(total_issuance(), 100 + (ED - 1) + 100);
+		let migrated = RcMigratedBalance::<Test>::get();
+		assert_eq!((migrated.kept, migrated.ti_corrected), (total_issuance(), PHANTOM));
+		assert!(!RcIssuanceAudit::<Test>::exists());
+	});
+}
+
+/// A rewind to `AccountsInit` starts the audit again, so no balance is counted twice.
+#[test]
+fn ti_correction_after_a_rewind_counts_each_balance_once() {
+	new_test_ext().execute_with(|| {
+		// GIVEN 2 accounts a block: accounts the stage withdraws, a pot it leaves, and issuance
+		// that no account holds.
+		Limits::<Test>::put(BlockLimits { items_per_xcm: 2, xcm_per_block: 1 });
+		for i in 0..4 {
+			fund(&account(i), 100);
+		}
+		fund(&pallet_account(), 100);
+		add_phantom_issuance();
+
+		// WHEN the stage starts and one block withdraws part of the accounts.
+		RcMigrationStage::<Test>::put(Stage::AccountsInit);
+		run_blocks(2);
+		assert!(matches!(
+			RcMigrationStage::<Test>::get(),
+			Stage::AccountsOngoing { last_key: Some(_) }
+		));
+
+		// AND the stage is set back to its init, as `force_set_stage` does, and runs to its end.
+		let issuance = total_issuance();
+		run_accounts_stage();
+
+		// THEN the second walk read each balance still on chain once.
+		assert_eq!(
+			RcIssuanceAudit::<Test>::get(),
+			IssuanceAudit {
+				starting_issuance: issuance,
+				counted: issuance - PHANTOM,
+				finished: true
+			}
+		);
+		run_ti_correction();
+		assert_eq!(burned_events(), vec![PHANTOM]);
+		assert_eq!(total_issuance(), 100);
+	});
+}
+
+/// A rewind into the middle of the walk is refused, since the audit would read the accounts the
+/// walk leaves here a second time. A rewind to the start of the walk is accepted.
+#[test]
+fn the_accounts_stage_can_only_be_rewound_to_the_start_of_its_walk() {
+	new_test_ext().execute_with(|| {
+		// GIVEN 2 accounts a block: accounts the stage withdraws, a pot it leaves, and issuance
+		// that no account holds.
+		Limits::<Test>::put(BlockLimits { items_per_xcm: 2, xcm_per_block: 1 });
+		for i in 0..4 {
+			fund(&account(i), 100);
+		}
+		fund(&pallet_account(), 100);
+		add_phantom_issuance();
+
+		// WHEN the accounts stage runs to its end and the migration is paused.
+		run_accounts_stage();
+		assert_ok!(Rc2Migrator::pause_migration(RuntimeOrigin::root()));
+
+		// THEN a rewind into the middle of the walk is refused.
+		assert_noop!(
+			Rc2Migrator::force_set_stage(
+				RuntimeOrigin::root(),
+				Stage::AccountsOngoing { last_key: Some(account(0)) }
+			),
+			Error::<Test>::AccountsWalkMidway
+		);
+
+		// WHEN the stage is rewound to the start of the walk instead, and runs to its end.
+		assert_ok!(Rc2Migrator::force_set_stage(
+			RuntimeOrigin::root(),
+			Stage::AccountsOngoing { last_key: None }
+		));
+		assert_ok!(Rc2Migrator::resume_migration(RuntimeOrigin::root()));
+		run_until(Stage::AccountsDone);
+
+		// THEN TI Correction burns only the issuance no account held.
+		run_ti_correction();
+		assert_eq!(burned_events(), vec![PHANTOM]);
+		assert_eq!(total_issuance(), 100);
+	});
+}
+
+/// A block whose send fails rolls back what it added to the audit with everything else.
+#[test]
+fn ti_correction_after_a_failed_send_counts_each_balance_once() {
+	new_test_ext().execute_with(|| {
+		// GIVEN 1 account a block, 3 accounts, and issuance that no account holds.
+		Limits::<Test>::put(BlockLimits { items_per_xcm: 1, xcm_per_block: 1 });
+		for who in [&ALICE, &BOB, &CHARLIE] {
+			fund(who, 100);
+		}
+		add_phantom_issuance();
+
+		// WHEN the stage starts and its first block withdraws one account.
+		RcMigrationStage::<Test>::put(Stage::AccountsInit);
+		run_blocks(2);
+		let audit = RcIssuanceAudit::<Test>::get();
+		assert_eq!(audit.counted, 100);
+
+		// AND the next block fails to send. THEN what it read is rolled back too.
+		SendFails::set(true);
+		run_blocks(1);
+		assert_eq!(RcIssuanceAudit::<Test>::get(), audit);
+
+		// WHEN the stage runs to its end with a working router, and TI Correction runs. THEN
+		// each balance was read once.
+		SendFails::set(false);
+		run_until(Stage::AccountsDone);
+		run_ti_correction();
+		assert_eq!(burned_events(), vec![PHANTOM]);
+		assert_eq!(total_issuance(), 0);
+	});
+}
+
+/// TI Correction relies on the stage machine to run it only after the walk has ended. A walk cut
+/// short, which only `force_set_stage` can cause, is a defensive failure.
+#[test]
+#[should_panic(expected = "Defensive failure has been triggered!")]
+fn ti_correction_after_a_walk_cut_short_is_a_defensive_failure() {
+	new_test_ext().execute_with(|| {
+		// GIVEN 1 account a block, 3 accounts, and issuance that no account holds.
+		Limits::<Test>::put(BlockLimits { items_per_xcm: 1, xcm_per_block: 1 });
+		for who in [&ALICE, &BOB, &CHARLIE] {
+			fund(who, 100);
+		}
+		add_phantom_issuance();
+
+		// WHEN one account is withdrawn and the stage is set past the rest, as
+		// `force_set_stage` can.
+		RcMigrationStage::<Test>::put(Stage::AccountsInit);
+		run_blocks(2);
+		assert!(!RcIssuanceAudit::<Test>::get().finished);
+
+		// THEN TI Correction fails its defensive check.
+		run_ti_correction();
+	});
+}
+
+/// When the accounts held more than the total issuance, there is nothing to burn.
+#[test]
+fn ti_correction_burns_nothing_when_accounts_hold_more_than_the_issuance() {
+	new_test_ext().execute_with(|| {
+		// GIVEN an account the stage withdraws, a pot it leaves, and a total issuance below
+		// what they hold.
+		fund(&ALICE, 100);
+		fund(&pallet_account(), 100);
+		pallet_balances::TotalIssuance::<Test>::mutate(|ti| *ti -= PHANTOM);
+
+		// WHEN the accounts stage and TI Correction run.
+		run_accounts_stage();
+		let issuance = total_issuance();
+		run_ti_correction();
+
+		// THEN the event reports both audit totals, nothing is burned, and the audit is gone.
+		System::assert_has_event(
+			Event::IssuanceCorrectionSkipped { starting_issuance: 200 - PHANTOM, counted: 200 }
+				.into(),
+		);
+		assert!(burned_events().is_empty());
+		assert_eq!(total_issuance(), issuance);
+		assert_eq!(RcMigratedBalance::<Test>::get().ti_corrected, 0);
+		assert!(!RcIssuanceAudit::<Test>::exists());
+	});
+}
+
+/// TI Correction never burns more than the maximum `schedule_migration` was given.
+#[test]
+fn ti_correction_burns_no_more_than_the_maximum() {
+	new_test_ext().execute_with(|| {
+		// GIVEN the accounts stage ran over a pot it leaves, with issuance that no account
+		// holds, and a maximum below that issuance.
+		fund(&pallet_account(), 100);
+		add_phantom_issuance();
+		MaxTiCorrection::<Test>::put(PHANTOM - 2);
+		run_accounts_stage();
+
+		// WHEN TI Correction runs. THEN it burns only the maximum, and reports the cap.
+		run_ti_correction();
+		assert_eq!(burned_events(), vec![PHANTOM - 2]);
+		System::assert_has_event(
+			Event::IssuanceCorrectionCapped { unheld: PHANTOM, max: PHANTOM - 2 }.into(),
+		);
+		assert_eq!(total_issuance(), 100 + 2);
+		assert_eq!(RcMigratedBalance::<Test>::get().ti_corrected, PHANTOM - 2);
+	});
+}
+
+#[test]
+fn the_manager_and_the_admin_can_change_the_maximum_ti_correction() {
+	new_test_ext().execute_with(|| {
+		Manager::<Test>::put(BOB);
+		MaxTiCorrection::<Test>::put(PHANTOM);
+
+		// WHEN another account tries to change it. THEN it is refused.
+		assert_noop!(
+			Rc2Migrator::set_max_ti_correction(RuntimeOrigin::signed(ALICE), 1),
+			BadOrigin
+		);
+
+		// WHEN the admin and then the manager change it. THEN each change is stored and reported.
+		assert_ok!(Rc2Migrator::set_max_ti_correction(RuntimeOrigin::signed(ADMIN), PHANTOM + 1));
+		System::assert_last_event(
+			Event::MaxTiCorrectionSet { old: PHANTOM, new: PHANTOM + 1 }.into(),
+		);
+		assert_ok!(Rc2Migrator::set_max_ti_correction(RuntimeOrigin::signed(BOB), PHANTOM + 2));
+		System::assert_last_event(
+			Event::MaxTiCorrectionSet { old: PHANTOM + 1, new: PHANTOM + 2 }.into(),
+		);
+		assert_eq!(MaxTiCorrection::<Test>::get(), PHANTOM + 2);
+	});
+}
+
+/// An account left behind stops the migration before the proxy stage removes the records a retry
+/// of it reads.
+#[test]
+fn accounts_done_pauses_when_an_account_was_not_withdrawn() {
+	new_test_ext().execute_with(|| {
+		// GIVEN the accounts stage at its end with one account not withdrawn, and a proxy set.
+		fund(&GRACE, 500); // delegator, the account left behind
+		add_proxy(&GRACE, &ALICE, ProxyType::NonTransfer);
+		RcMigrationStage::<Test>::put(Stage::AccountsDone);
+		AccountsNotWithdrawn::<Test>::put(1);
+
+		// WHEN the next blocks run. THEN the migration stands paused at `AccountsDone`, and the
+		// proxy records are untouched.
+		run_blocks(3);
+		assert_stage(Stage::AccountsDone);
+		assert!(Paused::<Test>::get());
+		System::assert_has_event(Event::MigrationPaused { stage: Stage::AccountsDone }.into());
+		assert_eq!(pallet_proxy::Proxies::<Test>::iter().count(), 1);
+
+		// WHEN the operator rewinds. THEN the stage runs again, the account leaves with its
+		// deposit attributed, and the migration goes on to the proxy stage.
+		hypothetically!({
+			assert_ok!(Rc2Migrator::force_set_stage(RuntimeOrigin::root(), Stage::AccountsInit));
+			assert_ok!(Rc2Migrator::resume_migration(RuntimeOrigin::root()));
+			// init, one block of withdrawals, the checkpoint
+			run_blocks(3);
+			assert_stage(Stage::ProxyInit);
+			assert!(!Paused::<Test>::get());
+			assert_eq!(
+				sent_call(0),
+				CtRuntimeCall::CtMigrator(CtMigratorCall::ReceiveAccounts {
+					accounts: vec![PortableAccount {
+						who: GRACE,
+						free: CT_FREE_BUFFER,
+						holds: vec![PortableHold {
+							reason: PortableHoldReason::ProxyDeposit,
+							amount: PROXY_DEPOSIT,
+						}]
+						.try_into()
+						.unwrap(),
+					}],
+				})
+			);
+		});
+
+		// WHEN the operator resumes instead. THEN the migration goes on without the account.
+		hypothetically!({
+			assert_ok!(Rc2Migrator::resume_migration(RuntimeOrigin::root()));
+			run_blocks(1);
+			assert_stage(Stage::ProxyInit);
+			assert_eq!(free(&GRACE), 500 - PROXY_DEPOSIT);
+		});
+	});
+}
+
+/// The count of accounts not withdrawn is of one run of the stage.
+#[test]
+fn accounts_init_starts_the_count_of_accounts_not_withdrawn_again() {
+	new_test_ext().execute_with(|| {
+		// GIVEN a count left by a run that was interrupted.
+		AccountsNotWithdrawn::<Test>::put(2);
+
+		// WHEN the stage starts again. THEN the count is 0.
+		RcMigrationStage::<Test>::put(Stage::AccountsInit);
+		run_blocks(1);
+		assert_eq!(AccountsNotWithdrawn::<Test>::get(), 0);
+	});
+}
+
 #[test]
 fn set_limits_checks_origin_and_range() {
 	new_test_ext().execute_with(|| {
 		let limits = BlockLimits { items_per_xcm: 2, xcm_per_block: 2 };
 		assert_noop!(Rc2Migrator::set_limits(RuntimeOrigin::signed(ALICE), limits), BadOrigin);
+		let max = Rc2Migrator::max_items_per_xcm();
 		for bad in [
 			BlockLimits { items_per_xcm: 0, ..limits },
 			BlockLimits { xcm_per_block: 0, ..limits },
-			BlockLimits { items_per_xcm: BlockLimits::MAX_ITEMS_PER_XCM + 1, ..limits },
-			// 98 * 17 = 1666 items, above the block limit
-			BlockLimits { items_per_xcm: BlockLimits::MAX_ITEMS_PER_XCM, xcm_per_block: 17 },
+			BlockLimits { items_per_xcm: max + 1, ..limits },
+			// one message more than the block limit holds
+			BlockLimits {
+				items_per_xcm: max,
+				xcm_per_block: BlockLimits::MAX_ITEMS_PER_BLOCK / max + 1,
+			},
 		] {
 			assert_noop!(
 				Rc2Migrator::set_limits(RuntimeOrigin::signed(ADMIN), bad),

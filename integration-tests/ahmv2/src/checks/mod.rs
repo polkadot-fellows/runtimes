@@ -26,8 +26,10 @@
 
 pub mod accounts;
 pub mod issuance;
+pub mod proxies;
 pub mod session;
 pub mod sweep;
+pub mod ti_correction;
 
 use crate::mock::Para;
 use frame_support::hypothetically;

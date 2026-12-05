@@ -22,17 +22,19 @@
 
 use crate::{
 	checks::{
-		accounts::AccountsChecker, issuance::IssuanceChecker, session::ValidatorsChecker,
-		sweep::SweepChecker, ParaMigrationCheck, RcMigrationCheck,
+		accounts::AccountsChecker, issuance::IssuanceChecker, proxies::ProxiesChecker,
+		session::ValidatorsChecker, sweep::SweepChecker, ti_correction::TiCorrectionChecker,
+		ParaMigrationCheck, RcMigrationCheck,
 	},
 	mock::*,
 };
 use codec::Encode;
+use cumulus_pallet_parachain_system::MaxDmpMessageLenOf;
 use cumulus_primitives_core::UpwardMessage;
-use frame_support::assert_ok;
+use frame_support::{assert_ok, traits::Get};
 use network::constants::{system_parachain, time::MINUTES};
 use pallet_message_queue::Event::{Processed, ProcessingFailed};
-use pallet_rc2_migrator::MigrationStage as RcStage;
+use pallet_rc2_migrator::{BlockLimits, MigrationStage as RcStage};
 use sp_io::TestExternalities;
 use xcm::{latest::prelude::*, VersionedXcm};
 
@@ -176,6 +178,8 @@ fn run_handshake(rc: &mut TestExternalities, ct: &mut TestExternalities) -> Vec<
 			start,
 			WARM_UP,
 			COOL_OFF,
+			// the handshake never reaches TI Correction
+			0,
 		));
 
 		next_block_rc();
@@ -201,7 +205,14 @@ fn run_handshake(rc: &mut TestExternalities, ct: &mut TestExternalities) -> Vec<
 }
 
 /// The checkers of every stage, run on each chain before and after the migration.
-type Checks = (AccountsChecker, ValidatorsChecker, SweepChecker, IssuanceChecker);
+type Checks = (
+	AccountsChecker,
+	ProxiesChecker,
+	ValidatorsChecker,
+	SweepChecker,
+	IssuanceChecker,
+	TiCorrectionChecker,
+);
 
 /// The migration, driven end to end over live Relay Chain, Coretime and Asset Hub state, with the
 /// checks of every stage run before and after.
@@ -326,4 +337,12 @@ fn ump_outcome(para: u32) -> Option<bool> {
 		}
 	}
 	None
+}
+
+/// The soft limit on a message is below what the message queue of each receiving chain takes.
+#[test]
+fn the_soft_message_limit_is_below_what_the_receiving_chains_take() {
+	let ct = MaxDmpMessageLenOf::<network::ct::Runtime>::get();
+	let ah = MaxDmpMessageLenOf::<network::ah::Runtime>::get();
+	assert!(BlockLimits::MAX_XCM_SIZE < ct.min(ah));
 }
