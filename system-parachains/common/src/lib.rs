@@ -23,6 +23,7 @@ extern crate alloc;
 pub mod benchmarking;
 pub mod migrations;
 pub mod randomness;
+pub mod validator_collators;
 
 /// Extra runtime APIs.
 pub mod apis {

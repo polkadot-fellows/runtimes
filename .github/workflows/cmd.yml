@@ -18,9 +18,19 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       github-handles: ${{ steps.load-fellows.outputs.github-handles }}
+      command: ${{ steps.parse-command.outputs.command }}
     steps:
+      - name: Parse command
+        id: parse-command
+        if: startsWith(github.event.comment.body, '/cmd')
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const match = /^\/cmd ([\s\w-:]+)$/.exec(context.payload.comment.body.trim());
+            core.setOutput('command', match?.[1] ?? '');
+
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Load fellows
         id: load-fellows
@@ -33,7 +43,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Add reaction to rejected comment
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -45,7 +55,7 @@ jobs:
             })
 
       - name: Comment PR (Rejected)
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -62,7 +72,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Add reaction to triggered comment
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -78,11 +88,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Clean previous comments
         if: ${{ startsWith(github.event.comment.body, '/cmd') && contains(github.event.comment.body, '--clean') && contains(format(',{0},', needs.fellows.outputs.github-handles), format(',{0},', github.event.sender.login)) }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -114,19 +124,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Get command
-        uses: actions-ecosystem/action-regex-match@v2
-        id: get-pr-comment
-        with:
-          text: ${{ github.event.comment.body }}
-          regex: '^(\/cmd )([\s\w-:]+)$'
+        uses: actions/checkout@v7
 
       - name: Save output of help
         id: help
         env:
-          CMD: ${{ steps.get-pr-comment.outputs.group2 }} # to avoid "" around the command
+          CMD: ${{ needs.fellows.outputs.command }} # to avoid "" around the command
         run: |
           echo 'help<<EOF' >> $GITHUB_OUTPUT
           sudo apt install python3
@@ -134,7 +137,7 @@ jobs:
           echo 'EOF' >> $GITHUB_OUTPUT
 
       - name: Comment PR (Help)
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -152,7 +155,7 @@ jobs:
             })
 
       - name: Add confused reaction on failure
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         if: ${{ failure() }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -165,7 +168,7 @@ jobs:
             })
 
       - name: Add 👍 reaction on success
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         if: ${{ !failure() }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -199,7 +202,7 @@ jobs:
       - name: Get PR Branch Name and Repo
         if: steps.check-pr.outcome == 'success'
         id: get-pr
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const pr = await github.rest.pulls.get({
@@ -229,13 +232,6 @@ jobs:
     if: ${{ startsWith(github.event.comment.body, '/cmd') && !contains(github.event.comment.body, '--help') && contains(format(',{0},', needs.fellows.outputs.github-handles), format(',{0},', github.event.sender.login)) }}
     runs-on: ${{ startsWith(github.event.comment.body, '/cmd bench') && 'benchmark' || 'self-hosted' }}
     steps:
-      - name: Get command
-        uses: actions-ecosystem/action-regex-match@v2
-        id: get-pr-comment
-        with:
-          text: ${{ github.event.comment.body }}
-          regex: '^(\/cmd )([\s\w-:]+)$'
-
       - name: Build workflow link
         if:  ${{ !contains(github.event.comment.body, '--quiet') }}
         id: build-link
@@ -259,7 +255,7 @@ jobs:
 
       - name: Comment PR (Start)
         if:  ${{ !contains(github.event.comment.body, '--quiet') }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -269,17 +265,17 @@ jobs:
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: `Command "${{ steps.get-pr-comment.outputs.group2 }}" has started 🚀 [See logs here](${job_url})`
+              body: `Command "${{ needs.fellows.outputs.command }}" has started 🚀 [See logs here](${job_url})`
             })
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ needs.get-pr-branch.outputs.repo }}
           ref: ${{ needs.get-pr-branch.outputs.pr-branch }}
 
       - name: Install updates and dependencies
-        if: startsWith(steps.get-pr-comment.outputs.group2, 'bench')
+        if: startsWith(needs.fellows.outputs.command, 'bench')
         run: .github/install-deps.sh
 
       - name: Set rust version via common env file
@@ -287,7 +283,7 @@ jobs:
 
       - name: Install nightly toolchain
         uses: dtolnay/rust-toolchain@master
-        if: startsWith(steps.get-pr-comment.outputs.group2, 'fmt')
+        if: startsWith(needs.fellows.outputs.command, 'fmt')
         with:
           targets: "wasm32v1-none"
           components: "rust-src, rustfmt"
@@ -295,14 +291,14 @@ jobs:
 
       - name: Install stable toolchain
         uses: dtolnay/rust-toolchain@master
-        if: startsWith(steps.get-pr-comment.outputs.group2, 'bench')
+        if: startsWith(needs.fellows.outputs.command, 'bench')
         with:
           targets: "wasm32v1-none"
           components: "rust-src, rustfmt"
           toolchain: "${{env.RUST_STABLE_VERSION}}"
 
       - name: Download frame-omni-bencher
-        if: startsWith(steps.get-pr-comment.outputs.group2, 'bench')
+        if: startsWith(needs.fellows.outputs.command, 'bench')
         run: |
           curl --connect-timeout 10 --max-time 300 --retry 5 --retry-delay 10 --retry-max-time 600 -sL https://github.com/paritytech/polkadot-sdk/releases/download/$FRAME_OMNI_BENCHER_RELEASE_VERSION/frame-omni-bencher -o frame-omni-bencher
           chmod +x ./frame-omni-bencher
@@ -311,11 +307,11 @@ jobs:
         shell: bash
 
       - name: Install dependencies for bench
-        if: startsWith(steps.get-pr-comment.outputs.group2, 'bench')
+        if: startsWith(needs.fellows.outputs.command, 'bench')
         run: cargo install subweight --locked
 
       - name: Install dependencies for fmt
-        if: startsWith(steps.get-pr-comment.outputs.group2, 'fmt')
+        if: startsWith(needs.fellows.outputs.command, 'fmt')
         run: |
           cargo install taplo-cli --version ${{ env.TAPLO_VERSION }}
           cargo install zepter --version ${{ env.ZEPTER_VERSION }} --locked -q && zepter --version
@@ -323,7 +319,7 @@ jobs:
       - name: Run cmd
         id: cmd
         env:
-          CMD: ${{ steps.get-pr-comment.outputs.group2 }} # to avoid "" around the command
+          CMD: ${{ needs.fellows.outputs.command }} # to avoid "" around the command
           PR_BRANCH: ${{ needs.get-pr-branch.outputs.pr-branch }}
         run: |
           echo "github.ref: ${{ github.ref }}"
@@ -338,7 +334,7 @@ jobs:
         env:
           PR_BRANCH: ${{ needs.get-pr-branch.outputs.pr-branch }}
           GH_ACTOR: ${{ github.actor }}
-          CMD: ${{ steps.get-pr-comment.outputs.group2 }}
+          CMD: ${{ needs.fellows.outputs.command }}
         run: |
           if [ -n "$(git status --porcelain)" ]; then
             git config --local user.email "action@github.com"
@@ -355,7 +351,7 @@ jobs:
 
       - name: Run Subweight
         id: subweight
-        if: startsWith(steps.get-pr-comment.outputs.group2, 'bench')
+        if: startsWith(needs.fellows.outputs.command, 'bench')
         shell: bash
         env:
           PR_BRANCH: ${{ needs.get-pr-branch.outputs.pr-branch }}
@@ -379,7 +375,7 @@ jobs:
 
       - name: Comment PR (End)
         if: ${{ !failure() && !contains(github.event.comment.body, '--quiet') }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           SUBWEIGHT: '${{ steps.subweight.outputs.result }}'
         with:
@@ -396,12 +392,12 @@ jobs:
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: `Command "${{ steps.get-pr-comment.outputs.group2 }}" has finished ✅ [See logs here](${runUrl})${subweightCollapsed}`
+              body: `Command "${{ needs.fellows.outputs.command }}" has finished ✅ [See logs here](${runUrl})${subweightCollapsed}`
             })
 
       - name: Comment PR (Failure)
         if: ${{ failure() && !contains(github.event.comment.body, '--quiet') }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -410,11 +406,11 @@ jobs:
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: `Command "${{ steps.get-pr-comment.outputs.group2 }}" has failed ❌! [See logs here](${jobUrl})`
+              body: `Command "${{ needs.fellows.outputs.command }}" has failed ❌! [See logs here](${jobUrl})`
             })
 
       - name: Add 😕 reaction on failure
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         if: ${{ failure() }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -427,7 +423,7 @@ jobs:
             })
 
       - name: Add 👍 reaction on success
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         if: ${{ !failure() }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}

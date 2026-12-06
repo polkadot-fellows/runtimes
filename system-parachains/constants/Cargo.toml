@@ -11,6 +11,7 @@ license.workspace = true
 array-bytes = { workspace = true }
 smallvec = { workspace = true }
 
+authority-discovery-primitives = { workspace = true }
 frame-support = { workspace = true }
 kusama-runtime-constants = { workspace = true }
 pallet-revive = { workspace = true }
@@ -25,6 +26,7 @@ xcm = { workspace = true }
 [features]
 default = ["std"]
 std = [
+	"authority-discovery-primitives/std",
 	"frame-support/std",
 	"kusama-runtime-constants/std",
 	"pallet-revive/std",

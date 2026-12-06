@@ -1918,6 +1918,8 @@ pub type TxExtension = (
 pub mod migrations {
 	use super::*;
 
+	pub mod stale_dmp_queues;
+
 	frame_support::parameter_types! {
 		pub const ElectionProviderMultiPhaseName: &'static str = "ElectionProviderMultiPhase";
 	}
@@ -2011,6 +2013,7 @@ pub mod migrations {
 	/// Unreleased migrations. Add new ones here:
 	pub type Unreleased =
 		(RemoveElectionProviderMultiPhasePallet, DrainLegacyTreasuryToAccumulationAccount);
+		(RemoveElectionProviderMultiPhasePallet, stale_dmp_queues::RemoveStaleDmpQueues);
 
 	/// All migrations that will run on the next runtime upgrade.
 	pub type SingleBlockMigrations = Unreleased;
