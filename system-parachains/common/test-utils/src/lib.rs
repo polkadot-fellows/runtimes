@@ -278,6 +278,8 @@ where
 	assert_ok!(Balances::<Runtime>::mint_into(&accumulation_account, ed));
 	assert_ok!(Balances::<Runtime>::mint_into(&staking_pot, ed));
 	let issuance_before = Balances::<Runtime>::total_issuance();
+	let accumulated_before = Balances::<Runtime>::balance(&accumulation_account);
+	let pot_before = Balances::<Runtime>::balance(&staking_pot);
 	let (fee, tip) = (ed * 100u32.into(), ed * 10u32.into());
 
 	// WHEN a fee and a tip are paid
@@ -286,7 +288,7 @@ where
 	);
 
 	// THEN the fee accumulates for the DAP and the tip goes to the collators
-	assert_eq!(Balances::<Runtime>::balance(&accumulation_account), ed + fee);
-	assert_eq!(Balances::<Runtime>::balance(&staking_pot), ed + tip);
+	assert_eq!(Balances::<Runtime>::balance(&accumulation_account), accumulated_before + fee);
+	assert_eq!(Balances::<Runtime>::balance(&staking_pot), pot_before + tip);
 	assert_eq!(Balances::<Runtime>::total_issuance(), issuance_before + fee + tip);
 }
