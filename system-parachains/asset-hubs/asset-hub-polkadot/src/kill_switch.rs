@@ -223,8 +223,7 @@ impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameO
 		use dynamic_params::kill_switch::*;
 
 		let o = match <EnsureRoot<AccountId> as EnsureOrigin<_>>::try_origin(o) {
-			Ok(_) =>
-				return Ok(PauseRight { level: ROOT_LEVEL, duration: None, renewable: false }),
+			Ok(_) => return Ok(PauseRight { level: ROOT_LEVEL, duration: None, renewable: false }),
 			Err(o) => o,
 		};
 		let o = match <FellowshipVoice as EnsureOrigin<_>>::try_origin(o) {
