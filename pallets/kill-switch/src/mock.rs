@@ -193,7 +193,7 @@ pub const FELLOWS_DURATION: u64 = 20;
 pub const COOLDOWN: u64 = 30;
 
 /// Bots, two fast tracks, the Fellowship and Root, like a runtime would set it up. The three low
-/// levels can only pause groups.
+/// levels can only pause groups. The Fellowship can renew its own pauses.
 pub struct PauseOrigin;
 impl EnsureOriginWithArg<RuntimeOrigin, TargetOf<Test>> for PauseOrigin {
 	type Success = PauseRight<u64>;
@@ -203,7 +203,7 @@ impl EnsureOriginWithArg<RuntimeOrigin, TargetOf<Test>> for PauseOrigin {
 		target: &TargetOf<Test>,
 	) -> Result<Self::Success, RuntimeOrigin> {
 		let o = match <EnsureRoot<u64> as EnsureOrigin<_>>::try_origin(o) {
-			Ok(_) => return Ok(PauseRight { level: ROOT_LEVEL, duration: None }),
+			Ok(_) => return Ok(PauseRight { level: ROOT_LEVEL, duration: None, renewable: false }),
 			Err(o) => o,
 		};
 		let raw: Result<RawOrigin<u64>, _> = o.clone().into();
@@ -217,7 +217,9 @@ impl EnsureOriginWithArg<RuntimeOrigin, TargetOf<Test>> for PauseOrigin {
 		if right.0 < FELLOWS_LEVEL && matches!(target, Target::Call(_)) {
 			return Err(o);
 		}
-		Ok(PauseRight { level: right.0, duration: Some(right.1) })
+		// The Fellowship can also lift pauses, so it can keep its own going.
+		let renewable = right.0 == FELLOWS_LEVEL;
+		Ok(PauseRight { level: right.0, duration: Some(right.1), renewable })
 	}
 
 	#[cfg(feature = "runtime-benchmarks")]

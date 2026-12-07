@@ -35,12 +35,15 @@
 //! or raises lasts. For example bots, then a fast Fellowship track, then a slower one with more
 //! support, then the full Fellowship, then Root. A pause can only be raised by a higher level, so
 //! every level acts on a pause at most once, and nobody can keep a pause going by running the same
-//! step again. Raising moves the end to the new level's duration from now, but never earlier.
+//! step again. Raising moves the end to the new level's duration from now, but never earlier. A
+//! [`PauseRight`] can be `renewable`, then it can also take over a pause of its own level, to keep
+//! it going. That's meant for the levels that can also lift pauses.
 //!
 //! A pause that runs out by itself puts the target on a cooldown for [`Config::Cooldown`]: until
 //! then only a level higher than the highest the pause reached can pause it again. Otherwise a
-//! timeout would mean nothing, the same step could just start over. A pause that is lifted with
-//! [`Call::unpause`] leaves no cooldown, that was a decision, not a timeout.
+//! timeout would mean nothing, the same step could just start over. A pause lifted with
+//! [`Call::unpause`] puts the levels below whoever lifted it on the same cooldown, so they can't
+//! just pause it again against that decision.
 //!
 //! The runtime decides in [`Config::PauseOrigin`] which levels can pause which targets. Letting
 //! the low levels pause only groups keeps a group on cooldown from being paused call by call.
@@ -132,6 +135,8 @@ pub struct PauseRight<BlockNumber> {
 	/// How long a pause it starts or raises lasts. `None` means until someone unpauses it.
 	/// Zero means it can't pause anything right now.
 	pub duration: Option<BlockNumber>,
+	/// Whether it can also take over a pause of its own level, to keep it going.
+	pub renewable: bool,
 }
 
 /// The groups of calls a runtime lets governance pause.
@@ -279,10 +284,11 @@ pub mod pallet {
 	pub enum Event<T: Config> {
 		/// A target was paused.
 		Paused { target: TargetOf<T>, level: Level, until: Option<BlockNumberOf<T>> },
-		/// A higher level took over a pause.
+		/// A higher level took over a pause, or a renewable one renewed its own.
 		Raised { target: TargetOf<T>, level: Level, until: Option<BlockNumberOf<T>> },
-		/// A pause was ended early.
-		Unpaused { target: TargetOf<T> },
+		/// A pause was ended early by `level`. Until `cooldown_until`, only `level` or higher can
+		/// pause the target again.
+		Unpaused { target: TargetOf<T>, level: Level, cooldown_until: BlockNumberOf<T> },
 		/// A pause ran out and its calls work again. Until `cooldown_until`, only a level above
 		/// `level` can pause the target again.
 		Expired { target: TargetOf<T>, level: Level, cooldown_until: BlockNumberOf<T> },
@@ -359,7 +365,8 @@ pub mod pallet {
 			let until = right.duration.map(|duration| now.saturating_add(duration));
 
 			if let Some(mut pause) = Pauses::<T>::get(&target) {
-				ensure!(right.level > pause.level, Error::<T>::AlreadyPaused);
+				let renews = right.renewable && right.level == pause.level;
+				ensure!(right.level > pause.level || renews, Error::<T>::AlreadyPaused);
 				// Never earlier than it already ends, and open ended stays open ended.
 				let until = match (pause.until, until) {
 					(Some(current), Some(new)) => Some(current.max(new)),
@@ -383,7 +390,7 @@ pub mod pallet {
 
 		/// End a pause early. The origin's level has to be at least the pause's.
 		///
-		/// This leaves no cooldown, so the target can be paused again right away.
+		/// The levels below the origin's can't pause the target again for [`Config::Cooldown`].
 		#[pallet::call_index(1)]
 		#[pallet::weight(T::WeightInfo::unpause())]
 		pub fn unpause(origin: OriginFor<T>, target: TargetOf<T>) -> DispatchResult {
@@ -395,8 +402,9 @@ pub mod pallet {
 				Self::unschedule_expiry(pause.id);
 			}
 			Self::lift(&target, &pause);
+			let cooldown_until = Self::start_cooldown(&target, level.saturating_sub(1));
 
-			Self::deposit_event(Event::Unpaused { target });
+			Self::deposit_event(Event::Unpaused { target, level, cooldown_until });
 			Ok(())
 		}
 	}
@@ -510,18 +518,26 @@ impl<T: Config> Pallet<T> {
 	/// the expiry list.
 	pub(crate) fn do_expire(target: &TargetOf<T>, pause: &PauseInfo<T>) {
 		Self::lift(target, pause);
-		let now = T::BlockNumberProvider::current_block_number();
-		let cooldown_until = now.saturating_add(T::Cooldown::get());
-		if !T::Cooldown::get().is_zero() {
-			// Any cooldown still running was of a lower level, this pause had to get past it.
-			let cooldown = CooldownInfo { level: pause.level, until: cooldown_until };
-			Cooldowns::<T>::insert(target, cooldown);
-		}
+		let cooldown_until = Self::start_cooldown(target, pause.level);
 		Self::deposit_event(Event::Expired {
 			target: target.clone(),
 			level: pause.level,
 			cooldown_until,
 		});
+	}
+
+	/// Puts `target` on cooldown: until [`Config::Cooldown`] from now, only levels above `level`
+	/// can pause it. Returns when it ends.
+	///
+	/// Any cooldown still running is replaced. It was of a lower level, since the pause that just
+	/// ended had to get past it, and whoever lifted it had to be at least the pause's level.
+	fn start_cooldown(target: &TargetOf<T>, level: Level) -> BlockNumberOf<T> {
+		let now = T::BlockNumberProvider::current_block_number();
+		let until = now.saturating_add(T::Cooldown::get());
+		if !T::Cooldown::get().is_zero() {
+			Cooldowns::<T>::insert(target, CooldownInfo { level, until });
+		}
+		until
 	}
 
 	/// Moves the end of `pause` to `until`. `None` takes it off the expiry list.

@@ -26,10 +26,11 @@
 //! | 4 | the Fellowship's voice | `FellowshipPauseDuration`, 7 days | anything |
 //! | 255 | Root | until it's lifted | anything |
 //!
-//! A pause can only be raised by a higher level, so every step acts on a pause once. When a pause
-//! runs out, levels up to the highest it reached can't pause the same target again for
-//! `Cooldown`, 7 days. The fast tracks only pause groups, so a group on cooldown can't be paused
-//! call by call.
+//! A pause can only be raised by a higher level, so every step acts on a pause once. The
+//! Fellowship can also renew its own pause, to keep it going for a fix that takes longer than a
+//! week. When a pause runs out, levels up to the highest it reached can't pause the same target
+//! again for `Cooldown`, 7 days. When a pause is lifted, the levels below whoever lifted it can't
+//! either. The fast tracks only pause groups, so a group on cooldown can't be paused call by call.
 //!
 //! The Fellowship's voice and Root can lift a pause up to their level. The bots and the fast
 //! tracks can't lift anything. Nothing but the kill switch can pause or unpause through tx-pause.
@@ -222,7 +223,8 @@ impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameO
 		use dynamic_params::kill_switch::*;
 
 		let o = match <EnsureRoot<AccountId> as EnsureOrigin<_>>::try_origin(o) {
-			Ok(_) => return Ok(PauseRight { level: ROOT_LEVEL, duration: None }),
+			Ok(_) =>
+				return Ok(PauseRight { level: ROOT_LEVEL, duration: None, renewable: false }),
 			Err(o) => o,
 		};
 		let o = match <FellowshipVoice as EnsureOrigin<_>>::try_origin(o) {
@@ -230,6 +232,9 @@ impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameO
 				return Ok(PauseRight {
 					level: FELLOWSHIP_LEVEL,
 					duration: Some(FellowshipPauseDuration::get()),
+					// It can also lift pauses, so it can keep its own going for a fix that takes
+					// longer than a week.
+					renewable: true,
 				}),
 			Err(o) => o,
 		};
@@ -245,7 +250,7 @@ impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameO
 			// `level` only gives back one of `TRACK_LEVELS`.
 			_ => WidePauseDuration::get(),
 		};
-		Ok(PauseRight { level, duration: Some(duration) })
+		Ok(PauseRight { level, duration: Some(duration), renewable: false })
 	}
 
 	/// The Fellowship's voice, so the pause has an end and goes through the expiry list.
