@@ -209,7 +209,13 @@ fn every_level_raises_the_pause_once() {
 			pause_of(transfers()),
 			Some((FELLOWSHIP_LEVEL, Some(30 + FellowshipPauseDuration::get())))
 		);
-		assert_noop!(KillSwitch::pause(fellowship(), transfers()), Error::<Runtime>::AlreadyPaused);
+		// The Fellowship can renew its own, for a fix that takes longer than a week.
+		set_relay_block(40);
+		assert_ok!(KillSwitch::pause(fellowship(), transfers()));
+		assert_eq!(
+			pause_of(transfers()),
+			Some((FELLOWSHIP_LEVEL, Some(40 + FellowshipPauseDuration::get())))
+		);
 
 		assert_ok!(KillSwitch::pause(root(), transfers()));
 		assert_eq!(pause_of(transfers()), Some((ROOT_LEVEL, None)));
@@ -243,6 +249,13 @@ fn only_the_fellowship_and_root_lift_pauses() {
 		}
 		assert_ok!(KillSwitch::unpause(fellowship(), transfers()));
 		assert!(!is_filtered(asset_transfer()));
+		// The bots and the fast tracks can't pause it again against that.
+		for level in [BOT_LEVEL, FAST_LEVEL, WIDE_LEVEL] {
+			assert_noop!(
+				KillSwitch::pause(track(level), transfers()),
+				Error::<Runtime>::CoolingDown
+			);
+		}
 
 		// Not one Root started.
 		assert_ok!(KillSwitch::pause(root(), transfers()));

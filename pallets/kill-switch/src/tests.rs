@@ -164,7 +164,6 @@ fn every_level_raises_a_pause_once() {
 		RelayBlock::set(10);
 		assert_ok!(KillSwitch::pause(fellows(), transfer()));
 		assert_eq!(pause_of(transfer()), Some((FELLOWS_LEVEL, Some(10 + FELLOWS_DURATION))));
-		assert_noop!(KillSwitch::pause(fellows(), transfer()), Error::<Test>::AlreadyPaused);
 		assert_eq!(queue(), vec![(10 + FELLOWS_DURATION, 0)]);
 
 		// Root makes it open ended.
@@ -339,17 +338,87 @@ fn zero_cooldown_means_none() {
 }
 
 #[test]
-fn unpause_leaves_no_cooldown() {
+fn unpause_cools_down_the_levels_below() {
 	new_test_ext().execute_with(|| {
 		assert_ok!(KillSwitch::pause(fast(), transfer()));
 		assert_ok!(KillSwitch::unpause(fellows(), transfer()));
 		assert!(transfer_works());
 		assert!(Expiries::<Test>::get().is_empty());
-		System::assert_has_event(Event::Unpaused { target: transfer() }.into());
+		let cooldown_until = 1 + COOLDOWN;
+		System::assert_has_event(
+			Event::Unpaused { target: transfer(), level: FELLOWS_LEVEL, cooldown_until }.into(),
+		);
 
-		assert!(Cooldowns::<Test>::get(transfer()).is_none());
+		// Nobody below the Fellowship can pause it again against that decision.
+		for origin in [bot(), fast(), wide()] {
+			assert_noop!(KillSwitch::pause(origin, transfer()), Error::<Test>::CoolingDown);
+		}
+		// The Fellowship itself can.
+		assert_ok!(KillSwitch::pause(fellows(), transfer()));
+		assert_ok!(KillSwitch::unpause(fellows(), transfer()));
+
+		RelayBlock::set(cooldown_until);
 		assert_ok!(KillSwitch::pause(bot(), transfer()));
 		assert_ok!(KillSwitch::do_try_state());
+	});
+}
+
+#[test]
+fn root_unpause_cools_down_the_fellowship() {
+	new_test_ext().execute_with(|| {
+		assert_ok!(KillSwitch::pause(fellows(), transfer()));
+		assert_ok!(KillSwitch::unpause(root(), transfer()));
+		assert_eq!(
+			Cooldowns::<Test>::get(transfer()),
+			Some(CooldownInfo { level: ROOT_LEVEL - 1, until: 1 + COOLDOWN })
+		);
+		assert_noop!(KillSwitch::pause(fellows(), transfer()), Error::<Test>::CoolingDown);
+		assert_ok!(KillSwitch::pause(root(), transfer()));
+	});
+}
+
+#[test]
+fn fellowship_can_renew_its_own_pause() {
+	new_test_ext().execute_with(|| {
+		assert_ok!(KillSwitch::pause(fellows(), transfer()));
+		assert_eq!(queue(), vec![(1 + FELLOWS_DURATION, 0)]);
+
+		RelayBlock::set(15);
+		assert_ok!(KillSwitch::pause(fellows(), transfer()));
+		assert_eq!(pause_of(transfer()), Some((FELLOWS_LEVEL, Some(15 + FELLOWS_DURATION))));
+		assert_eq!(queue(), vec![(15 + FELLOWS_DURATION, 0)]);
+		System::assert_last_event(
+			Event::Raised {
+				target: transfer(),
+				level: FELLOWS_LEVEL,
+				until: Some(15 + FELLOWS_DURATION),
+			}
+			.into(),
+		);
+
+		// The old end passes without anything happening.
+		run_to_relay(1 + FELLOWS_DURATION);
+		assert!(!transfer_works());
+		run_to_relay(15 + FELLOWS_DURATION);
+		assert!(transfer_works());
+		assert_ok!(KillSwitch::do_try_state());
+	});
+}
+
+#[test]
+fn only_renewable_levels_renew() {
+	new_test_ext().execute_with(|| {
+		for (origin, target) in
+			[(bot(), transfer()), (fast(), burn()), (wide(), group(Group::Money))]
+		{
+			assert_ok!(KillSwitch::pause(origin.clone(), target.clone()));
+			assert_noop!(KillSwitch::pause(origin, target), Error::<Test>::AlreadyPaused);
+		}
+		assert_ok!(KillSwitch::pause(root(), group(Group::SetBalance)));
+		assert_noop!(
+			KillSwitch::pause(root(), group(Group::SetBalance)),
+			Error::<Test>::AlreadyPaused
+		);
 	});
 }
 
@@ -641,7 +710,7 @@ fn expiry_survives_ids_moving_on() {
 		RelayBlock::set(3);
 		assert_ok!(KillSwitch::pause(fellows(), call("burn")));
 		assert_ok!(KillSwitch::unpause(fellows(), transfer()));
-		assert_ok!(KillSwitch::pause(fast(), transfer()));
+		assert_ok!(KillSwitch::pause(fellows(), transfer()));
 		// The new pause of `transfer` got a new id.
 		assert_eq!(Pauses::<Test>::get(transfer()).unwrap().id, 2);
 
