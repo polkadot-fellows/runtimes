@@ -521,7 +521,14 @@ pub fn walk_migration(
 		};
 		probe_rc();
 
+		// Past its period the warm-up holds until a session starts.
 		set_block_number_rc(end_at - 1);
+		next_block_rc();
+		assert_eq!(rc_stage(), RcStage::WarmUp { end_at });
+		probe_rc();
+
+		// The harness runs no session, so one is made to start at the next block.
+		runtime_parachains::scheduler::SessionStartBlock::<RelayRuntime>::put(end_at + 1);
 		next_block_rc();
 		assert_eq!(rc_stage(), RcStage::AccountsInit);
 	});

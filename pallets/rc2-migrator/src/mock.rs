@@ -33,13 +33,14 @@ use migrator_types::PortableProxyType;
 use polkadot_parachain_primitives::primitives::{HrmpChannelId, Id as ParaId};
 use polkadot_runtime_common::paras_registrar;
 use runtime_parachains::{
-	configuration, dmp, hrmp as parachains_hrmp, origin as parachains_origin, paras, shared,
+	configuration, dmp, hrmp as parachains_hrmp, on_demand, origin as parachains_origin, paras,
+	scheduler, shared,
 };
 use scale_info::TypeInfo;
 use sp_runtime::{
 	traits::{AccountIdConversion, BlakeTwo256, Hash, IdentityLookup},
 	transaction_validity::TransactionPriority,
-	AccountId32, BuildStorage,
+	AccountId32, BuildStorage, FixedU128,
 };
 use xcm::prelude::*;
 
@@ -59,6 +60,8 @@ frame_support::construct_runtime! {
 		Dmp: dmp,
 		Hrmp: parachains_hrmp,
 		ParachainsOrigin: parachains_origin,
+		OnDemand: on_demand,
+		ParaScheduler: scheduler,
 		Registrar: paras_registrar,
 		Proxy: pallet_proxy,
 		Multisig: pallet_multisig,
@@ -313,6 +316,10 @@ parameter_types! {
 	pub static SendFails: bool = false;
 	/// Records the HRMP stage reads a block; tests lower it to shape the blocks.
 	pub static HrmpRecordsPerBlock: u32 = 200;
+	/// Blocks of a session in which the warm-up may end. No session ever starts in the mock
+	/// unless a test calls [`start_session_at`], so the default takes every block; tests of the
+	/// wait narrow it.
+	pub static WarmUpEndWindow: u64 = u64::MAX;
 
 	/// The mock wall clock, in milliseconds. Advanced by [`run_blocks`].
 	pub static MockNow: u64 = BLOCK_TIME_MS;
@@ -364,6 +371,22 @@ parameter_types! {
 	pub MockPot: AccountId = pallet_account();
 }
 
+parameter_types! {
+	pub const OnDemandPalletId: PalletId = PalletId(*b"py/ondmd");
+	pub TrafficDefaultValue: FixedU128 = FixedU128::from_u32(1);
+}
+
+impl on_demand::Config for Test {
+	type RuntimeEvent = RuntimeEvent;
+	type Currency = Balances;
+	type WeightInfo = on_demand::TestWeightInfo;
+	type TrafficDefaultValue = TrafficDefaultValue;
+	type MaxHistoricalRevenue = ConstU32<2>;
+	type PalletId = OnDemandPalletId;
+}
+
+impl scheduler::Config for Test {}
+
 impl pallet_rc2_migrator::Config for Test {
 	type RuntimeEvent = RuntimeEvent;
 	type SendXcm = RecordingRouter;
@@ -371,6 +394,7 @@ impl pallet_rc2_migrator::Config for Test {
 	type AhParaId = AhParaId;
 	type CtFreeBuffer = CtFreeBuffer;
 	type HrmpRecordsPerBlock = HrmpRecordsPerBlock;
+	type WarmUpEndWindow = WarmUpEndWindow;
 	type TimeProvider = MockTime;
 	type CtOrigin = EnsureSignedBy<CoretimeAccount, AccountId>;
 	type AdminOrigin = EnsureSignedBy<AdminAccount, AccountId>;
@@ -403,6 +427,7 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
 	SentXcm::set(vec![]);
 	SendFails::set(false);
 	HrmpRecordsPerBlock::set(200);
+	WarmUpEndWindow::set(u64::MAX);
 	MockNow::set(BLOCK_TIME_MS);
 
 	let storage = frame_system::GenesisConfig::<Test>::default().build_storage().unwrap();
@@ -428,6 +453,12 @@ pub fn run_blocks(n: u64) {
 		<Rc2Migrator as OnInitialize<u64>>::on_initialize(now);
 		MockNow::set(now.saturating_mul(BLOCK_TIME_MS));
 	}
+}
+
+/// Make `block` the first of a session, as the scheduler records it when the block before
+/// rotates the session.
+pub fn start_session_at(block: u64) {
+	scheduler::SessionStartBlock::<Test>::put(block);
 }
 
 /// The mock clock's current value.
