@@ -4,6 +4,12 @@ Changelog for the runtimes governed by the Polkadot Fellowship.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Bulletin Polkadot: set `RelayParentOffset` to 1. Collators build on the relay block one behind the relay chain tip, so a depth-1 relay chain fork does not discard parachain blocks. `UNINCLUDED_SEGMENT_CAPACITY` changes from 3 to 4 for the extra unincluded block. **Every Bulletin collator must run with `--authoring slot-based` before this upgrade is enacted**: the default lookahead collator does not support a non-zero offset and stops producing blocks after the upgrade ([#1408](https://github.com/polkadot-fellows/runtimes/pull/1408)).
+
 ## [2.7.1] 06.12.2026
 
 ### Added
