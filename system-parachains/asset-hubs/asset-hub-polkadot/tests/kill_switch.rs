@@ -16,24 +16,26 @@
 //! Runtime tests for the kill switch and the tx-pause instance behind it.
 
 use asset_hub_polkadot_runtime::{
-	kill_switch::{set_suggested_deposits, KillSwitchGroup},
-	xcm_config::{FellowshipLocation, XcmConfig},
-	AllPalletsWithoutSystem, Balances, KillSwitch, Runtime, RuntimeCall, RuntimeHoldReason,
-	RuntimeOrigin, SessionKeys, TxPause,
+	dynamic_params::kill_switch::{
+		BotPauseDuration, Cooldown, FastPauseDuration, FellowshipPauseDuration, WidePauseDuration,
+	},
+	kill_switch::{
+		KillSwitchGroup, BOT_LEVEL, FAST_LEVEL, FELLOWSHIP_LEVEL, ROOT_LEVEL, WIDE_LEVEL,
+	},
+	xcm_config::{FellowshipLocation, KillSwitchTracks, WaivedLocations, XcmConfig},
+	AllPalletsWithoutSystem, KillSwitch, Runtime, RuntimeCall, RuntimeOrigin, SessionKeys, TxPause,
 };
 use asset_test_utils::{ExtBuilder, RuntimeHelper};
 use authority_discovery_primitives::AuthorityId as AuthorityDiscoveryId;
 use cumulus_pallet_parachain_system::RelaychainDataProvider;
 use frame_support::{
 	assert_noop, assert_ok,
-	traits::{
-		fungible::{InspectHold, Mutate},
-		Contains, Hooks,
-	},
+	traits::{Contains, Get, Hooks},
 	weights::WeightMeter,
 };
-use pallet_kill_switch::{Pauses, Target, TargetOf};
+use pallet_kill_switch::{Error, Level, Pauses, Target, TargetOf};
 use parachains_common::{AccountId, AssetHubPolkadotAuraId as AuraId};
+use polkadot_runtime_constants::{system_parachain::COLLECTIVES_ID, xcm::body::KILL_SWITCH_INDEX};
 use sp_runtime::{
 	traits::{BlockNumberProvider, Dispatchable},
 	DispatchError,
@@ -47,7 +49,7 @@ const BOB: [u8; 32] = [2u8; 32];
 type TestRuntimeHelper = RuntimeHelper<Runtime, AllPalletsWithoutSystem>;
 
 fn test_ext() -> sp_io::TestExternalities {
-	ExtBuilder::<Runtime>::default()
+	let mut ext = ExtBuilder::<Runtime>::default()
 		.with_tracing()
 		.with_collators(vec![AccountId::from(ALICE)])
 		.with_session_keys(vec![(
@@ -60,15 +62,22 @@ fn test_ext() -> sp_io::TestExternalities {
 				),
 			},
 		)])
-		.build()
+		.build();
+	ext.execute_with(|| set_relay_block(1));
+	ext
 }
 
-/// Alice with enough for any deposit, with the kill switch turned on.
-fn funded_alice() -> AccountId {
-	set_suggested_deposits();
-	let alice = AccountId::from(ALICE);
-	assert_ok!(Balances::mint_into(&alice, 200_000 * UNITS));
-	alice
+fn set_relay_block(n: u32) {
+	RelaychainDataProvider::<Runtime>::set_block_number(n);
+}
+
+fn relay_block() -> u32 {
+	RelaychainDataProvider::<Runtime>::current_block_number()
+}
+
+/// Runs the kill switch's hook once, like a new block would.
+fn run_hook() {
+	KillSwitch::on_poll(1, &mut WeightMeter::new());
 }
 
 fn asset_transfer() -> RuntimeCall {
@@ -86,12 +95,28 @@ fn balance_transfer() -> RuntimeCall {
 	})
 }
 
-/// Whether the call filter stops `call` from `who`.
-fn is_filtered(call: RuntimeCall, who: &AccountId) -> bool {
-	match call.dispatch(TestRuntimeHelper::origin_of(who.clone())) {
+/// Whether the call filter stops `call` from Alice.
+fn is_filtered(call: RuntimeCall) -> bool {
+	match call.dispatch(TestRuntimeHelper::origin_of(AccountId::from(ALICE))) {
 		Ok(_) => false,
 		Err(e) => e.error == frame_system::Error::<Runtime>::CallFiltered.into(),
 	}
+}
+
+/// Where a kill switch track on Collectives sends from.
+fn track_location(level: u128) -> Location {
+	Location::new(
+		1,
+		[
+			Parachain(COLLECTIVES_ID),
+			Plurality { id: BodyId::Index(KILL_SWITCH_INDEX), part: BodyPart::Voice },
+			GeneralIndex(level),
+		],
+	)
+}
+
+fn track(level: Level) -> RuntimeOrigin {
+	pallet_xcm::Origin::Xcm(track_location(level.into())).into()
 }
 
 fn fellowship() -> RuntimeOrigin {
@@ -101,138 +126,230 @@ fn fellowship() -> RuntimeOrigin {
 	pallet_xcm::Origin::Xcm(voice).into()
 }
 
+fn root() -> RuntimeOrigin {
+	TestRuntimeHelper::root_origin()
+}
+
 fn group(group: KillSwitchGroup) -> TargetOf<Runtime> {
 	Target::Group(group)
 }
 
-fn held(who: &AccountId) -> u128 {
-	Balances::balance_on_hold(
-		&RuntimeHoldReason::KillSwitch(pallet_kill_switch::HoldReason::Pause),
-		who,
-	)
+fn transfers() -> TargetOf<Runtime> {
+	group(KillSwitchGroup::AssetTransfers)
+}
+
+fn single_call(pallet: &str, call: &str) -> TargetOf<Runtime> {
+	Target::Call((
+		pallet.as_bytes().to_vec().try_into().unwrap(),
+		call.as_bytes().to_vec().try_into().unwrap(),
+	))
+}
+
+/// The level and end of the pause of `target`.
+fn pause_of(target: TargetOf<Runtime>) -> Option<(Level, Option<u32>)> {
+	Pauses::<Runtime>::get(target).map(|pause| (pause.level, pause.until))
 }
 
 #[test]
-fn pausing_blocks_the_target_calls() {
+fn bots_pause_for_an_hour() {
 	test_ext().execute_with(|| {
-		let alice = funded_alice();
-		assert!(!is_filtered(asset_transfer(), &alice));
+		assert!(!is_filtered(asset_transfer()));
 
-		assert_ok!(KillSwitch::pause(
-			TestRuntimeHelper::origin_of(alice.clone()),
-			group(KillSwitchGroup::AssetTransfers)
-		));
+		assert_ok!(KillSwitch::pause(track(BOT_LEVEL), transfers()));
 
-		assert!(is_filtered(asset_transfer(), &alice));
+		assert!(is_filtered(asset_transfer()));
 		// Pool LP tokens too.
 		let lp_transfer = RuntimeCall::PoolAssets(pallet_assets::Call::transfer {
 			id: 0,
 			target: AccountId::from(BOB).into(),
 			amount: 1,
 		});
-		assert!(is_filtered(lp_transfer, &alice));
+		assert!(is_filtered(lp_transfer));
 		// Wrapping it doesn't help.
 		let batch =
 			RuntimeCall::Utility(pallet_utility::Call::batch_all { calls: vec![asset_transfer()] });
-		assert!(is_filtered(batch, &alice));
+		assert!(is_filtered(batch));
 		// Other calls still go through.
-		assert!(!is_filtered(balance_transfer(), &alice));
+		assert!(!is_filtered(balance_transfer()));
+
+		let hour = polkadot_runtime_constants::time::HOURS;
+		assert_eq!(BotPauseDuration::get(), hour);
+		assert_eq!(pause_of(transfers()), Some((BOT_LEVEL, Some(1 + hour))));
+	});
+}
+
+#[test]
+fn every_level_raises_the_pause_once() {
+	test_ext().execute_with(|| {
+		assert_ok!(KillSwitch::pause(track(BOT_LEVEL), transfers()));
+
+		set_relay_block(10);
+		assert_ok!(KillSwitch::pause(track(FAST_LEVEL), transfers()));
+		assert_eq!(pause_of(transfers()), Some((FAST_LEVEL, Some(10 + FastPauseDuration::get()))));
+		assert_noop!(
+			KillSwitch::pause(track(BOT_LEVEL), transfers()),
+			Error::<Runtime>::AlreadyPaused
+		);
+		assert_noop!(
+			KillSwitch::pause(track(FAST_LEVEL), transfers()),
+			Error::<Runtime>::AlreadyPaused
+		);
+
+		set_relay_block(20);
+		assert_ok!(KillSwitch::pause(track(WIDE_LEVEL), transfers()));
+		assert_eq!(pause_of(transfers()), Some((WIDE_LEVEL, Some(20 + WidePauseDuration::get()))));
+		assert_noop!(
+			KillSwitch::pause(track(WIDE_LEVEL), transfers()),
+			Error::<Runtime>::AlreadyPaused
+		);
+
+		set_relay_block(30);
+		assert_ok!(KillSwitch::pause(fellowship(), transfers()));
+		assert_eq!(
+			pause_of(transfers()),
+			Some((FELLOWSHIP_LEVEL, Some(30 + FellowshipPauseDuration::get())))
+		);
+		assert_noop!(KillSwitch::pause(fellowship(), transfers()), Error::<Runtime>::AlreadyPaused);
+
+		assert_ok!(KillSwitch::pause(root(), transfers()));
+		assert_eq!(pause_of(transfers()), Some((ROOT_LEVEL, None)));
+	});
+}
+
+#[test]
+fn tracks_only_pause_groups() {
+	test_ext().execute_with(|| {
+		let call = single_call("Balances", "transfer_allow_death");
+		for level in [BOT_LEVEL, FAST_LEVEL, WIDE_LEVEL] {
+			assert_noop!(KillSwitch::pause(track(level), call.clone()), DispatchError::BadOrigin);
+		}
+		assert_ok!(KillSwitch::pause(fellowship(), call));
+		assert!(is_filtered(balance_transfer()));
+		assert!(!is_filtered(asset_transfer()));
+	});
+}
+
+#[test]
+fn only_the_fellowship_and_root_lift_pauses() {
+	test_ext().execute_with(|| {
+		assert_ok!(KillSwitch::pause(track(WIDE_LEVEL), transfers()));
+		for origin in [
+			track(BOT_LEVEL),
+			track(FAST_LEVEL),
+			track(WIDE_LEVEL),
+			TestRuntimeHelper::origin_of(AccountId::from(ALICE)),
+		] {
+			assert_noop!(KillSwitch::unpause(origin, transfers()), DispatchError::BadOrigin);
+		}
+		assert_ok!(KillSwitch::unpause(fellowship(), transfers()));
+		assert!(!is_filtered(asset_transfer()));
+
+		// Not one Root started.
+		assert_ok!(KillSwitch::pause(root(), transfers()));
+		assert_noop!(KillSwitch::unpause(fellowship(), transfers()), Error::<Runtime>::LevelTooLow);
+		assert_ok!(KillSwitch::unpause(root(), transfers()));
+	});
+}
+
+#[test]
+fn a_pause_that_runs_out_cools_down() {
+	test_ext().execute_with(|| {
+		assert_ok!(KillSwitch::pause(track(BOT_LEVEL), transfers()));
+		assert_ok!(KillSwitch::pause(track(FAST_LEVEL), transfers()));
+		let until = pause_of(transfers()).unwrap().1.unwrap();
+
+		set_relay_block(until);
+		run_hook();
+		assert!(!is_filtered(asset_transfer()));
+
+		// Neither the bots nor the first track can start over.
+		for level in [BOT_LEVEL, FAST_LEVEL] {
+			assert_noop!(
+				KillSwitch::pause(track(level), transfers()),
+				Error::<Runtime>::CoolingDown
+			);
+		}
+		// The next track up can.
+		assert_ok!(KillSwitch::pause(track(WIDE_LEVEL), transfers()));
+		assert_ok!(KillSwitch::unpause(fellowship(), transfers()));
+
+		// After the cooldown, the bots can again.
+		set_relay_block(until + Cooldown::get());
+		assert_eq!(relay_block(), until + 7 * polkadot_runtime_constants::time::DAYS);
+		assert_ok!(KillSwitch::pause(track(BOT_LEVEL), transfers()));
+	});
+}
+
+#[test]
+fn only_the_three_tracks_are_tracks() {
+	test_ext().execute_with(|| {
+		for level in [BOT_LEVEL, FAST_LEVEL, WIDE_LEVEL] {
+			assert_eq!(KillSwitchTracks::level(&track_location(level.into())), Some(level));
+		}
+		// Not a level the tracks have.
+		for level in [0, 4, 255, 256] {
+			assert_eq!(KillSwitchTracks::level(&track_location(level)), None);
+			assert_noop!(
+				KillSwitch::pause(
+					pallet_xcm::Origin::Xcm(track_location(level)).into(),
+					transfers()
+				),
+				DispatchError::BadOrigin
+			);
+		}
+		// The same body on another chain, or without a level.
+		let elsewhere = Location::new(
+			1,
+			[
+				Parachain(2000),
+				Plurality { id: BodyId::Index(KILL_SWITCH_INDEX), part: BodyPart::Voice },
+				GeneralIndex(1),
+			],
+		);
+		let no_level = Location::new(
+			1,
+			[
+				Parachain(COLLECTIVES_ID),
+				Plurality { id: BodyId::Index(KILL_SWITCH_INDEX), part: BodyPart::Voice },
+			],
+		);
+		for location in [elsewhere, no_level] {
+			assert!(!KillSwitchTracks::contains(&location));
+		}
+		// A low Fellowship rank isn't a track either.
+		let rank_one = FellowshipLocation::get()
+			.pushed_with_interior(Plurality { id: BodyId::Technical, part: BodyPart::Voice })
+			.unwrap()
+			.pushed_with_interior(GeneralIndex(1))
+			.unwrap();
+		assert!(!KillSwitchTracks::contains(&rank_one));
+		assert_noop!(
+			KillSwitch::pause(pallet_xcm::Origin::Xcm(rank_one).into(), transfers()),
+			DispatchError::BadOrigin
+		);
+	});
+}
+
+#[test]
+fn tracks_dont_pay_for_xcm() {
+	test_ext().execute_with(|| {
+		for level in [BOT_LEVEL, FAST_LEVEL, WIDE_LEVEL] {
+			assert!(WaivedLocations::contains(&track_location(level.into())));
+		}
+		assert!(!WaivedLocations::contains(&track_location(4)));
 	});
 }
 
 #[test]
 fn xcm_transact_respects_pauses() {
 	test_ext().execute_with(|| {
-		let alice = funded_alice();
 		type SafeCallFilter = <XcmConfig as xcm_executor::Config>::SafeCallFilter;
 		assert!(SafeCallFilter::contains(&asset_transfer()));
 
-		assert_ok!(KillSwitch::pause(
-			TestRuntimeHelper::origin_of(alice),
-			group(KillSwitchGroup::AssetTransfers)
-		));
+		assert_ok!(KillSwitch::pause(track(BOT_LEVEL), transfers()));
 
 		assert!(!SafeCallFilter::contains(&asset_transfer()));
 		assert!(SafeCallFilter::contains(&balance_transfer()));
-	});
-}
-
-#[test]
-fn fellowship_can_slash_over_xcm() {
-	test_ext().execute_with(|| {
-		let alice = funded_alice();
-		let free = Balances::free_balance(&alice);
-		assert_ok!(KillSwitch::pause(
-			TestRuntimeHelper::origin_of(alice.clone()),
-			group(KillSwitchGroup::Psm)
-		));
-		assert_eq!(held(&alice), 10_000 * UNITS);
-
-		// Not just anyone.
-		assert_noop!(
-			KillSwitch::unpause(
-				TestRuntimeHelper::origin_of(AccountId::from(BOB)),
-				group(KillSwitchGroup::Psm),
-				true
-			),
-			DispatchError::BadOrigin
-		);
-
-		assert_ok!(KillSwitch::unpause(fellowship(), group(KillSwitchGroup::Psm), true));
-		assert_eq!(held(&alice), 0);
-		assert_eq!(Balances::free_balance(&alice), free - 10_000 * UNITS);
-	});
-}
-
-#[test]
-fn fellowship_settles_a_pause_that_ran_out() {
-	test_ext().execute_with(|| {
-		let alice = funded_alice();
-		let free = Balances::free_balance(&alice);
-		RelaychainDataProvider::<Runtime>::set_block_number(1);
-		assert_ok!(KillSwitch::pause(
-			TestRuntimeHelper::origin_of(alice.clone()),
-			group(KillSwitchGroup::Psm)
-		));
-		let pause = Pauses::<Runtime>::get(group(KillSwitchGroup::Psm)).unwrap();
-
-		// Nobody ends it, so it runs out.
-		RelaychainDataProvider::<Runtime>::set_block_number(pause.until.unwrap());
-		KillSwitch::on_poll(1, &mut WeightMeter::new());
-		assert!(Pauses::<Runtime>::get(group(KillSwitchGroup::Psm)).is_none());
-
-		// The deposit stays locked until the Fellowship looks at it.
-		assert_eq!(held(&alice), 10_000 * UNITS);
-		assert_eq!(KillSwitch::ended_pauses().len(), 1);
-		assert_noop!(
-			KillSwitch::settle(TestRuntimeHelper::origin_of(AccountId::from(BOB)), pause.id, false),
-			DispatchError::BadOrigin
-		);
-
-		assert_ok!(KillSwitch::settle(fellowship(), pause.id, false));
-		assert_eq!(held(&alice), 0);
-		assert_eq!(Balances::free_balance(&alice), free);
-		assert!(KillSwitch::ended_pauses().is_empty());
-	});
-}
-
-#[test]
-fn only_root_can_force_pause() {
-	test_ext().execute_with(|| {
-		assert_noop!(
-			KillSwitch::force_pause(fellowship(), group(KillSwitchGroup::Psm), None),
-			DispatchError::BadOrigin
-		);
-		assert_ok!(KillSwitch::force_pause(
-			TestRuntimeHelper::root_origin(),
-			group(KillSwitchGroup::Psm),
-			None
-		));
-		// And the Fellowship can't lift it.
-		assert_noop!(
-			KillSwitch::unpause(fellowship(), group(KillSwitchGroup::Psm), false),
-			DispatchError::BadOrigin
-		);
 	});
 }
 
@@ -243,88 +360,40 @@ fn only_the_kill_switch_drives_tx_pause() {
 			b"Balances".to_vec().try_into().unwrap(),
 			b"transfer_allow_death".to_vec().try_into().unwrap(),
 		);
-		assert_noop!(
-			TxPause::pause(TestRuntimeHelper::root_origin(), name),
-			DispatchError::BadOrigin
-		);
-	});
-}
-
-#[test]
-fn can_pause_a_single_call() {
-	test_ext().execute_with(|| {
-		let alice = funded_alice();
-		let call = Target::Call((
-			b"Balances".to_vec().try_into().unwrap(),
-			b"transfer_allow_death".to_vec().try_into().unwrap(),
-		));
-		assert_ok!(KillSwitch::pause(TestRuntimeHelper::origin_of(alice.clone()), call));
-
-		// Not in any group, so the plain call deposit.
-		assert_eq!(held(&alice), 10_000 * UNITS);
-		assert!(is_filtered(balance_transfer(), &alice));
-		assert!(!is_filtered(asset_transfer(), &alice));
-	});
-}
-
-#[test]
-fn single_calls_cost_at_least_their_group() {
-	test_ext().execute_with(|| {
-		set_suggested_deposits();
-		let name = |pallet: &str, call: &str| {
-			(
-				pallet.as_bytes().to_vec().try_into().unwrap(),
-				call.as_bytes().to_vec().try_into().unwrap(),
-			)
-		};
-		assert_eq!(KillSwitch::call_deposit(name("Psm", "mint")), Some(10_000 * UNITS));
-		assert_eq!(KillSwitch::call_deposit(name("PolkadotXcm", "execute")), Some(50_000 * UNITS));
-		assert_eq!(KillSwitch::call_deposit(name("Assets", "transfer")), Some(50_000 * UNITS));
+		assert_noop!(TxPause::pause(root(), name), DispatchError::BadOrigin);
 	});
 }
 
 #[test]
 fn lists_every_group() {
 	test_ext().execute_with(|| {
-		set_suggested_deposits();
 		let groups = KillSwitch::pause_groups();
 		assert_eq!(groups.len(), 4);
-		assert!(groups.iter().all(|info| !info.calls.is_empty() && info.deposit.is_some()));
+		assert!(groups.iter().all(|info| !info.calls.is_empty()));
 	});
 }
 
 #[test]
-fn ships_switched_off() {
-	test_ext().execute_with(|| {
-		let alice = AccountId::from(ALICE);
-		assert_ok!(Balances::mint_into(&alice, 200_000 * UNITS));
-
-		assert!(KillSwitch::pause_groups().iter().all(|info| info.deposit.is_none()));
-		assert_noop!(
-			KillSwitch::pause(TestRuntimeHelper::origin_of(alice), group(KillSwitchGroup::Psm)),
-			pallet_kill_switch::Error::<Runtime>::NotPausable
-		);
-		// Root still can.
-		assert_ok!(KillSwitch::force_pause(
-			TestRuntimeHelper::root_origin(),
-			group(KillSwitchGroup::Psm),
-			None
-		));
-	});
-}
-
-#[test]
-fn only_root_sets_the_deposits() {
+fn only_root_sets_the_durations() {
 	use asset_hub_polkadot_runtime::{dynamic_params::kill_switch, Parameters, RuntimeParameters};
 	test_ext().execute_with(|| {
-		let param = RuntimeParameters::KillSwitch(kill_switch::Parameters::CallDeposit(
-			kill_switch::CallDeposit,
-			Some(1),
+		// Turn the first fast track off.
+		let param = RuntimeParameters::KillSwitch(kill_switch::Parameters::FastPauseDuration(
+			kill_switch::FastPauseDuration,
+			Some(0),
 		));
+		for origin in [fellowship(), track(WIDE_LEVEL)] {
+			assert_noop!(
+				Parameters::set_parameter(origin, param.clone()),
+				DispatchError::BadOrigin
+			);
+		}
+		assert_ok!(Parameters::set_parameter(root(), param));
+
 		assert_noop!(
-			Parameters::set_parameter(fellowship(), param.clone()),
-			DispatchError::BadOrigin
+			KillSwitch::pause(track(FAST_LEVEL), transfers()),
+			Error::<Runtime>::NotPausable
 		);
-		assert_ok!(Parameters::set_parameter(TestRuntimeHelper::root_origin(), param));
+		assert_ok!(KillSwitch::pause(track(WIDE_LEVEL), transfers()));
 	});
 }
