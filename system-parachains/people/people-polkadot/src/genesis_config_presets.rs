@@ -23,7 +23,7 @@ use system_parachains_constants::{genesis_presets::*, polkadot::INDIVIDUALITY_NE
 const PEOPLE_POLKADOT_ED: Balance = ExistentialDeposit::get();
 
 fn people_polkadot_genesis(
-	invulnerables: Vec<(AccountId, parachains_common::AuraId)>,
+	invulnerables: Vec<(AccountId, parachains_common::AuraId, AuthorityDiscoveryId)>,
 	endowed_accounts: Vec<AccountId>,
 	id: ParaId,
 ) -> serde_json::Value {
@@ -45,18 +45,18 @@ fn people_polkadot_genesis(
 			..Default::default()
 		},
 		"collatorSelection": CollatorSelectionConfig {
-			invulnerables: invulnerables.iter().cloned().map(|(acc, _)| acc).collect(),
+			invulnerables: invulnerables.iter().cloned().map(|(acc, _, _)| acc).collect(),
 			candidacy_bond: PEOPLE_POLKADOT_ED * 16,
 			..Default::default()
 		},
 		"session": SessionConfig {
 			keys: invulnerables
 				.into_iter()
-				.map(|(acc, aura)| {
+				.map(|(acc, aura, authority_discovery)| {
 					(
 						acc.clone(),                         // account id
 						acc,                                 // validator id
-						SessionKeys { aura },			// session keys
+						SessionKeys { aura, authority_discovery },			// session keys
 					)
 				})
 				.collect(),
@@ -75,12 +75,12 @@ fn people_polkadot_genesis(
 }
 
 pub fn people_polkadot_local_testnet_genesis(para_id: ParaId) -> serde_json::Value {
-	people_polkadot_genesis(invulnerables(), testnet_accounts(), para_id)
+	people_polkadot_genesis(invulnerables_with_authority_discovery(), testnet_accounts(), para_id)
 }
 
 fn people_polkadot_development_genesis(para_id: ParaId) -> serde_json::Value {
 	people_polkadot_genesis(
-		invulnerables(),
+		invulnerables_with_authority_discovery(),
 		testnet_accounts_with([
 			// Make sure `StakingPot` is funded for benchmarking purposes.
 			StakingPot::get(),

@@ -51,13 +51,15 @@ impl pallet_tx_pause::Config for Runtime {
 ///   still get into blocks for free.
 ///
 /// Wrappers like `Utility` are in here too. The call filter still checks every call inside them.
-pub fn never_pausable_pallets() -> [&'static str; 28] {
+pub fn never_pausable_pallets() -> [&'static str; 30] {
 	[
 		System::name(),
 		ParachainSystem::name(),
 		Timestamp::name(),
 		Session::name(),
 		CollatorSelection::name(),
+		ValidatorCollators::name(),
+		StakingPointsConverter::name(),
 		XcmpQueue::name(),
 		MessageQueue::name(),
 		StakingRcClient::name(),

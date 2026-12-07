@@ -10,6 +10,8 @@ publish = false
 [dependencies]
 # Substrate
 frame-support = { workspace = true, default-features = true }
+pallet-accumulate-and-forward = { workspace = true, default-features = true }
+pallet-balances = { workspace = true, default-features = true }
 pallet-message-queue = { workspace = true, default-features = true }
 pallet-xcm = { workspace = true, default-features = true }
 frame-system = { workspace = true, default-features = true }
@@ -23,12 +25,12 @@ parachains-common = { workspace = true, default-features = true }
 emulated-integration-tests-common = { workspace = true }
 
 # Local
-integration-tests-helpers = { workspace = true }
 bulletin-polkadot-runtime = { workspace = true }
 people-polkadot-runtime = { workspace = true }
 indiv-support = { workspace = true, default-features = true }
 indiv-pallet-resources = { workspace = true, default-features = true }
 pallet-bulletin-transaction-storage = { workspace = true, default-features = true }
+polkadot-system-emulated-common-tests = { workspace = true }
 polkadot-system-emulated-network = { workspace = true }
 
 [features]
@@ -39,12 +41,14 @@ runtime-benchmarks = [
 	"frame-system/runtime-benchmarks",
 	"indiv-pallet-resources/runtime-benchmarks",
 	"indiv-support/runtime-benchmarks",
-	"integration-tests-helpers/runtime-benchmarks",
+	"pallet-accumulate-and-forward/runtime-benchmarks",
+	"pallet-balances/runtime-benchmarks",
 	"pallet-bulletin-transaction-storage/runtime-benchmarks",
 	"pallet-message-queue/runtime-benchmarks",
 	"pallet-xcm/runtime-benchmarks",
 	"parachains-common/runtime-benchmarks",
 	"people-polkadot-runtime/runtime-benchmarks",
+	"polkadot-system-emulated-common-tests/runtime-benchmarks",
 	"polkadot-system-emulated-network/runtime-benchmarks",
 	"xcm-executor/runtime-benchmarks",
 	"xcm/runtime-benchmarks",
