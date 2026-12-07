@@ -205,6 +205,13 @@ fn run_handshake(rc: &mut TestExternalities, ct: &mut TestExternalities) -> Vec<
 }
 
 /// The checkers of every stage, run on each chain before and after the migration.
+// TODO(ahm-v2): add an `HrmpChecker` (`checks/hrmp.rs`). It waits on `HrmpPara` being in the
+// Coretime runtimes: until then `pallet_ct_migrator::Config::HrmpDeposits` is `()` there, which
+// refuses every record, so the HRMP stage has nothing to check on the receiving side. To check:
+// - Relay Chain: the `hrmp` storage is unchanged and every channel and open request that pays a
+//   deposit was sent (`HrmpDepositsBatchSent`).
+// - Coretime chain: `pallet-hrmp-para` holds each side's deposit as the Relay Chain records it, on
+//   the para's sibling account, and nothing is left under the migration's `HrmpDeposit` hold.
 type Checks = (
 	AccountsChecker,
 	ProxiesChecker,
@@ -228,6 +235,8 @@ async fn the_migration_runs_to_completion() {
 		ah.execute_with(|| <Checks as ParaMigrationCheck<AssetHubPara>>::pre_check(&rc_pre));
 
 	// One block per batch of accounts, plus one per stage arm and some slack.
+	// TODO(ahm-v2): count the blocks of the HRMP stage, one per `HrmpRecordsPerBlock` records, from
+	// the `HrmpChecker`'s records; for now they come out of the slack.
 	let accounts = rc_pre.0.accounts.len() as u32;
 	let per_block = rc
 		.execute_with(pallet_rc2_migrator::Limits::<network::relay::Runtime>::get)

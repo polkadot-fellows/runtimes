@@ -4,6 +4,12 @@ Changelog for the runtimes governed by the Polkadot Fellowship.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Added
+
+- Add the HRMP stage to the dormant AHMv2 migrator pallets in Polkadot and Kusama. The Relay Chain sends the deposit records of every HRMP channel and open channel request to the Coretime chain, which moves each deposit from its migration hold to the hold of `pallet-hrmp-para`. The Coretime runtimes do not include `pallet-hrmp-para` yet ([#1343](https://github.com/polkadot-fellows/runtimes/pull/1343)).
+
 ## [2.7.1] 06.12.2026
 
 ### Added

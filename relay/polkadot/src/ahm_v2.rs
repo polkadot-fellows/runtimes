@@ -31,7 +31,7 @@ use crate::{
 use alloc::vec::Vec;
 use frame_support::{
 	parameter_types,
-	traits::{Equals, Get},
+	traits::{ConstU32, Equals, Get},
 	PalletId,
 };
 use frame_system::EnsureRoot;
@@ -81,6 +81,8 @@ impl pallet_rc2_migrator::Config for Runtime {
 	type CtParaId = BrokerId;
 	type AhParaId = AhParaId;
 	type CtFreeBuffer = CtFreeBuffer;
+	type HrmpRecordsPerBlock = ConstU32<200>;
+	type WarmUpEndWindow = ConstU32<10>;
 	type TimeProvider = Timestamp;
 	type CtOrigin = EnsureXcm<Equals<CoretimeLocation>>;
 	type AdminOrigin = EnsureRoot<AccountId>;

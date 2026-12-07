@@ -31,7 +31,7 @@ use crate::{
 use alloc::vec::Vec;
 use frame_support::{
 	parameter_types,
-	traits::{Equals, Get},
+	traits::{ConstU32, Equals, Get},
 };
 use frame_system::EnsureRoot;
 use kusama_runtime_constants::{currency::UNITS, system_parachain::ASSET_HUB_ID};
@@ -72,6 +72,8 @@ impl pallet_rc2_migrator::Config for Runtime {
 	type CtParaId = BrokerId;
 	type AhParaId = AhParaId;
 	type CtFreeBuffer = CtFreeBuffer;
+	type HrmpRecordsPerBlock = ConstU32<200>;
+	type WarmUpEndWindow = ConstU32<10>;
 	type TimeProvider = Timestamp;
 	type CtOrigin = EnsureXcm<Equals<Broker>>;
 	type AdminOrigin = EnsureRoot<AccountId>;

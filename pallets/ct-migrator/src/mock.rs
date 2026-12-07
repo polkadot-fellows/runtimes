@@ -23,14 +23,19 @@ use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use frame_support::{
 	derive_impl, ord_parameter_types, parameter_types,
 	traits::{fungible::InspectHold, ConstU128, ConstU32, Contains, InstanceFilter},
+	weights::Weight,
 };
 use frame_system::EnsureSignedBy;
+use hrmp_primitives::{DepositKey, ReceiveMigratedDeposits};
 use migrator_types::{
-	PortableAccount, PortableHold, PortableHoldReason, PortableProxy, PortableProxyDelegate,
-	PortableProxyType,
+	sibling_account, PortableAccount, PortableHold, PortableHoldReason, PortableProxy,
+	PortableProxyDelegate, PortableProxyType,
 };
 use scale_info::TypeInfo;
-use sp_runtime::{traits::BlakeTwo256, BuildStorage};
+use sp_runtime::{
+	traits::{BlakeTwo256, Convert},
+	BuildStorage, DispatchError, DispatchResult,
+};
 use xcm::prelude::*;
 
 type Block = frame_system::mocking::MockBlock<Test>;
@@ -41,6 +46,7 @@ frame_support::construct_runtime! {
 		System: frame_system,
 		Balances: pallet_balances,
 		Proxy: pallet_proxy,
+		HrmpPara: pallet_hrmp_para,
 		CtMigrator: pallet_ct_migrator,
 	}
 }
@@ -65,6 +71,24 @@ impl pallet_balances::Config for Test {
 	type AccountStore = System;
 	type ExistentialDeposit = ExistentialDeposit;
 	type RuntimeHoldReason = RuntimeHoldReason;
+}
+
+/// A para's sovereign account here, as the migration names it.
+pub struct SiblingAccount;
+
+impl Convert<u32, AccountId> for SiblingAccount {
+	fn convert(para: u32) -> AccountId {
+		sibling_account(para)
+	}
+}
+
+impl pallet_hrmp_para::Config for Test {
+	type Currency = Balances;
+	type SendToRelay = ();
+	type SovereignAccountOf = SiblingAccount;
+	type WeightInfo = ();
+	#[cfg(feature = "runtime-benchmarks")]
+	type BenchmarkHelper = ();
 }
 
 // Somebody
@@ -185,6 +209,32 @@ impl pallet_ct_migrator::Config for Test {
 	type PreMigrationCalls = TaggedRemark<PRE_MIGRATION>;
 	type IntraMigrationCalls = TaggedRemark<INTRA_MIGRATION>;
 	type PostMigrationCalls = TaggedRemark<POST_MIGRATION>;
+	type HrmpDeposits = MockHrmpDeposits;
+}
+
+parameter_types! {
+	/// Makes [`MockHrmpDeposits`] refuse every deposit.
+	pub static HrmpDepositsFail: bool = false;
+}
+
+/// `pallet-hrmp-para`, unless [`HrmpDepositsFail`] is set.
+pub struct MockHrmpDeposits;
+
+impl ReceiveMigratedDeposits<RuntimeHoldReason> for MockHrmpDeposits {
+	fn receive_deposit(
+		key: DepositKey,
+		amount: u128,
+		source: &RuntimeHoldReason,
+	) -> DispatchResult {
+		if HrmpDepositsFail::get() {
+			return Err(DispatchError::Other("deposit refused"));
+		}
+		HrmpPara::receive_deposit(key, amount, source)
+	}
+
+	fn weight_of_receive_deposit() -> Weight {
+		<HrmpPara as ReceiveMigratedDeposits<RuntimeHoldReason>>::weight_of_receive_deposit()
+	}
 }
 
 /// Tags for [`TaggedRemark`], one per call set.
@@ -209,6 +259,7 @@ pub fn tagged_remark(tag: u8) -> RuntimeCall {
 pub fn new_test_ext() -> sp_io::TestExternalities {
 	SentXcm::set(vec![]);
 	SendFails::set(false);
+	HrmpDepositsFail::set(false);
 
 	let storage = frame_system::GenesisConfig::<Test>::default().build_storage().unwrap();
 	let mut ext = sp_io::TestExternalities::new(storage);

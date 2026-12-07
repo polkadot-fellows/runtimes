@@ -36,7 +36,7 @@ use polkadot_parachain_primitives::primitives::{HrmpChannelId, Id as ParaId};
 use polkadot_runtime_common::paras_registrar;
 use runtime_parachains::{
 	configuration, dmp, hrmp as parachains_hrmp, on_demand, origin as parachains_origin, paras,
-	shared,
+	scheduler, shared,
 };
 use scale_info::TypeInfo;
 use sp_runtime::{
@@ -62,6 +62,7 @@ frame_support::construct_runtime! {
 		Dmp: dmp,
 		Hrmp: parachains_hrmp,
 		ParachainsOrigin: parachains_origin,
+		ParaScheduler: scheduler,
 		Registrar: paras_registrar,
 		Proxy: pallet_proxy,
 		Multisig: pallet_multisig,
@@ -369,6 +370,12 @@ parameter_types! {
 	pub static SentXcm: Vec<(Location, Xcm<()>)> = vec![];
 	/// Makes the router reject everything, to exercise the retry-next-block path.
 	pub static SendFails: bool = false;
+	/// Records the HRMP stage reads a block; tests lower it to shape the blocks.
+	pub static HrmpRecordsPerBlock: u32 = 200;
+	/// Blocks of a session in which the warm-up may end. No session ever starts in the mock
+	/// unless a test calls [`start_session_at`], so the default takes every block; tests of the
+	/// wait narrow it.
+	pub static WarmUpEndWindow: u64 = u64::MAX;
 
 	/// The mock wall clock, in milliseconds. Advanced by [`run_blocks`].
 	pub static MockNow: u64 = BLOCK_TIME_MS;
@@ -422,12 +429,16 @@ parameter_types! {
 	pub const SweepBeneficiary: AccountId = SWEEP_BENEFICIARY;
 }
 
+impl scheduler::Config for Test {}
+
 impl pallet_rc2_migrator::Config for Test {
 	type RuntimeEvent = RuntimeEvent;
 	type SendXcm = RecordingRouter;
 	type CtParaId = CtParaId;
 	type AhParaId = AhParaId;
 	type CtFreeBuffer = CtFreeBuffer;
+	type HrmpRecordsPerBlock = HrmpRecordsPerBlock;
+	type WarmUpEndWindow = WarmUpEndWindow;
 	type TimeProvider = MockTime;
 	type CtOrigin = EnsureSignedBy<CoretimeAccount, AccountId>;
 	type AdminOrigin = EnsureSignedBy<AdminAccount, AccountId>;
@@ -460,6 +471,8 @@ pub fn tagged_remark(tag: u8) -> RuntimeCall {
 pub fn new_test_ext() -> sp_io::TestExternalities {
 	SentXcm::set(vec![]);
 	SendFails::set(false);
+	HrmpRecordsPerBlock::set(200);
+	WarmUpEndWindow::set(u64::MAX);
 	MockNow::set(BLOCK_TIME_MS);
 
 	let storage = frame_system::GenesisConfig::<Test>::default().build_storage().unwrap();
@@ -486,6 +499,12 @@ pub fn run_blocks(n: u64) {
 		<Rc2Migrator as OnInitialize<u64>>::on_initialize(now);
 		MockNow::set(now.saturating_mul(BLOCK_TIME_MS));
 	}
+}
+
+/// Make `block` the first of a session, as the scheduler records it when the block before
+/// rotates the session.
+pub fn start_session_at(block: u64) {
+	scheduler::SessionStartBlock::<Test>::put(block);
 }
 
 /// The mock clock's current value.
