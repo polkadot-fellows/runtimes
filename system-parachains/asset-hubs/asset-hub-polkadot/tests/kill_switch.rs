@@ -22,6 +22,7 @@ use asset_hub_polkadot_runtime::{
 	RuntimeOrigin, SessionKeys, TxPause,
 };
 use asset_test_utils::{ExtBuilder, RuntimeHelper};
+use authority_discovery_primitives::AuthorityId as AuthorityDiscoveryId;
 use cumulus_pallet_parachain_system::RelaychainDataProvider;
 use frame_support::{
 	assert_noop, assert_ok,
@@ -52,7 +53,12 @@ fn test_ext() -> sp_io::TestExternalities {
 		.with_session_keys(vec![(
 			AccountId::from(ALICE),
 			AccountId::from(ALICE),
-			SessionKeys { aura: AuraId::from(sp_core::ed25519::Public::from_raw(ALICE)) },
+			SessionKeys {
+				aura: AuraId::from(sp_core::ed25519::Public::from_raw(ALICE)),
+				authority_discovery: AuthorityDiscoveryId::from(
+					sp_core::sr25519::Public::from_raw(ALICE),
+				),
+			},
 		)])
 		.build()
 }
