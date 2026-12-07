@@ -17,13 +17,13 @@
 use crate::{self as pallet_kill_switch, *};
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use frame_support::{
-	derive_impl, ord_parameter_types, parameter_types,
+	derive_impl, parameter_types,
 	traits::{
-		tokens::imbalance::ResolveTo, ConstU32, ConstU64, Contains, EnsureOrigin,
-		EnsureOriginWithArg, Everything, GetCallMetadata, InsideBoth, NeverEnsureOrigin,
+		ConstU32, Contains, EnsureOrigin, EnsureOriginWithArg, Everything, GetCallMetadata,
+		InsideBoth, NeverEnsureOrigin,
 	},
 };
-use frame_system::{EnsureRoot, EnsureSignedBy};
+use frame_system::{EnsureRoot, RawOrigin};
 use pallet_tx_pause::RuntimeCallNameOf;
 use scale_info::TypeInfo;
 use sp_runtime::BuildStorage;
@@ -73,12 +73,7 @@ impl pallet_tx_pause::Config for Test {
 	type WeightInfo = ();
 }
 
-pub const DEPOSIT: u64 = 100;
-pub const TREASURY: u64 = 1000;
-pub const PAUSE_DURATION: u64 = 10;
-pub const MAX_DEPOSITS: u32 = 3;
 pub const MAX_CALLS: u32 = 2;
-pub const CALL_DEPOSIT: u64 = 50;
 /// Seven groups, so two slots are left for single calls.
 pub const MAX_ACTIVE_PAUSES: u32 = 9;
 
@@ -103,8 +98,7 @@ pub enum Group {
 	ForceUnreserve,
 	/// Shares its calls with `Transfer` and `Burn`.
 	Money,
-	/// Has no deposit, so only Root can pause it.
-	RootOnly,
+	SetBalance,
 	/// Not one of the groups.
 	Unknown,
 	/// A call tx-pause refuses to pause.
@@ -114,10 +108,10 @@ pub enum Group {
 }
 
 pub struct Groups;
-impl PauseGroups<Group, RuntimeCallNameOf<Test>, u64> for Groups {
+impl PauseGroups<Group, RuntimeCallNameOf<Test>> for Groups {
 	fn all() -> Vec<Group> {
 		use Group::*;
-		vec![Transfer, ForceTransfer, TransferAll, Burn, ForceUnreserve, Money, RootOnly]
+		vec![Transfer, ForceTransfer, TransferAll, Burn, ForceUnreserve, Money, SetBalance]
 	}
 
 	fn calls(group: &Group) -> Vec<RuntimeCallNameOf<Test>> {
@@ -133,15 +127,11 @@ impl PauseGroups<Group, RuntimeCallNameOf<Test>, u64> for Groups {
 			Group::Money if MoneyUpgraded::get() =>
 				balances(&["transfer_allow_death", "force_transfer"]),
 			Group::Money => balances(&["transfer_allow_death", "burn"]),
-			Group::RootOnly => balances(&["force_set_balance"]),
+			Group::SetBalance => balances(&["force_set_balance"]),
 			Group::Unknown => vec![],
 			Group::Whitelisted => balances(&["transfer_keep_alive"]),
 			Group::KillSwitchCall => vec![full_name("KillSwitch", "unpause")],
 		}
-	}
-
-	fn deposit(group: &Group) -> Option<u64> {
-		(*group != Group::RootOnly).then_some(GroupDeposit::get())
 	}
 }
 
@@ -162,9 +152,11 @@ impl Contains<RuntimeCallNameOf<Test>> for ExistingCall {
 parameter_types! {
 	pub static RelayBlock: u64 = 1;
 	// Like parameters, governance can change these or set them to zero.
-	pub static GroupDeposit: u64 = DEPOSIT;
-	pub static CallDepositAmount: u64 = CALL_DEPOSIT;
-	pub static PauseLength: u64 = PAUSE_DURATION;
+	pub static BotLength: u64 = BOT_DURATION;
+	pub static FastLength: u64 = FAST_DURATION;
+	pub static WideLength: u64 = WIDE_DURATION;
+	pub static FellowsLength: u64 = FELLOWS_DURATION;
+	pub static CooldownLength: u64 = COOLDOWN;
 	pub static MoneyUpgraded: bool = false;
 }
 
@@ -182,32 +174,77 @@ impl BlockNumberProvider for MockRelay {
 	}
 }
 
-ord_parameter_types! {
-	pub const Fellowship: u64 = 99;
-}
+/// Accounts standing in for the origins of each level.
+pub const BOT: u64 = 11;
+pub const FAST: u64 = 12;
+pub const WIDE: u64 = 13;
+pub const FELLOWS: u64 = 14;
 
-/// Root can do everything, the Fellowship everything but force pausing.
-pub struct AdminOrigin;
-impl EnsureOriginWithArg<RuntimeOrigin, AdminAction<TargetOf<Test>>> for AdminOrigin {
-	type Success = ();
+pub const BOT_LEVEL: Level = 1;
+pub const FAST_LEVEL: Level = 2;
+pub const WIDE_LEVEL: Level = 3;
+pub const FELLOWS_LEVEL: Level = 4;
+pub const ROOT_LEVEL: Level = Level::MAX;
+
+pub const BOT_DURATION: u64 = 2;
+pub const FAST_DURATION: u64 = 5;
+pub const WIDE_DURATION: u64 = 10;
+pub const FELLOWS_DURATION: u64 = 20;
+pub const COOLDOWN: u64 = 30;
+
+/// Bots, two fast tracks, the Fellowship and Root, like a runtime would set it up. The three low
+/// levels can only pause groups.
+pub struct PauseOrigin;
+impl EnsureOriginWithArg<RuntimeOrigin, TargetOf<Test>> for PauseOrigin {
+	type Success = PauseRight<u64>;
 
 	fn try_origin(
 		o: RuntimeOrigin,
-		action: &AdminAction<TargetOf<Test>>,
-	) -> Result<(), RuntimeOrigin> {
+		target: &TargetOf<Test>,
+	) -> Result<Self::Success, RuntimeOrigin> {
 		let o = match <EnsureRoot<u64> as EnsureOrigin<_>>::try_origin(o) {
-			Ok(_) => return Ok(()),
+			Ok(_) => return Ok(PauseRight { level: ROOT_LEVEL, duration: None }),
 			Err(o) => o,
 		};
-		match action {
-			AdminAction::ForcePause(_) => Err(o),
-			AdminAction::Unpause(_) | AdminAction::Extend(_) | AdminAction::Settle(_) =>
-				<EnsureSignedBy<Fellowship, u64> as EnsureOrigin<_>>::try_origin(o).map(|_| ()),
+		let raw: Result<RawOrigin<u64>, _> = o.clone().into();
+		let right = match raw {
+			Ok(RawOrigin::Signed(BOT)) => (BOT_LEVEL, BotLength::get()),
+			Ok(RawOrigin::Signed(FAST)) => (FAST_LEVEL, FastLength::get()),
+			Ok(RawOrigin::Signed(WIDE)) => (WIDE_LEVEL, WideLength::get()),
+			Ok(RawOrigin::Signed(FELLOWS)) => (FELLOWS_LEVEL, FellowsLength::get()),
+			_ => return Err(o),
+		};
+		if right.0 < FELLOWS_LEVEL && matches!(target, Target::Call(_)) {
+			return Err(o);
+		}
+		Ok(PauseRight { level: right.0, duration: Some(right.1) })
+	}
+
+	#[cfg(feature = "runtime-benchmarks")]
+	fn try_successful_origin(_: &TargetOf<Test>) -> Result<RuntimeOrigin, ()> {
+		Ok(RuntimeOrigin::signed(FELLOWS))
+	}
+}
+
+/// The Fellowship can lift up to its own level, Root anything.
+pub struct UnpauseOrigin;
+impl EnsureOriginWithArg<RuntimeOrigin, TargetOf<Test>> for UnpauseOrigin {
+	type Success = Level;
+
+	fn try_origin(o: RuntimeOrigin, _: &TargetOf<Test>) -> Result<Level, RuntimeOrigin> {
+		let o = match <EnsureRoot<u64> as EnsureOrigin<_>>::try_origin(o) {
+			Ok(_) => return Ok(ROOT_LEVEL),
+			Err(o) => o,
+		};
+		let raw: Result<RawOrigin<u64>, _> = o.clone().into();
+		match raw {
+			Ok(RawOrigin::Signed(FELLOWS)) => Ok(FELLOWS_LEVEL),
+			_ => Err(o),
 		}
 	}
 
 	#[cfg(feature = "runtime-benchmarks")]
-	fn try_successful_origin(_: &AdminAction<TargetOf<Test>>) -> Result<RuntimeOrigin, ()> {
+	fn try_successful_origin(_: &TargetOf<Test>) -> Result<RuntimeOrigin, ()> {
 		Ok(RuntimeOrigin::root())
 	}
 }
@@ -226,16 +263,12 @@ impl Config for Test {
 	type CallName = RuntimeCallNameOf<Test>;
 	type Groups = Groups;
 	type ValidCall = ExistingCall;
-	type CallDeposit = CallDepositAmount;
 	type TransactionPause = TxPause;
-	type Currency = Balances;
-	type RuntimeHoldReason = RuntimeHoldReason;
-	type OnSlash = ResolveTo<ConstU64<TREASURY>, Balances>;
-	type AdminOrigin = AdminOrigin;
+	type PauseOrigin = PauseOrigin;
+	type UnpauseOrigin = UnpauseOrigin;
 	type BlockNumberProvider = MockRelay;
-	type PauseDuration = PauseLength;
+	type Cooldown = CooldownLength;
 	type MaxCallsPerTarget = ConstU32<MAX_CALLS>;
-	type MaxDepositsPerPause = ConstU32<MAX_DEPOSITS>;
 	type MaxActivePauses = ConstU32<MAX_ACTIVE_PAUSES>;
 	type WeightInfo = ();
 	#[cfg(feature = "runtime-benchmarks")]
