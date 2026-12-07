@@ -45,7 +45,7 @@ fn paused_target<T: Config>() -> Result<TargetOf<T>, BenchmarkError> {
 	Pallet::<T>::pause(pause_origin::<T>(&target)?, target.clone())
 		.map_err(|_| BenchmarkError::Stop("can't pause the benchmark target"))?;
 	ensure!(
-		Pauses::<T>::get(&target).is_some_and(|pause| pause.until.is_some()),
+		Pauses::<T>::get(&target).is_some_and(|info| info.until.is_some()),
 		BenchmarkError::Stop("the successful pause origin needs to pause with an end")
 	);
 	Ok(target)
@@ -128,7 +128,7 @@ mod benchmarks {
 		set_relay_block::<T>(10);
 		let target = paused_target::<T>()?;
 		fill_queue::<T>(0);
-		let until = Pauses::<T>::get(&target).and_then(|pause| pause.until).unwrap();
+		let until = Pauses::<T>::get(&target).and_then(|info| info.until).unwrap();
 		T::BlockNumberProvider::set_block_number(until);
 
 		#[block]
