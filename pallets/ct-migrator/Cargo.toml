@@ -15,6 +15,7 @@ frame-support = { workspace = true }
 frame-system = { workspace = true }
 hrmp-primitives = { workspace = true }
 migrator-types = { workspace = true }
+pallet-proxy = { workspace = true }
 sp-runtime = { workspace = true }
 xcm = { workspace = true }
 
@@ -33,6 +34,7 @@ std = [
 	"hrmp-primitives/std",
 	"log/std",
 	"migrator-types/std",
+	"pallet-proxy/std",
 	"scale-info/std",
 	"sp-runtime/std",
 	"xcm/std",
@@ -42,6 +44,7 @@ runtime-benchmarks = [
 	"frame-system/runtime-benchmarks",
 	"pallet-balances/runtime-benchmarks",
 	"pallet-hrmp-para/runtime-benchmarks",
+	"pallet-proxy/runtime-benchmarks",
 	"sp-runtime/runtime-benchmarks",
 	"xcm/runtime-benchmarks",
 ]
@@ -50,5 +53,6 @@ try-runtime = [
 	"frame-system/try-runtime",
 	"pallet-balances/try-runtime",
 	"pallet-hrmp-para/try-runtime",
+	"pallet-proxy/try-runtime",
 	"sp-runtime/try-runtime",
 ]

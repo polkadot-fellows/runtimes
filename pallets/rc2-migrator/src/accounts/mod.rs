@@ -20,7 +20,8 @@
 mod tests;
 
 use crate::{
-	hrmp::HrmpMigrator, Config, Error, Event, ExpectedReserves, Limits, Pallet, LOG_TARGET,
+	hrmp::HrmpMigrator, AccountsNotWithdrawn, Config, Error, Event, ExpectedReserves, Limits,
+	Pallet, LOG_TARGET,
 };
 use alloc::vec::Vec;
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
@@ -31,18 +32,19 @@ use frame_support::{
 	traits::{
 		fungible::{Inspect, Mutate, MutateFreeze, MutateHold},
 		tokens::{Fortitude, Precision, Preservation},
-		Contains, Get, LockableCurrency, ReservableCurrency, StorePreimage,
+		Get, LockableCurrency, ReservableCurrency, StorePreimage,
 	},
 	BoundedVec,
 };
 use migrator_types::{
 	MaxPortableHolds, PortableAccount, PortableHold, PortableHoldReason, PortableProxyType,
 };
+use polkadot_parachain_primitives::primitives::Id as ParaId;
 use polkadot_runtime_common::paras_registrar;
 use runtime_parachains::{configuration, hrmp};
 use scale_info::TypeInfo;
 use sp_runtime::{
-	traits::{AccountIdConversion, Zero},
+	traits::{AccountIdConversion, Saturating, Zero},
 	AccountId32, DispatchError, DispatchResult,
 };
 
@@ -79,6 +81,14 @@ pub struct ExpectedReserve {
 }
 
 impl ExpectedReserve {
+	/// The reserve all the records explain together.
+	fn total(&self) -> u128 {
+		self.registrar
+			.saturating_add(self.hrmp)
+			.saturating_add(self.proxy)
+			.saturating_add(self.refund)
+	}
+
 	fn get(&self, kind: DepositKind) -> u128 {
 		match kind {
 			DepositKind::Registrar => self.registrar,
@@ -115,7 +125,7 @@ struct Withdrawal {
 	to_ah: Option<(AccountId32, u128)>,
 }
 
-type ProxyDefinitionOf<T> = pallet_proxy::ProxyDefinition<
+pub(crate) type ProxyDefinitionOf<T> = pallet_proxy::ProxyDefinition<
 	<T as frame_system::Config>::AccountId,
 	<T as pallet_proxy::Config>::ProxyType,
 	pallet_proxy::BlockNumberFor<T>,
@@ -128,6 +138,9 @@ pub struct BlockWithdrawals {
 	pub to_ct: Vec<PortableAccount<AccountId32, u128>>,
 	/// Free balance to teleport to Asset Hub, per account.
 	pub to_ah: Vec<(AccountId32, u128)>,
+	/// The `free + reserved` of every account visited, deferred ones included, read before it
+	/// was withdrawn. See [`crate::RcIssuanceAudit`].
+	pub balances: u128,
 	/// Where the next block continues from; `None` once every account has been visited.
 	pub last_key: Option<AccountId32>,
 }
@@ -190,19 +203,6 @@ impl<T: Config> AccountsMigrator<T> {
 			records += 1;
 		}
 
-		// Proxy deposits, reserved on the delegator, or on the creator for a pure proxy. A set
-		// with a portable permission continues on the Coretime chain, the others are refunded.
-		for (delegator, (defs, deposit)) in pallet_proxy::Proxies::<T>::iter() {
-			let kind = if defs.iter().any(|d| Self::portable(&d.proxy_type).is_some()) {
-				DepositKind::Proxy
-			} else {
-				DepositKind::Refund
-			};
-			let who = Self::pure_creator(&delegator, &defs).unwrap_or(delegator);
-			Self::add_expected(who, kind, deposit);
-			records += 1;
-		}
-
 		// announcements are not migrated: refunded
 		for (announcer, (_, deposit)) in pallet_proxy::Announcements::<T>::iter() {
 			Self::add_expected(announcer, DepositKind::Refund, deposit);
@@ -212,6 +212,32 @@ impl<T: Config> AccountsMigrator<T> {
 		// multisig operations cannot complete here: refunded
 		for (_, _, op) in pallet_multisig::Multisigs::<T>::iter() {
 			Self::add_expected(op.depositor, DepositKind::Refund, op.deposit);
+			records += 1;
+		}
+
+		// Proxy deposits. Indexed last: a pure proxy's share depends on its other deposits.
+		for (delegator, (defs, deposit)) in pallet_proxy::Proxies::<T>::iter() {
+			let info = frame_system::Account::<T>::get(&delegator);
+			match Self::pure_creator(&info, &defs) {
+				// A pure proxy: `create_pure` reserves on the creator, a later change of the set
+				// reserves on the pure. Each part is refunded where it is reserved.
+				Some(creator) => {
+					// What the pure's other deposits leave of its reserve is its part.
+					let explained = ExpectedReserves::<T>::get(&delegator).total();
+					let on_pure = deposit.min(info.data.reserved.saturating_sub(explained));
+					Self::add_expected(delegator, DepositKind::Refund, on_pure);
+					Self::add_expected(
+						creator,
+						DepositKind::Refund,
+						deposit.saturating_sub(on_pure),
+					);
+				},
+				// A set with a portable permission continues on the Coretime chain.
+				None if defs.iter().any(|d| Self::portable(&d.proxy_type).is_some()) =>
+					Self::add_expected(delegator, DepositKind::Proxy, deposit),
+				// The others are refunded.
+				None => Self::add_expected(delegator, DepositKind::Refund, deposit),
+			}
 			records += 1;
 		}
 
@@ -246,17 +272,19 @@ impl<T: Config> AccountsMigrator<T> {
 	}
 
 	/// What `proxy_type` is on the Coretime chain, if anything.
-	fn portable(proxy_type: &<T as pallet_proxy::Config>::ProxyType) -> Option<PortableProxyType> {
+	pub(crate) fn portable(
+		proxy_type: &<T as pallet_proxy::Config>::ProxyType,
+	) -> Option<PortableProxyType> {
 		proxy_type.clone().try_into().ok()
 	}
 
-	/// The creator of a pure proxy, who reserved its deposit: the `Any` delegate of a delegator
-	/// that never signed. See [`Self::is_pure_proxy`].
+	/// The creator of a pure proxy, who reserved its deposit at creation: the `Any` delegate of a
+	/// delegator that never signed. See [`Self::is_pure_proxy`].
 	fn pure_creator(
-		delegator: &T::AccountId,
+		info: &AccountInfoFor<T>,
 		defs: &[ProxyDefinitionOf<T>],
 	) -> Option<T::AccountId> {
-		if !frame_system::Account::<T>::get(delegator).nonce.is_zero() {
+		if !info.nonce.is_zero() {
 			return None;
 		}
 		Self::any_delegate(defs).cloned()
@@ -294,12 +322,14 @@ impl<T: Config> AccountsMigrator<T> {
 			None => frame_system::Account::<T>::iter(),
 		};
 
-		let mut out = BlockWithdrawals { to_ct: Vec::new(), to_ah: Vec::new(), last_key: None };
+		let mut out =
+			BlockWithdrawals { to_ct: Vec::new(), to_ah: Vec::new(), balances: 0, last_key: None };
 		for _ in 0..Limits::<T>::get().items_per_block() {
 			let Some((who, info)) = iter.next() else {
 				out.last_key = None;
 				return out;
 			};
+			out.balances = out.balances.saturating_add(info.data.total());
 			if !Self::deferred(&who, &info, manager) {
 				match with_storage_layer(|| Self::withdraw_account(&who, &info)) {
 					Ok(Withdrawal { to_ct, to_ah }) => {
@@ -312,6 +342,7 @@ impl<T: Config> AccountsMigrator<T> {
 							who: who.clone(),
 							error,
 						});
+						AccountsNotWithdrawn::<T>::mutate(|count| count.saturating_inc());
 					},
 				}
 			}
@@ -400,16 +431,34 @@ impl<T: Config> AccountsMigrator<T> {
 			ah_free = 0;
 		}
 
-		// TODO(ahm-v2): Asset Hub's own sovereign lands on `sibl` + 1000 on Asset Hub, which
-		// nothing there controls. Send it to the sweep beneficiary instead.
-		let dest = migrator_types::translate_destination(who);
-		let to_ct = (!holds.is_empty() || !ct_free.is_zero()).then(|| PortableAccount {
-			who: dest.clone(),
+		let has_holds = !holds.is_empty();
+		let has_assets_for_ah = !ah_free.is_zero();
+		let has_assets_for_ct = !ct_free.is_zero();
+
+		let migrate_to_ct = has_assets_for_ct || has_holds;
+
+		let info_for_ct = migrate_to_ct.then(|| PortableAccount {
+			who: migrator_types::translate_destination(who),
 			free: ct_free,
 			holds,
 		});
-		let to_ah = (!ah_free.is_zero()).then_some((dest, ah_free));
-		Withdrawal { to_ct, to_ah }
+		let info_for_ah = has_assets_for_ah.then(|| (Self::ah_destination(who), ah_free));
+		Withdrawal { to_ct: info_for_ct, to_ah: info_for_ah }
+	}
+
+	/// Return the destination for `who`'s Asset Hub balance, using
+	/// [`migrator_types::translate_destination`] unless `who` is Asset Hub's sovereign account.
+	///
+	/// Translating Asset Hub's sovereign account would produce its sibling account on Asset Hub
+	/// itself, which Asset Hub cannot control as a sibling. Its balance goes to
+	/// [`Config::SweepBeneficiary`] instead.
+	pub fn ah_destination(who: &T::AccountId) -> T::AccountId {
+		let ah_sovereign: T::AccountId = ParaId::from(T::AhParaId::get()).into_account_truncating();
+		if *who == ah_sovereign {
+			T::SweepBeneficiary::get()
+		} else {
+			migrator_types::translate_destination(who)
+		}
 	}
 
 	/// Release `who`'s reserve and attribute it to the deposits recorded for the account.
@@ -515,6 +564,6 @@ impl<T: Config> AccountsMigrator<T> {
 
 	/// Whether Sweep empties `who`, [`Config::SweptAccounts`].
 	pub fn is_swept(who: &T::AccountId) -> bool {
-		T::SweptAccounts::contains(who)
+		T::SweptAccounts::get().contains(who)
 	}
 }
