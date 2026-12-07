@@ -14,43 +14,41 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+//! Benchmarks for the kill switch.
+//!
+//! [`Config::PauseOrigin`]'s successful origin has to be one with an end, so the pause lands in
+//! the expiry list, which is the expensive path.
+
 use super::*;
 use frame_benchmarking::v2::*;
-use frame_system::RawOrigin;
-use sp_runtime::traits::One;
 
 fn set_relay_block<T: Config>(n: u32) {
 	T::BlockNumberProvider::set_block_number(n.into());
 }
 
-/// A funded account that can pay for every deposit of a full pause.
-fn funded_account<T: Config>(name: &'static str, index: u32) -> T::AccountId {
-	let who: T::AccountId = account(name, index, 0);
-	let deposit = Pallet::<T>::group_deposit(&T::BenchmarkHelper::group())
-		.expect("group is priced")
-		.max(T::CallDeposit::get());
-	let amount = T::Currency::minimum_balance()
-		.saturating_add(deposit.saturating_mul((T::MaxDepositsPerPause::get() + 1).into()));
-	T::Currency::set_balance(&who, amount);
-	who
-}
-
 /// The group with the most calls.
 fn target<T: Config>() -> TargetOf<T> {
-	T::BenchmarkHelper::enable();
 	Target::Group(T::BenchmarkHelper::group())
 }
 
-/// Pauses the benchmark target with `deposits` deposits behind it.
-fn pause_with_deposits<T: Config>(deposits: u32) -> TargetOf<T> {
+fn pause_origin<T: Config>(target: &TargetOf<T>) -> Result<T::RuntimeOrigin, BenchmarkError> {
+	T::PauseOrigin::try_successful_origin(target).map_err(|_| BenchmarkError::Weightless)
+}
+
+fn unpause_origin<T: Config>(target: &TargetOf<T>) -> Result<T::RuntimeOrigin, BenchmarkError> {
+	T::UnpauseOrigin::try_successful_origin(target).map_err(|_| BenchmarkError::Weightless)
+}
+
+/// Pauses the benchmark target. It ends by itself.
+fn paused_target<T: Config>() -> Result<TargetOf<T>, BenchmarkError> {
 	let target = target::<T>();
-	let who = funded_account::<T>("pauser", 0);
-	Pallet::<T>::pause(RawOrigin::Signed(who).into(), target.clone()).expect("can pause");
-	for i in 1..deposits {
-		let who = funded_account::<T>("extender", i);
-		Pallet::<T>::extend(RawOrigin::Signed(who).into(), target.clone()).expect("can extend");
-	}
-	target
+	Pallet::<T>::pause(pause_origin::<T>(&target)?, target.clone())
+		.map_err(|_| BenchmarkError::Stop("can't pause the benchmark target"))?;
+	ensure!(
+		Pauses::<T>::get(&target).is_some_and(|pause| pause.until.is_some()),
+		BenchmarkError::Stop("the successful pause origin needs to pause with an end")
+	);
+	Ok(target)
 }
 
 /// Fills the expiry queue with entries that end long after anything else, leaving `room` free.
@@ -70,95 +68,48 @@ fn fill_queue<T: Config>(room: u32) {
 	});
 }
 
-/// An origin that can do `action`.
-fn admin_origin<T: Config>(
-	action: AdminAction<TargetOf<T>>,
-) -> Result<T::RuntimeOrigin, BenchmarkError> {
-	T::AdminOrigin::try_successful_origin(&action).map_err(|_| BenchmarkError::Weightless)
-}
-
 #[benchmarks]
 mod benchmarks {
 	use super::*;
 
+	/// A new pause of the biggest group, into a queue with one slot left, cleaning up a cooldown
+	/// that is over. Raising a pause does less: it doesn't pause any calls.
 	#[benchmark]
-	fn pause() {
+	fn pause() -> Result<(), BenchmarkError> {
 		set_relay_block::<T>(10);
 		let target = target::<T>();
-		let who = funded_account::<T>("pauser", 0);
+		let origin = pause_origin::<T>(&target)?;
 		fill_queue::<T>(1);
+		Cooldowns::<T>::insert(&target, CooldownInfo { level: 0, until: 5u32.into() });
 
 		#[extrinsic_call]
-		_(RawOrigin::Signed(who), target.clone());
+		_(origin as T::RuntimeOrigin, target.clone());
 
 		assert!(Pauses::<T>::contains_key(&target));
+		assert!(!Cooldowns::<T>::contains_key(&target));
+		Ok(())
 	}
 
+	/// Lifting a pause of the biggest group out of a full queue.
 	#[benchmark]
-	fn extend() {
+	fn unpause() -> Result<(), BenchmarkError> {
 		set_relay_block::<T>(10);
-		let target = pause_with_deposits::<T>(T::MaxDepositsPerPause::get() - 1);
-		let who = funded_account::<T>("extender", T::MaxDepositsPerPause::get());
+		let target = paused_target::<T>()?;
 		fill_queue::<T>(0);
+		let origin = unpause_origin::<T>(&target)?;
 
 		#[extrinsic_call]
-		_(RawOrigin::Signed(who), target.clone());
-
-		let info = Pauses::<T>::get(&target).unwrap();
-		assert_eq!(info.deposits.len() as u32, T::MaxDepositsPerPause::get());
-	}
-
-	#[benchmark]
-	fn unpause(d: Linear<1, { T::MaxDepositsPerPause::get() }>) -> Result<(), BenchmarkError> {
-		set_relay_block::<T>(10);
-		let target = pause_with_deposits::<T>(d);
-		fill_queue::<T>(0);
-		let origin = admin_origin::<T>(AdminAction::Unpause(target.clone()))?;
-
-		// Slashing is the more expensive path.
-		#[extrinsic_call]
-		_(origin as T::RuntimeOrigin, target.clone(), true);
+		_(origin as T::RuntimeOrigin, target.clone());
 
 		assert!(!Pauses::<T>::contains_key(&target));
 		Ok(())
 	}
 
-	#[benchmark]
-	fn force_extend() -> Result<(), BenchmarkError> {
-		set_relay_block::<T>(10);
-		let target = pause_with_deposits::<T>(1);
-		let until = Pauses::<T>::get(&target).unwrap().until.unwrap();
-		let new_until = until.saturating_add(One::one());
-		fill_queue::<T>(0);
-		let origin = admin_origin::<T>(AdminAction::Extend(target.clone()))?;
-
-		#[extrinsic_call]
-		_(origin as T::RuntimeOrigin, target.clone(), new_until);
-
-		assert_eq!(Pauses::<T>::get(&target).unwrap().until, Some(new_until));
-		Ok(())
-	}
-
-	/// Taking over a pause with `d` deposits, or a fresh pause for `d = 0`.
-	#[benchmark]
-	fn force_pause(d: Linear<0, { T::MaxDepositsPerPause::get() }>) -> Result<(), BenchmarkError> {
-		set_relay_block::<T>(10);
-		let target = if d > 0 { pause_with_deposits::<T>(d) } else { target::<T>() };
-		fill_queue::<T>(if d > 0 { 0 } else { 1 });
-		let origin = admin_origin::<T>(AdminAction::ForcePause(target.clone()))?;
-
-		#[extrinsic_call]
-		_(origin as T::RuntimeOrigin, target.clone(), Some(BlockNumberOf::<T>::from(20u32)));
-
-		assert!(Pauses::<T>::get(&target).unwrap().forced);
-		Ok(())
-	}
-
 	/// A full queue where nothing is due yet.
 	#[benchmark]
-	fn on_poll_base() {
+	fn on_poll_base() -> Result<(), BenchmarkError> {
 		set_relay_block::<T>(10);
-		let target = pause_with_deposits::<T>(1);
+		let target = paused_target::<T>()?;
 		fill_queue::<T>(0);
 
 		#[block]
@@ -167,16 +118,17 @@ mod benchmarks {
 		}
 
 		assert!(Pauses::<T>::contains_key(&target));
+		Ok(())
 	}
 
-	/// Ending one full pause out of a full queue. Also covers what `on_poll_base` measures.
+	/// Ending a pause of the biggest group out of a full queue, and starting its cooldown. Also
+	/// covers what `on_poll_base` measures.
 	#[benchmark]
-	fn on_poll_expire() {
+	fn on_poll_expire() -> Result<(), BenchmarkError> {
 		set_relay_block::<T>(10);
-		let target = pause_with_deposits::<T>(T::MaxDepositsPerPause::get());
+		let target = paused_target::<T>()?;
 		fill_queue::<T>(0);
-		let info = Pauses::<T>::get(&target).unwrap();
-		let (until, pause_id) = (info.until.unwrap(), info.id);
+		let until = Pauses::<T>::get(&target).and_then(|pause| pause.until).unwrap();
 		T::BlockNumberProvider::set_block_number(until);
 
 		#[block]
@@ -185,24 +137,6 @@ mod benchmarks {
 		}
 
 		assert!(!Pauses::<T>::contains_key(&target));
-		assert!(EndedPauses::<T>::contains_key(pause_id));
-	}
-
-	/// Settling an ended pause with `d` deposits. Slashing is the more expensive path.
-	#[benchmark]
-	fn settle(d: Linear<1, { T::MaxDepositsPerPause::get() }>) -> Result<(), BenchmarkError> {
-		set_relay_block::<T>(10);
-		let target = pause_with_deposits::<T>(d);
-		let info = Pauses::<T>::get(&target).unwrap();
-		T::BlockNumberProvider::set_block_number(info.until.unwrap());
-		Pallet::<T>::process_expiries(&mut WeightMeter::new());
-		assert!(EndedPauses::<T>::contains_key(info.id));
-		let origin = admin_origin::<T>(AdminAction::Settle(target.clone()))?;
-
-		#[extrinsic_call]
-		_(origin as T::RuntimeOrigin, info.id, true);
-
-		assert!(!EndedPauses::<T>::contains_key(info.id));
 		Ok(())
 	}
 

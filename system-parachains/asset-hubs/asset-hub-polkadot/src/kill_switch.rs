@@ -248,11 +248,15 @@ impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameO
 		Ok(PauseRight { level, duration: Some(duration) })
 	}
 
+	/// The Fellowship's voice, so the pause has an end and goes through the expiry list.
 	#[cfg(feature = "runtime-benchmarks")]
 	fn try_successful_origin(
 		_: &Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>,
 	) -> Result<RuntimeOrigin, ()> {
-		Ok(RuntimeOrigin::root())
+		let voice = FellowshipLocation::get()
+			.pushed_with_interior(Plurality { id: BodyId::Technical, part: BodyPart::Voice })
+			.map_err(|_| ())?;
+		Ok(pallet_xcm::Origin::Xcm(voice).into())
 	}
 }
 
