@@ -3,12 +3,11 @@
 What to do when something on Asset Hub Polkadot gets paused through the kill switch
 (`pallet-kill-switch`), who does what, and how long each step is expected to take.
 
-> Draft. The Fellowship and fix times below come from past fix referenda. Outside funding for
-> extensions isn't expected, and nothing here depends on it.
+> Draft. The Fellowship and fix times below come from past fix referenda.
 
 ## What can be paused
 
-Anyone can pause one of these groups by putting up its deposit:
+These groups:
 
 | Group            | What it stops                                        |
 | ---------------- | ---------------------------------------------------- |
@@ -20,8 +19,7 @@ Anyone can pause one of these groups by putting up its deposit:
 `Swaps`, `AssetTransfers` and `XcmTransfers` also pause local XCM `execute`, since it can do
 the same things.
 
-A single call can be paused on its own too. It costs the call deposit, or the deposit of the
-priciest group the call is in, whichever is higher.
+The Fellowship and Root can also pause a single call on its own.
 
 Some calls can never be paused: governance, the kill switch itself, XCM `send`, and calls that
 other system chains drive over XCM. The full list is `never_pausable_pallets()` in
@@ -40,23 +38,41 @@ Whitelisted Caller track, which takes about 2 days even under pressure (see belo
 
 ## Who can do what
 
-- **Anyone:** `pause` and `extend`, each with a deposit.
-- **Fellowship:** `unpause` (refund or slash) and `force_extend` on paused-for pauses, and
-  `settle` (refund or slash) on paused-for pauses that ran out.
-- **Root:** everything the Fellowship can do, plus `force_pause`, which needs no deposit and can
-  have no end. Only Root can end or move a forced pause.
+Only governance can pause. Each origin is a level with its own limit:
 
-All values (deposits, pause length) are parameters only Root can set. The kill switch
-ships with every deposit at 0, which means only Root can pause until a referendum sets them.
+| Level | Who                                            | Pauses for | Can pause | Can lift          |
+| ----- | ---------------------------------------------- | ---------- | --------- | ----------------- |
+| 1     | the Fellowship's bots on Collectives           | 1 hour     | groups    | no                |
+| 2     | Fellowship fast track, about 15% of rank 3+    | 12 hours   | groups    | no                |
+| 3     | Fellowship fast track, about 45% of rank 3+    | 2 days     | groups    | no                |
+| 4     | the Fellowship (its voice from Collectives)    | 7 days     | anything  | up to level 4     |
+| 255   | Root                                           | until lifted | anything | anything        |
+
+- **Raising.** A pause can only be taken over by a higher level, which moves its end to that
+  level's limit from now, never earlier. So every level acts on a pause at most once, and nobody
+  can keep a pause going by running the same step again. Levels can be skipped.
+- **Cooldown.** When a pause runs out by itself, the levels up to the highest one it reached
+  can't pause the same target again for 7 days. A higher level still can. A pause that is lifted
+  with `unpause` leaves no cooldown.
+- **Lifting.** The bots and the fast tracks can't lift anything. The Fellowship can lift any pause
+  except one Root started.
+
+The limits and the cooldown are parameters only Root can set. Setting a level's limit to 0 turns
+that level off.
+
+The bots and the two fast tracks come from new tracks on Collectives that aren't there yet. Until
+they land, only the Fellowship and Root can pause.
 
 ## Expected reaction times
 
-| Who                     | Step                                                        | Expected time        |
-| ----------------------- | ----------------------------------------------------------- | -------------------- |
-| anyone                  | spots the issue and pauses                                  | minutes              |
-| Fellowship              | vote to extend (`force_extend`, no deposit), unpause or settle | ~1 to 1.5 days    |
-| Fellowship / Parity     | write and release the fix                                   | depends on the bug   |
-| governance              | fix release to live on-chain                                | ~2 days, 72h target  |
+| Who                     | Step                                                     | Expected time        |
+| ----------------------- | -------------------------------------------------------- | -------------------- |
+| bots                    | spot the issue and pause for an hour                     | minutes              |
+| fast track (5 fellows)  | take it to 12 hours                                      | under an hour to hours |
+| fast track (15 fellows) | take it to 2 days                                        | hours                |
+| Fellowship              | take it to 7 days, or lift it                            | ~1 to 1.5 days       |
+| Fellowship / Parity     | write and release the fix                                | depends on the bug   |
+| governance              | fix release to live on-chain                             | ~2 days, 72h target  |
 
 Every runtime fix goes through a Fellowship whitelist (Fellows track on Collectives) and the
 Whitelisted Caller track on Polkadot, voted side by side. Getting both up after a release takes
@@ -77,26 +93,21 @@ Past urgent fixes, from submission to executed:
 Routine upgrades take closer to five or six days, since nobody pushes turnout.
 
 So a real bug needs a pause of however long the fix takes to write, plus about 2 to 4 days to get
-it live. Pause length, extension costs and limits should be tuned so a pause can last that long
-without one person having to fund all of it.
+it live. The fast tracks cover the first two days, the Fellowship the next seven. Anything longer
+needs Root, which can ride along with the fix.
 
 ## When a pause happens
 
-1. **Check it.** Look at the `Paused` event: who paused, what, and which deposit. Find the
-   issue they're reacting to and confirm the paused calls are the right ones.
-2. **Real bug.** Keep it paused. Extend with `force_extend` before it runs out. A Root
-   `force_pause` takeover also works, but Root means a whitelist and Whitelisted Caller vote, so
-   it's only worth it if it can ride along with the fix. Prepare the fix.
-   A Root `force_pause` takeover refunds the deposits behind the pause right away. If the pause
-   instead runs out or gets unpaused by the fix, **put the refund (`settle` or `unpause` without
-   slash) in the same proposal as the fix**, so nobody has to remember it later.
-3. **False positive.** `unpause` with a refund. The deposits come back right away.
-4. **Malicious or griefing.** `unpause` with a slash. The slashed deposit goes to the DAP. Anyone
-   can pause the same thing again right away, there is no cooldown on purpose: it would let
-   someone get slashed on purpose to keep everyone else from pausing a real problem.
-5. **Not sure yet.** Let it run out. The calls work again, but the deposits stay locked and
-   slashable until someone calls `settle(id, slash)`, with the id from the `Expired` event. There's
-   no deadline, so take the time to look into it.
+1. **Check it.** Look at the `Paused` or `Raised` event: what was paused, by which level, and
+   until when. Find the issue it's reacting to and confirm the paused calls are the right ones.
+2. **Real bug.** Keep it paused. Take it up a level before it runs out, and start the Fellowship
+   vote early, since it takes about a day and the 45% track only gives two. Prepare the fix. If
+   the fix takes more than the Fellowship's seven days, a Root pause can go in the same proposal
+   as the fix.
+3. **False positive.** The Fellowship lifts it with `unpause`. Nothing to refund, there are no
+   deposits.
+4. **Not sure yet.** Let it run out. The calls work again and the cooldown keeps the same levels
+   from pausing it again for 7 days, so the Fellowship has to decide if it comes back.
 
 ## Fellowship commitments
 
@@ -106,65 +117,18 @@ without one person having to fund all of it.
 When something on Asset Hub Polkadot is paused through the kill switch, the Fellowship commits
 to the following.
 
-**Look at it within 12 hours.** Someone in the Fellowship checks what was paused and why, says
-so in the Fellowship channel, and links the issue being reacted to.
+**Look at it within the hour the bots give.** Someone in the Fellowship checks what was paused
+and why, says so in the Fellowship channel, and links the issue being reacted to. If it's real,
+the fast tracks take it from there.
 
-**Start a vote within 12 hours, decide within 36, 48 at the latest.** There is a Fellowship vote
-to extend, unpause with a refund, or unpause with a slash. If it's not clear yet whether the pause
-was honest, the vote can be to extend and look further. Nobody should be rushed into a slash.
-Past emergency whitelists took 14 to 45 hours, so 24 hours would be missed more often than not.
+**Start a Fellowship vote before the fast tracks run out.** The vote either keeps it paused for
+the next seven days or lifts it. Past emergency whitelists took 14 to 45 hours, so it has to start
+early in the 45% track's two days.
 
 **Get the fix live on-chain within 72 hours of its release, 96 at the latest,** if the pause was
-for a real bug. What counts is the fix being live, not just voted on. The proposal that enacts
-the fix also refunds the deposits behind the pause. The clock starts at the release: how long it
-takes to write the fix depends on the bug, and nobody can put a number on that.
+for a real bug. What counts is the fix being live, not just voted on. The clock starts at the
+release: how long it takes to write the fix depends on the bug, and nobody can put a number on
+that.
 
 These are targets, not guarantees. The 96 hours leaves about a day for a slower vote or a missing
 large voter.
-
-Honest long pauses are kept going by the Fellowship with `force_extend`, which needs no deposit.
-The vote takes about a day, so it has to start well before the pause runs out. Outside funding
-for extensions isn't expected, and nothing here depends on it.
-
-## Tips
-
-Whoever puts up a deposit locks a lot of funds and takes the slash risk, and an honest pause only
-gets them their own funds back. Anyone can open a Treasury tip for a pause that protected the
-chain. Whether to pay one is up to OpenGov. It isn't a Fellowship commitment.
-
-## Before deposits are turned on
-
-The kill switch ships with every deposit at 0, so only Root can pause. These have to land before
-a referendum turns the deposits on. Without them, someone can keep re-pausing after every slash,
-paying one deposit per Fellowship vote:
-
-- **A Fellowship fast track for lifting pauses.** A low-threshold track open to all rank 3+, so
-  whoever is awake can lift a pause within hours instead of a day or more. It lifts and extends
-  pauses. Whether it can also do a short, capped pause with no deposit is being discussed on
-  [#1338](https://github.com/polkadot-fellows/runtimes/issues/1338). It never slashes: the slash
-  can wait, the deposits stay locked until `settle`.
-- **Escalating deposits.** The Nth paid period in a row costs `base + (N - 1) * step`, where
-  `step` is a percentage of `base`. Every paid pause and extension counts, whoever pays, and so
-  does pausing again right after a slash. Switching to an overlapping group doesn't reset it. It
-  resets once the calls have been unpaused for two full periods. Since the Fellowship extends
-  honest long pauses for free, this only hits whoever keeps paying to extend, so it can be steep.
-  It also replaces the cooldown this pallet used to have, which could be used to block pausing.
-- **Shorter pause periods** (around 6h) once escalation is in.
-
-Both are follow-ups to [#1344](https://github.com/polkadot-fellows/runtimes/pull/1344).
-
-What someone extending on their own money would pay to keep a 10k group paused with 6h periods:
-
-| step | first 12h | 3 days (12 periods) | 4.5 days (18 periods) |
-| ---- | --------- | ------------------- | --------------------- |
-| 0%   | 20k       | 120k                | 180k                  |
-| 50%  | 25k       | 450k                | 945k                  |
-| 100% | 30k       | 780k                | 1.71M                 |
-
-These are deposits, not fees. An honest pause gets them back, so the cost is mostly the lockup.
-The first 12h is meant to be affordable for whoever spots the problem. After that, an honest
-pause is extended by the Fellowship, so these numbers only matter for someone paying to keep it
-going on their own. The first pauser's deposit stays locked until the pause is settled. The step
-gets picked together with the fast track.
-
-This runbook will be updated once these land.
