@@ -55,7 +55,12 @@ Only governance can pause. Each origin is a level with its own limit:
 - **Cooldown.** When a pause runs out by itself, the levels up to the highest one it reached
   can't pause the same target again for 7 days. A higher level still can. When a pause is lifted
   with `unpause`, the levels below whoever lifted it can't pause it again for 7 days either, so
-  the bots and fast tracks can't go against the Fellowship's decision.
+  the bots and fast tracks can't go against the Fellowship's decision. A group's cooldown also
+  covers pausing its calls one by one. It doesn't cover another group that shares a call with it:
+  `PolkadotXcm::execute` is in `Swaps`, `AssetTransfers` and `XcmTransfers`, so a cooldown on one
+  of them doesn't stop the others from pausing `execute` again.
+- **The Fellowship's own pause runs out too.** If nobody renews it in time, the Fellowship is on
+  cooldown for that target as well, and only Root can pause it again for 7 days.
 - **Lifting.** The bots and the fast tracks can't lift anything. The Fellowship can lift any pause
   except one Root started.
 
@@ -104,13 +109,16 @@ needs Root, which can ride along with the fix.
    until when. Find the issue it's reacting to and confirm the paused calls are the right ones.
 2. **Real bug.** Keep it paused. Take it up a level before it runs out, and start the Fellowship
    vote early, since it takes about a day and the 45% track only gives two. Prepare the fix. If
-   the fix takes more than seven days, the Fellowship renews its pause before it runs out, or a
-   Root pause goes in the same proposal as the fix.
+   the fix takes more than seven days, the Fellowship renews its pause, or a Root pause goes in
+   the same proposal as the fix. **The renewal has to be enacted before the seven days are up.**
+   One enacted after fails with `CoolingDown`, and then only Root can pause it again. Start the
+   renewal vote by day five.
 3. **False positive.** The Fellowship lifts it with `unpause`. Nothing to refund, there are no
    deposits. The bots and fast tracks can't pause it again for 7 days, so if it comes back, it's
    the Fellowship's call.
 4. **Not sure yet.** Let it run out. The calls work again and the cooldown keeps the same levels
-   from pausing it again for 7 days, so the Fellowship has to decide if it comes back.
+   from pausing it again for 7 days. If it only got as far as the fast tracks, the Fellowship
+   decides if it comes back. If it was the Fellowship's own pause, only Root can bring it back.
 
 ## Fellowship commitments
 
@@ -125,8 +133,9 @@ and why, says so in the Fellowship channel, and links the issue being reacted to
 the fast tracks take it from there.
 
 **Start a Fellowship vote before the fast tracks run out.** The vote either keeps it paused for
-the next seven days or lifts it. If the fix isn't live by then, renew it before it runs out. Past emergency whitelists took 14 to 45 hours, so it has to start
-early in the 45% track's two days.
+the next seven days or lifts it. Past emergency whitelists took 14 to 45 hours, so it has to
+start early in the 45% track's two days. If the fix isn't live by day five, start the renewal, so
+it's enacted before the seven days run out.
 
 **Get the fix live on-chain within 72 hours of its release, 96 at the latest,** if the pause was
 for a real bug. What counts is the fix being live, not just voted on. The clock starts at the

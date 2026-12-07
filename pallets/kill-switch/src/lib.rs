@@ -45,8 +45,10 @@
 //! [`Call::unpause`] puts the levels below whoever lifted it on the same cooldown, so they can't
 //! just pause it again against that decision.
 //!
-//! The runtime decides in [`Config::PauseOrigin`] which levels can pause which targets. Letting
-//! the low levels pause only groups keeps a group on cooldown from being paused call by call.
+//! A single call counts the cooldowns of the groups it's in too, so a group on cooldown can't be
+//! paused call by call. Groups that share a call don't share cooldowns: a group on cooldown doesn't
+//! stop another group from pausing the call they share. The runtime decides in
+//! [`Config::PauseOrigin`] which levels can pause which targets.
 //!
 //! ## Expiry
 //!
@@ -422,17 +424,29 @@ pub mod pallet {
 }
 
 impl<T: Config> Pallet<T> {
-	/// Fails if `target` is on a cooldown that `level` isn't above. Drops a cooldown that is over.
+	/// Fails if `target` is on a cooldown that `level` isn't above. A single call also counts the
+	/// cooldowns of the groups it's in, so a group on cooldown can't be paused call by call. Drops
+	/// cooldowns that are over.
 	fn ensure_no_cooldown(
 		target: &TargetOf<T>,
 		level: Level,
 		now: BlockNumberOf<T>,
 	) -> DispatchResult {
-		let Some(cooldown) = Cooldowns::<T>::get(target) else { return Ok(()) };
-		if now < cooldown.until {
-			ensure!(level > cooldown.level, Error::<T>::CoolingDown);
-		} else {
-			Cooldowns::<T>::remove(target);
+		let mut targets = alloc::vec![target.clone()];
+		if let Target::Call(call) = target {
+			for group in T::Groups::all() {
+				if T::Groups::calls(&group).contains(call) {
+					targets.push(Target::Group(group));
+				}
+			}
+		}
+		for target in targets.iter() {
+			let Some(cooldown) = Cooldowns::<T>::get(target) else { continue };
+			if now < cooldown.until {
+				ensure!(level > cooldown.level, Error::<T>::CoolingDown);
+			} else {
+				Cooldowns::<T>::remove(target);
+			}
 		}
 		Ok(())
 	}
@@ -530,11 +544,15 @@ impl<T: Config> Pallet<T> {
 	/// can pause it. Returns when it ends.
 	///
 	/// Any cooldown still running is replaced. It was of a lower level, since the pause that just
-	/// ended had to get past it, and whoever lifted it had to be at least the pause's level.
+	/// ended had to get past it, and whoever lifted it had to be at least the pause's level. With
+	/// no cooldown configured, an old one is dropped too, so nothing blocks after the event said
+	/// it wouldn't.
 	fn start_cooldown(target: &TargetOf<T>, level: Level) -> BlockNumberOf<T> {
 		let now = T::BlockNumberProvider::current_block_number();
 		let until = now.saturating_add(T::Cooldown::get());
-		if !T::Cooldown::get().is_zero() {
+		if T::Cooldown::get().is_zero() {
+			Cooldowns::<T>::remove(target);
+		} else {
 			Cooldowns::<T>::insert(target, CooldownInfo { level, until });
 		}
 		until
