@@ -15,17 +15,46 @@
 
 //! The kill switch and the tx-pause instance it drives.
 //!
-//! Anyone can pause one of the [`KillSwitchGroup`]s, or a single call, by putting up its deposit.
-//! The Fellowship or Root can end the pause early and refund or slash it, or extend it. Only Root
-//! can pause without a deposit. Nothing but the kill switch can pause or unpause through tx-pause.
+//! Governance can pause one of the [`KillSwitchGroup`]s, or a single call, in steps. Each step is
+//! a level with its own origin and its own limit on how long it pauses for:
+//!
+//! | Level | Origin | Pauses for | Can pause |
+//! | --- | --- | --- | --- |
+//! | 1 | the Fellowship's bots on Collectives | `BotPauseDuration`, 1 hour | groups |
+//! | 2 | Fellowship fast track, about 15% of rank 3+ | `FastPauseDuration`, 12 hours | groups |
+//! | 3 | Fellowship fast track, about 45% of rank 3+ | `WidePauseDuration`, 2 days | groups |
+//! | 4 | the Fellowship's voice | `FellowshipPauseDuration`, 7 days | anything |
+//! | 255 | Root | until it's lifted | anything |
+//!
+//! A pause can only be raised by a higher level, so every step acts on a pause once. When a pause
+//! runs out, levels up to the highest it reached can't pause the same target again for
+//! `Cooldown`, 7 days. The fast tracks only pause groups, so a group on cooldown can't be paused
+//! call by call.
+//!
+//! The Fellowship's voice and Root can lift a pause up to their level. The bots and the fast
+//! tracks can't lift anything. Nothing but the kill switch can pause or unpause through tx-pause.
 
 use super::*;
+use crate::xcm_config::KillSwitchTracks;
 use frame_support::traits::{
 	Contains, EnsureOrigin, EnsureOriginWithArg, GetCallMetadata, NeverEnsureOrigin,
 	PalletInfoAccess,
 };
-use pallet_kill_switch::AdminAction;
+use pallet_kill_switch::{Level, PauseRight, Target};
 use pallet_tx_pause::RuntimeCallNameOf;
+
+/// The Fellowship's bots.
+pub const BOT_LEVEL: Level = 1;
+/// The Fellowship's first fast track.
+pub const FAST_LEVEL: Level = 2;
+/// The Fellowship's second fast track.
+pub const WIDE_LEVEL: Level = 3;
+/// The levels that come from [`KillSwitchTracks`] on Collectives, as their `GeneralIndex`.
+pub const TRACK_LEVELS: [Level; 3] = [BOT_LEVEL, FAST_LEVEL, WIDE_LEVEL];
+/// The Fellowship's voice.
+pub const FELLOWSHIP_LEVEL: Level = 4;
+/// Root.
+pub const ROOT_LEVEL: Level = Level::MAX;
 
 parameter_types! {
 	pub const MaxNameLen: u32 = 256;
@@ -176,35 +205,86 @@ impl KillSwitchGroup {
 	}
 }
 
-/// Root can do everything. The Fellowship can end and extend pauses and settle the deposits of
-/// pauses that ran out, but can't pause anything itself or touch a pause Root started.
-pub struct KillSwitchAdmin;
-impl<Target> EnsureOriginWithArg<RuntimeOrigin, AdminAction<Target>> for KillSwitchAdmin {
-	type Success = ();
+/// The Fellowship's voice from Collectives.
+type FellowshipVoice = EnsureXcm<IsFellowshipVoice<FellowshipLocation>>;
 
-	fn try_origin(o: RuntimeOrigin, action: &AdminAction<Target>) -> Result<(), RuntimeOrigin> {
+/// Who can pause what, see the table at the top.
+pub struct KillSwitchPauseOrigin;
+impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>>
+	for KillSwitchPauseOrigin
+{
+	type Success = PauseRight<BlockNumber>;
+
+	fn try_origin(
+		o: RuntimeOrigin,
+		target: &Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>,
+	) -> Result<Self::Success, RuntimeOrigin> {
+		use dynamic_params::kill_switch::*;
+
 		let o = match <EnsureRoot<AccountId> as EnsureOrigin<_>>::try_origin(o) {
-			Ok(_) => return Ok(()),
+			Ok(_) => return Ok(PauseRight { level: ROOT_LEVEL, duration: None }),
 			Err(o) => o,
 		};
-		match action {
-			AdminAction::ForcePause(_) => Err(o),
-			AdminAction::Unpause(_) | AdminAction::Extend(_) | AdminAction::Settle(_) =>
-				<EnsureXcm<IsFellowshipVoice<FellowshipLocation>> as EnsureOrigin<_>>::try_origin(o)
-					.map(|_| ()),
+		let o = match <FellowshipVoice as EnsureOrigin<_>>::try_origin(o) {
+			Ok(_) =>
+				return Ok(PauseRight {
+					level: FELLOWSHIP_LEVEL,
+					duration: Some(FellowshipPauseDuration::get()),
+				}),
+			Err(o) => o,
+		};
+		// The tracks only pause groups.
+		if matches!(target, Target::Call(_)) {
+			return Err(o);
 		}
+		let location = <EnsureXcm<KillSwitchTracks> as EnsureOrigin<_>>::try_origin(o.clone())?;
+		let Some(level) = KillSwitchTracks::level(&location) else { return Err(o) };
+		let duration = match level {
+			BOT_LEVEL => BotPauseDuration::get(),
+			FAST_LEVEL => FastPauseDuration::get(),
+			// `level` only gives back one of `TRACK_LEVELS`.
+			_ => WidePauseDuration::get(),
+		};
+		Ok(PauseRight { level, duration: Some(duration) })
 	}
 
 	#[cfg(feature = "runtime-benchmarks")]
-	fn try_successful_origin(_: &AdminAction<Target>) -> Result<RuntimeOrigin, ()> {
-		// The Fellowship's XCM origin can't be made up for benchmarks, and Root does the same work.
+	fn try_successful_origin(
+		_: &Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>,
+	) -> Result<RuntimeOrigin, ()> {
 		Ok(RuntimeOrigin::root())
 	}
 }
 
-/// The groups and what they cost to pause.
+/// The Fellowship's voice can lift pauses up to its level, Root anything.
+pub struct KillSwitchUnpauseOrigin;
+impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>>
+	for KillSwitchUnpauseOrigin
+{
+	type Success = Level;
+
+	fn try_origin(
+		o: RuntimeOrigin,
+		_: &Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>,
+	) -> Result<Level, RuntimeOrigin> {
+		let o = match <EnsureRoot<AccountId> as EnsureOrigin<_>>::try_origin(o) {
+			Ok(_) => return Ok(ROOT_LEVEL),
+			Err(o) => o,
+		};
+		<FellowshipVoice as EnsureOrigin<_>>::try_origin(o).map(|_| FELLOWSHIP_LEVEL)
+	}
+
+	#[cfg(feature = "runtime-benchmarks")]
+	fn try_successful_origin(
+		_: &Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>,
+	) -> Result<RuntimeOrigin, ()> {
+		Ok(RuntimeOrigin::root())
+	}
+}
+
+/// The groups and their calls.
 pub struct KillSwitchGroups;
-impl pallet_kill_switch::PauseGroups<KillSwitchGroup, RuntimeCallNameOf<Runtime>, Balance>
+impl pallet_kill_switch::PauseGroups<KillSwitchGroup, RuntimeCallNameOf<Runtime>>
 	for KillSwitchGroups
 {
 	fn all() -> Vec<KillSwitchGroup> {
@@ -228,16 +308,6 @@ impl pallet_kill_switch::PauseGroups<KillSwitchGroup, RuntimeCallNameOf<Runtime>
 			.collect::<Option<_>>()
 			.unwrap_or_default()
 	}
-
-	fn deposit(group: &KillSwitchGroup) -> Option<Balance> {
-		use dynamic_params::kill_switch::*;
-		Some(match group {
-			KillSwitchGroup::Psm => PsmDeposit::get(),
-			KillSwitchGroup::Swaps => SwapsDeposit::get(),
-			KillSwitchGroup::AssetTransfers => AssetTransfersDeposit::get(),
-			KillSwitchGroup::XcmTransfers => XcmTransfersDeposit::get(),
-		})
-	}
 }
 
 /// Every call that exists in the runtime. tx-pause still refuses the [`NeverPausable`] ones.
@@ -254,30 +324,6 @@ impl Contains<RuntimeCallNameOf<Runtime>> for ExistingCall {
 	}
 }
 
-/// Sets the deposits we'd suggest turning the kill switch on with: 10k DOT for the PSM, swaps and
-/// single calls, 50k DOT for asset and XCM transfers, which hit every asset or everything leaving
-/// the chain. On chain this is a governance call, this is for tests and benchmarks.
-#[cfg(any(feature = "std", feature = "runtime-benchmarks"))]
-pub fn set_suggested_deposits() {
-	use dynamic_params::kill_switch::{
-		AssetTransfersDeposit, CallDeposit, Parameters as P, PsmDeposit, SwapsDeposit,
-		XcmTransfersDeposit,
-	};
-	for param in [
-		P::PsmDeposit(PsmDeposit, Some(10_000 * UNITS)),
-		P::SwapsDeposit(SwapsDeposit, Some(10_000 * UNITS)),
-		P::AssetTransfersDeposit(AssetTransfersDeposit, Some(50_000 * UNITS)),
-		P::XcmTransfersDeposit(XcmTransfersDeposit, Some(50_000 * UNITS)),
-		P::CallDeposit(CallDeposit, Some(10_000 * UNITS)),
-	] {
-		pallet_parameters::Pallet::<Runtime>::set_parameter(
-			RuntimeOrigin::root(),
-			RuntimeParameters::KillSwitch(param),
-		)
-		.expect("root can set parameters");
-	}
-}
-
 #[cfg(feature = "runtime-benchmarks")]
 pub struct KillSwitchBenchmarkHelper;
 #[cfg(feature = "runtime-benchmarks")]
@@ -286,10 +332,6 @@ impl pallet_kill_switch::BenchmarkHelper<KillSwitchGroup> for KillSwitchBenchmar
 		// The one with the most calls.
 		KillSwitchGroup::AssetTransfers
 	}
-
-	fn enable() {
-		set_suggested_deposits();
-	}
 }
 
 impl pallet_kill_switch::Config for Runtime {
@@ -297,18 +339,13 @@ impl pallet_kill_switch::Config for Runtime {
 	type CallName = RuntimeCallNameOf<Runtime>;
 	type Groups = KillSwitchGroups;
 	type ValidCall = ExistingCall;
-	type CallDeposit = dynamic_params::kill_switch::CallDeposit;
 	type TransactionPause = TxPause;
-	type Currency = Balances;
-	type RuntimeHoldReason = RuntimeHoldReason;
-	// Like every other slash on this chain.
-	type OnSlash = Dap;
-	type AdminOrigin = KillSwitchAdmin;
+	type PauseOrigin = KillSwitchPauseOrigin;
+	type UnpauseOrigin = KillSwitchUnpauseOrigin;
 	type BlockNumberProvider = RelaychainDataProvider<Runtime>;
-	type PauseDuration = dynamic_params::kill_switch::PauseDuration;
+	type Cooldown = dynamic_params::kill_switch::Cooldown;
 	// `AssetTransfers` is the biggest group, with 19 calls.
 	type MaxCallsPerTarget = ConstU32<24>;
-	type MaxDepositsPerPause = ConstU32<10>;
 	// The 4 groups, the rest is for single calls.
 	type MaxActivePauses = ConstU32<64>;
 	type WeightInfo = weights::pallet_kill_switch::WeightInfo<Runtime>;

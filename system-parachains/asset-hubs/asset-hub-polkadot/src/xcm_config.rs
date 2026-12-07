@@ -51,7 +51,10 @@ use polkadot_parachain_primitives::primitives::{IsSystem, Sibling};
 use polkadot_runtime_constants::{
 	fellowship::{IsFellowshipVoice, ARCHITECTS_RANK},
 	system_parachain,
-	xcm::body::{FELLOWSHIP_ADMIN_INDEX, PROSPERITY_EMERGENCY_INDEX, TECHNICAL_MAINTENANCE_INDEX},
+	xcm::body::{
+		FELLOWSHIP_ADMIN_INDEX, KILL_SWITCH_INDEX, PROSPERITY_EMERGENCY_INDEX,
+		TECHNICAL_MAINTENANCE_INDEX,
+	},
 };
 use snowbridge_outbound_queue_primitives::v2::exporter::PausableExporter;
 use sp_runtime::traits::{AccountIdConversion, TryConvertInto};
@@ -287,6 +290,29 @@ impl Contains<Location> for FellowshipTreasuryPaymasterEntities {
 pub type FellowshipEntities =
 	(IsFellowshipVoice<FellowshipLocation>, FellowshipTreasuryPaymasterEntities);
 
+/// The Fellowship's kill switch tracks on the Collectives chain: its bots and its fast tracks.
+/// The `GeneralIndex` is the track's level in the kill switch, see [`crate::kill_switch`].
+pub struct KillSwitchTracks;
+impl KillSwitchTracks {
+	/// The kill switch level `location` speaks for, if it's one of the tracks.
+	pub fn level(location: &Location) -> Option<pallet_kill_switch::Level> {
+		match location.unpack() {
+			(
+				1,
+				[Parachain(system_parachain::COLLECTIVES_ID), Plurality { id: BodyId::Index(KILL_SWITCH_INDEX), part: BodyPart::Voice }, GeneralIndex(level)],
+			) => crate::kill_switch::TRACK_LEVELS
+				.into_iter()
+				.find(|track| u128::from(*track) == *level),
+			_ => None,
+		}
+	}
+}
+impl Contains<Location> for KillSwitchTracks {
+	fn contains(location: &Location) -> bool {
+		Self::level(location).is_some()
+	}
+}
+
 /// Location type to determine the Ambassador Collective
 /// pallets for use in XCM.
 pub struct AmbassadorEntities;
@@ -414,6 +440,7 @@ pub type Barrier = TrailingSetTopicAsId<
 						(
 							ParentOrParentsPlurality,
 							FellowshipEntities,
+							KillSwitchTracks,
 							Equals<RelayTreasuryLocation>,
 							Equals<bridging::SiblingBridgeHub>,
 							AmbassadorEntities,
@@ -444,6 +471,7 @@ pub type WaivedLocations = (
 	RelayOrOtherSystemParachains<AllSiblingSystemParachains, Runtime>,
 	Equals<RelayTreasuryLocation>,
 	FellowshipEntities,
+	KillSwitchTracks,
 	AmbassadorEntities,
 	LocalPlurality,
 );

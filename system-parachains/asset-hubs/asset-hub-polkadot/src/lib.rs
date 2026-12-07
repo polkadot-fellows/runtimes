@@ -1505,8 +1505,8 @@ impl frame_support::traits::EnsureOriginWithArg<RuntimeOrigin, RuntimeParameters
 			.map(|_| ()),
 			ValidatorCollation(_) =>
 				CollatorSelectionUpdateOrigin::ensure_origin(origin.clone()).map(|_| ()),
-			// Root only. A fast track that could set a deposit to 1 planck would make pausing
-			// close to free.
+			// Root only. Otherwise a track could make its own pauses longer, or its cooldown
+			// shorter.
 			RuntimeParametersKey::KillSwitch(_) =>
 				<EnsureRoot<AccountId> as EnsureOrigin<_>>::ensure_origin(origin.clone())
 					.map(|_| ()),
@@ -1666,29 +1666,28 @@ pub mod dynamic_params {
 		pub static Enabled: bool = false;
 	}
 
-	/// Kill switch deposits and timings. A deposit of zero means nobody can pause that with a
-	/// deposit, so the kill switch ships switched off and governance turns it on.
+	/// How long each kill switch level can pause for, in relay chain blocks. Zero turns a level
+	/// off. See [`crate::kill_switch`].
 	#[dynamic_pallet_params]
 	#[codec(index = 5)]
 	pub mod kill_switch {
-		/// Deposit for pausing the PSM.
+		/// The Fellowship's bots. Long enough for five fellows to show up.
 		#[codec(index = 0)]
-		pub static PsmDeposit: Balance = 0;
-		/// Deposit for pausing swaps.
+		pub static BotPauseDuration: BlockNumber = RC_HOURS;
+		/// The Fellowship's first fast track, about 15% of rank 3+.
 		#[codec(index = 1)]
-		pub static SwapsDeposit: Balance = 0;
-		/// Deposit for pausing asset transfers.
+		pub static FastPauseDuration: BlockNumber = 12 * RC_HOURS;
+		/// The Fellowship's second fast track, about 45% of rank 3+. Long enough to get a
+		/// normal Fellowship referendum through.
 		#[codec(index = 2)]
-		pub static AssetTransfersDeposit: Balance = 0;
-		/// Deposit for pausing XCM transfers.
+		pub static WidePauseDuration: BlockNumber = 2 * RC_DAYS;
+		/// The full Fellowship.
 		#[codec(index = 3)]
-		pub static XcmTransfersDeposit: Balance = 0;
-		/// The least it costs to pause a single call.
+		pub static FellowshipPauseDuration: BlockNumber = 7 * RC_DAYS;
+		/// How long a target whose pause ran out can only be paused by a higher level than the
+		/// pause reached.
 		#[codec(index = 4)]
-		pub static CallDeposit: Balance = 0;
-		/// How long a pause lasts, and how much each extension adds. In relay chain blocks.
-		#[codec(index = 5)]
-		pub static PauseDuration: BlockNumber = RC_DAYS;
+		pub static Cooldown: BlockNumber = 7 * RC_DAYS;
 	}
 }
 
