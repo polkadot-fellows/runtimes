@@ -394,9 +394,6 @@ pub mod pallet {
 			Ok(())
 		}
 
-		// TODO(gui): merge of main (proxies) into the HRMP branch. Each side of the conflict
-		// stopped partway through its call, sharing the closing `Ok(())`: the one closing
-		// `receive_proxies` just above was added by hand. Check both calls are whole.
 		/// Hold a batch of HRMP deposits migrated from the relay chain for their channel sides.
 		/// See [`Pallet::do_receive_hrmp_deposits`]. Never fails: a deposit that cannot be held
 		/// is logged, the rest of the batch goes through.

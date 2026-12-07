@@ -111,9 +111,6 @@ mod tests {
 			})
 			.encode(),
 		);
-		// TODO(gui): merge of main (proxies) into the HRMP branch. Each side of the conflict
-		// stopped partway through a function here: check both assertions sit in this test and
-		// the two tests main added below are whole.
 		let deposits = vec![PortableHrmpChannelRecord {
 			channel: ChannelId { sender: 2000, recipient: 2001 },
 			sender_deposit: 10,

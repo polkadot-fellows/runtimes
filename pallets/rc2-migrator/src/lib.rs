@@ -56,7 +56,6 @@ use frame_support::{
 	sp_runtime::traits::{CheckedSub, Saturating, Zero},
 	storage::with_storage_layer,
 	traits::{Contains, EnsureOrigin, GetCallMetadata, Time},
-	transactional,
 };
 use frame_system::pallet_prelude::*;
 use migrator_types::{
@@ -1024,7 +1023,11 @@ pub mod pallet {
 					// stage put, so the block is retried.
 					let hrmp::BlockHrmpChannels { channels, records, last_key } =
 						hrmp::HrmpMigrator::<T>::migrate_many(last_key);
-					let messages = match Self::send_hrmp_deposits(channels) {
+					let sent = with_storage_layer(|| {
+						Self::send_in_batches(&channels, Self::send_hrmp_deposits)
+							.map_err(DispatchError::from)
+					});
+					let messages = match sent {
 						Ok(messages) => {
 							match last_key {
 								None => Self::transition(MigrationStage::HrmpDone),
@@ -1153,37 +1156,32 @@ pub mod pallet {
 			Ok(last_key)
 		}
 
-		/// Send HRMP channel records to the Coretime chain, which holds their deposits, at most
-		/// [`BlockLimits::items_per_xcm`] a message. Returns the number of messages sent; on an
-		/// error none is.
-		// TODO(gui): main added `send_in_batches`, which does the same chunking. Moving this
-		// onto it is not a drop-in: it returns no message count, which the `HrmpOngoing` arm
-		// uses for its weight.
-		#[transactional]
-		fn send_hrmp_deposits(
-			channels: Vec<PortableHrmpChannelRecord>,
-		) -> Result<u64, DispatchError> {
-			let per_xcm = Limits::<T>::get().items_per_xcm as usize;
-			let mut messages = 0;
-			for chunk in channels.chunks(per_xcm) {
-				Self::send_to_ct(CtMigratorCall::ReceiveHrmpDeposits { deposits: chunk.to_vec() })?;
-				Self::deposit_event(Event::HrmpDepositsBatchSent { count: chunk.len() as u32 });
-				messages += 1;
-			}
-			Ok(messages)
+		/// Send HRMP channel records to the Coretime chain, which holds their deposits.
+		pub(crate) fn send_hrmp_deposits(
+			deposits: Vec<PortableHrmpChannelRecord>,
+		) -> Result<(), Error<T>> {
+			let count = deposits.len() as u32;
+			Self::send_to_ct(CtMigratorCall::ReceiveHrmpDeposits { deposits })?;
+			Self::deposit_event(Event::HrmpDepositsBatchSent { count });
+			Ok(())
 		}
 
 		/// Hand `items` to `send` in batches of at most [`BlockLimits::items_per_xcm`], one
-		/// message each.
+		/// message each. Returns the number of messages sent.
+		///
+		/// An error leaves the earlier batches sent: the caller runs it in a storage transaction
+		/// to roll them back.
 		fn send_in_batches<I: Clone>(
 			items: &[I],
 			send: impl Fn(Vec<I>) -> Result<(), Error<T>>,
-		) -> Result<(), Error<T>> {
+		) -> Result<u64, Error<T>> {
 			let per_xcm = Limits::<T>::get().items_per_xcm as usize;
+			let mut messages = 0;
 			for batch in items.chunks(per_xcm) {
 				send(batch.to_vec())?;
+				messages += 1;
 			}
-			Ok(())
+			Ok(messages)
 		}
 
 		/// Burn the issuance no account held when the accounts stage read every balance, up to
