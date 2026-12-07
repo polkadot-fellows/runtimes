@@ -65,7 +65,6 @@ extern crate alloc;
 mod benchmarking;
 #[cfg(test)]
 mod mock;
-pub mod runtime_api;
 #[cfg(test)]
 mod tests;
 pub mod weights;
@@ -566,6 +565,31 @@ pub mod pallet {
 			Ok(Some(T::WeightInfo::settle(ended.deposits.len() as u32)).into())
 		}
 	}
+
+	#[pallet::view_functions]
+	impl<T: Config> Pallet<T> {
+		/// Every group the runtime offers, with its calls and deposit.
+		pub fn pause_groups() -> alloc::vec::Vec<GroupInfo<T::Group, T::CallName, BalanceOf<T>>> {
+			T::Groups::all()
+				.into_iter()
+				.map(|group| GroupInfo {
+					calls: T::Groups::calls(&group),
+					deposit: Self::group_deposit(&group),
+					group,
+				})
+				.collect()
+		}
+
+		/// The deposit for pausing `call` on its own. `None` if it can't be paused on its own.
+		pub fn call_deposit(call: T::CallName) -> Option<BalanceOf<T>> {
+			Self::deposit_for_call(&call)
+		}
+
+		/// Every pause that ran out and still waits for [`Call::settle`], by id.
+		pub fn ended_pauses() -> alloc::vec::Vec<(PauseId, EndedPause<T>)> {
+			EndedPauses::<T>::iter().collect()
+		}
+	}
 }
 
 impl<T: Config> Pallet<T> {
@@ -585,23 +609,6 @@ impl<T: Config> Pallet<T> {
 		Ok(())
 	}
 
-	/// Every pause that ran out and still waits for [`Call::settle`], by id. For the runtime API.
-	pub fn ended_pauses() -> alloc::vec::Vec<(PauseId, EndedPause<T>)> {
-		EndedPauses::<T>::iter().collect()
-	}
-
-	/// Every group the runtime offers, with its calls and deposit. For the runtime API.
-	pub fn pause_groups() -> alloc::vec::Vec<GroupInfo<T::Group, T::CallName, BalanceOf<T>>> {
-		T::Groups::all()
-			.into_iter()
-			.map(|group| GroupInfo {
-				calls: T::Groups::calls(&group),
-				deposit: Self::group_deposit(&group),
-				group,
-			})
-			.collect()
-	}
-
 	/// What pausing `group` costs. `None` if only Root can pause it.
 	fn group_deposit(group: &T::Group) -> Option<BalanceOf<T>> {
 		// A free pause would make the whole thing pointless, so zero means it's off.
@@ -614,7 +621,7 @@ impl<T: Config> Pallet<T> {
 	///
 	/// A group whose deposit is still zero counts as Root-only here. Otherwise its calls could be
 	/// paused one by one for less than governance means the group to cost, before it set a price.
-	pub fn call_deposit(call: &T::CallName) -> Option<BalanceOf<T>> {
+	fn deposit_for_call(call: &T::CallName) -> Option<BalanceOf<T>> {
 		if !T::ValidCall::contains(call) || !Self::can_pause(call) {
 			return None;
 		}
@@ -658,7 +665,7 @@ impl<T: Config> Pallet<T> {
 	fn hold_deposit(who: &T::AccountId, target: &TargetOf<T>) -> Result<Deposit<T>, DispatchError> {
 		let amount = match target {
 			Target::Group(group) => Self::group_deposit(group).ok_or(Error::<T>::NotPausable)?,
-			Target::Call(call) => Self::call_deposit(call).ok_or(Error::<T>::NotPausable)?,
+			Target::Call(call) => Self::deposit_for_call(call).ok_or(Error::<T>::NotPausable)?,
 		};
 		T::Currency::hold(&HoldReason::Pause.into(), who, amount)?;
 

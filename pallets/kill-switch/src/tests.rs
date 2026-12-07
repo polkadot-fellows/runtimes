@@ -354,6 +354,33 @@ fn lists_pause_groups() {
 }
 
 #[test]
+fn queries_are_view_functions() {
+	use codec::Encode;
+	use frame_support::view_functions::ViewFunction;
+
+	new_test_ext().execute_with(|| {
+		assert_ok!(KillSwitch::pause(RuntimeOrigin::signed(1), group(Group::Burn)));
+		run_to_relay(1 + PAUSE_DURATION);
+
+		let view = |id, input: Vec<u8>| Test::execute_view_function(id, input).unwrap();
+		assert_eq!(
+			view(PauseGroupsViewFunction::<Test>::id(), vec![]),
+			KillSwitch::pause_groups().encode()
+		);
+		let call = full_name("Balances", "burn");
+		assert_eq!(
+			view(CallDepositViewFunction::<Test>::id(), call.encode()),
+			Some(DEPOSIT).encode()
+		);
+		assert_eq!(KillSwitch::ended_pauses().len(), 1);
+		assert_eq!(
+			view(EndedPausesViewFunction::<Test>::id(), vec![]),
+			KillSwitch::ended_pauses().encode()
+		);
+	});
+}
+
+#[test]
 fn on_poll_spreads_work_over_blocks() {
 	new_test_ext().execute_with(|| {
 		for target in [group(Group::Transfer), group(Group::ForceTransfer), group(Group::Burn)] {
@@ -676,18 +703,18 @@ fn single_call_price() {
 	new_test_ext().execute_with(|| {
 		let name = |call: &str| full_name("Balances", call);
 		// In no group.
-		assert_eq!(KillSwitch::call_deposit(&name("upgrade_accounts")), Some(CALL_DEPOSIT));
+		assert_eq!(KillSwitch::call_deposit(name("upgrade_accounts")), Some(CALL_DEPOSIT));
 		// In groups, at least what they cost.
-		assert_eq!(KillSwitch::call_deposit(&name("burn")), Some(DEPOSIT));
+		assert_eq!(KillSwitch::call_deposit(name("burn")), Some(DEPOSIT));
 		// In a group only Root can pause, so only Root can pause it.
-		assert_eq!(KillSwitch::call_deposit(&name("force_set_balance")), None);
+		assert_eq!(KillSwitch::call_deposit(name("force_set_balance")), None);
 		assert_noop!(
 			KillSwitch::pause(RuntimeOrigin::signed(1), call("force_set_balance")),
 			Error::<Test>::NotPausable
 		);
 		assert_ok!(KillSwitch::force_pause(RuntimeOrigin::root(), call("force_set_balance"), None));
 		// Doesn't exist.
-		assert_eq!(KillSwitch::call_deposit(&name("no_such_call")), None);
+		assert_eq!(KillSwitch::call_deposit(name("no_such_call")), None);
 
 		assert_ok!(KillSwitch::pause(RuntimeOrigin::signed(1), call("upgrade_accounts")));
 		assert_eq!(held(1), CALL_DEPOSIT);
@@ -799,14 +826,14 @@ fn expiry_survives_ids_moving_on() {
 fn unpausable_calls_have_no_price() {
 	new_test_ext().execute_with(|| {
 		// tx-pause never pauses these.
-		assert_eq!(KillSwitch::call_deposit(&full_name("System", "remark")), None);
-		assert_eq!(KillSwitch::call_deposit(&full_name("KillSwitch", "unpause")), None);
-		assert_eq!(KillSwitch::call_deposit(&full_name("Balances", "transfer_keep_alive")), None);
+		assert_eq!(KillSwitch::call_deposit(full_name("System", "remark")), None);
+		assert_eq!(KillSwitch::call_deposit(full_name("KillSwitch", "unpause")), None);
+		assert_eq!(KillSwitch::call_deposit(full_name("Balances", "transfer_keep_alive")), None);
 
 		// A call that's already paused still has its price, so the pause can be extended.
 		assert_ok!(KillSwitch::pause(RuntimeOrigin::signed(1), call("upgrade_accounts")));
 		assert_eq!(
-			KillSwitch::call_deposit(&full_name("Balances", "upgrade_accounts")),
+			KillSwitch::call_deposit(full_name("Balances", "upgrade_accounts")),
 			Some(CALL_DEPOSIT)
 		);
 		assert_ok!(KillSwitch::extend(RuntimeOrigin::signed(2), call("upgrade_accounts")));
@@ -817,7 +844,7 @@ fn unpausable_calls_have_no_price() {
 fn zero_turns_pausing_off() {
 	new_test_ext().execute_with(|| {
 		CallDepositAmount::set(0);
-		assert_eq!(KillSwitch::call_deposit(&full_name("Balances", "upgrade_accounts")), None);
+		assert_eq!(KillSwitch::call_deposit(full_name("Balances", "upgrade_accounts")), None);
 		assert_noop!(
 			KillSwitch::pause(RuntimeOrigin::signed(1), call("upgrade_accounts")),
 			Error::<Test>::NotPausable

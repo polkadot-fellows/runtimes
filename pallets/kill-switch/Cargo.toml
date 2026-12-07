@@ -14,7 +14,6 @@ frame-support = { workspace = true }
 frame-system = { workspace = true }
 log = { workspace = true }
 scale-info = { workspace = true, features = ["derive"] }
-sp-api = { workspace = true }
 sp-runtime = { workspace = true }
 
 [dev-dependencies]
@@ -33,7 +32,6 @@ std = [
 	"pallet-balances/std",
 	"pallet-tx-pause/std",
 	"scale-info/std",
-	"sp-api/std",
 	"sp-io/std",
 	"sp-runtime/std",
 ]

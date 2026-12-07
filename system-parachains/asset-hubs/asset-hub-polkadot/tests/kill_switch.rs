@@ -277,9 +277,9 @@ fn single_calls_cost_at_least_their_group() {
 				call.as_bytes().to_vec().try_into().unwrap(),
 			)
 		};
-		assert_eq!(KillSwitch::call_deposit(&name("Psm", "mint")), Some(10_000 * UNITS));
-		assert_eq!(KillSwitch::call_deposit(&name("PolkadotXcm", "execute")), Some(50_000 * UNITS));
-		assert_eq!(KillSwitch::call_deposit(&name("Assets", "transfer")), Some(50_000 * UNITS));
+		assert_eq!(KillSwitch::call_deposit(name("Psm", "mint")), Some(10_000 * UNITS));
+		assert_eq!(KillSwitch::call_deposit(name("PolkadotXcm", "execute")), Some(50_000 * UNITS));
+		assert_eq!(KillSwitch::call_deposit(name("Assets", "transfer")), Some(50_000 * UNITS));
 	});
 }
 

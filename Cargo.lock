@@ -11990,7 +11990,6 @@ dependencies = [
  "pallet-tx-pause",
  "parity-scale-codec",
  "scale-info",
- "sp-api 45.0.0",
  "sp-io 50.0.0",
  "sp-runtime 50.0.0",
 ]

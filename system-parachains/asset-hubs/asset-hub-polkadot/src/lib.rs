@@ -3224,48 +3224,6 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 		}
 	}
 
-	impl pallet_kill_switch::runtime_api::KillSwitchApi<
-		Block,
-		kill_switch::KillSwitchGroup,
-		pallet_tx_pause::RuntimeCallNameOf<Runtime>,
-		AccountId,
-		Balance,
-	> for Runtime {
-		fn pause_groups() -> Vec<
-			pallet_kill_switch::GroupInfo<
-				kill_switch::KillSwitchGroup,
-				pallet_tx_pause::RuntimeCallNameOf<Runtime>,
-				Balance,
-			>,
-		> {
-			KillSwitch::pause_groups()
-		}
-
-		fn call_deposit(call: pallet_tx_pause::RuntimeCallNameOf<Runtime>) -> Option<Balance> {
-			KillSwitch::call_deposit(&call)
-		}
-
-		fn ended_pauses() -> Vec<
-			pallet_kill_switch::runtime_api::EndedPauseInfo<
-				pallet_kill_switch::Target<
-					kill_switch::KillSwitchGroup,
-					pallet_tx_pause::RuntimeCallNameOf<Runtime>,
-				>,
-				AccountId,
-				Balance,
-			>,
-		> {
-			KillSwitch::ended_pauses()
-				.into_iter()
-				.map(|(id, ended)| pallet_kill_switch::runtime_api::EndedPauseInfo {
-					id,
-					target: ended.target,
-					deposits: ended.deposits.into_iter().map(|d| (d.who, d.amount)).collect(),
-				})
-				.collect()
-		}
-	}
-
 	impl pallet_staking_runtime_api::StakingApi<Block, Balance, AccountId> for Runtime {
 		fn nominations_quota(balance: Balance) -> u32 {
 			Staking::api_nominations_quota(balance)
