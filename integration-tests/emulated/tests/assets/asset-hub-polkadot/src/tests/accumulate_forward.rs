@@ -15,10 +15,7 @@
 
 use crate::*;
 use emulated_integration_tests_common::dap_helpers::test_accumulate_forward_transfers_to_asset_hub;
-use integration_tests_helpers::{
-	frame_support::traits::fungible::Inspect as _, pallet_accumulate_and_forward, pallet_balances,
-	pallet_xcm,
-};
+use frame_support::traits::fungible::Inspect as _;
 use polkadot_system_emulated_network::{
 	BridgeHubPolkadotParaSender as BridgeHubPolkadotSender,
 	BulletinPolkadotPara as BulletinPolkadot,
