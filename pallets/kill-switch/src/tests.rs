@@ -338,6 +338,64 @@ fn zero_cooldown_means_none() {
 }
 
 #[test]
+fn a_group_on_cooldown_cant_be_paused_call_by_call() {
+	new_test_ext().execute_with(|| {
+		// Root lifts the Fellowship's pause of `Money`, so the Fellowship is on cooldown for it.
+		assert_ok!(KillSwitch::pause(fellows(), group(Group::Money)));
+		assert_ok!(KillSwitch::unpause(root(), group(Group::Money)));
+
+		// Its calls can't be paused one by one instead.
+		for name in ["transfer_allow_death", "burn"] {
+			assert_noop!(KillSwitch::pause(fellows(), call(name)), Error::<Test>::CoolingDown);
+		}
+		// A call that isn't in it still can, and Root can do anything.
+		assert_ok!(KillSwitch::pause(fellows(), call("force_transfer")));
+		assert_ok!(KillSwitch::pause(root(), call("burn")));
+		assert_ok!(KillSwitch::do_try_state());
+	});
+}
+
+#[test]
+fn a_call_counts_every_group_it_is_in() {
+	new_test_ext().execute_with(|| {
+		// `transfer_allow_death` is in `Transfer` and `Money`. The Fellowship's pause of
+		// `Transfer` runs out.
+		assert_ok!(KillSwitch::pause(fellows(), transfer()));
+		run_to_relay(1 + FELLOWS_DURATION);
+		assert!(transfer_works());
+
+		assert_noop!(
+			KillSwitch::pause(fellows(), call("transfer_allow_death")),
+			Error::<Test>::CoolingDown
+		);
+		// `burn` isn't in `Transfer`.
+		assert_ok!(KillSwitch::pause(fellows(), call("burn")));
+
+		// Once the cooldown is over, it can, and the group's cooldown is cleaned up.
+		RelayBlock::set(1 + FELLOWS_DURATION + COOLDOWN);
+		assert_ok!(KillSwitch::pause(fellows(), call("transfer_allow_death")));
+		assert!(Cooldowns::<Test>::get(transfer()).is_none());
+	});
+}
+
+#[test]
+fn turning_the_cooldown_off_drops_old_ones() {
+	new_test_ext().execute_with(|| {
+		assert_ok!(KillSwitch::pause(bot(), transfer()));
+		run_to_relay(1 + BOT_DURATION);
+		assert_eq!(Cooldowns::<Test>::get(transfer()).unwrap().level, BOT_LEVEL);
+
+		CooldownLength::set(0);
+		assert_ok!(KillSwitch::pause(fast(), transfer()));
+		assert_ok!(KillSwitch::unpause(fellows(), transfer()));
+
+		// The event says there's no cooldown, and there isn't.
+		assert!(Cooldowns::<Test>::get(transfer()).is_none());
+		assert_ok!(KillSwitch::pause(bot(), transfer()));
+	});
+}
+
+#[test]
 fn unpause_cools_down_the_levels_below() {
 	new_test_ext().execute_with(|| {
 		assert_ok!(KillSwitch::pause(fast(), transfer()));
