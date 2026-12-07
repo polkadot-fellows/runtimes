@@ -104,6 +104,7 @@ impl RcMigrationCheck for SweepDustChecker {
 	}
 
 	fn post_check(rc_pre: &Self::RcPrePayload) -> Self::RcPostPayload {
+		assert!(pallet_rc2_migrator::DrainedAnyDelegators::<Rc>::iter_keys().next().is_none());
 		for who in &rc_pre.accounts {
 			let data = frame_system::Account::<Rc>::get(who).data;
 			assert_eq!(

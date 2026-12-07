@@ -37,6 +37,8 @@ fn bulletin_polkadot_live_genesis(id: ParaId) -> serde_json::Value {
 				hex!("b4b4a8fdf51911242d0a860640fa8952f4005d0c4542428b4bcfb9815fc6ec55").into(),
 				hex!("4e91cfd5145fea6ebd1d1a441b33797e9c19918fa017291c73e56d2590566778")
 					.unchecked_into(),
+				hex!("4e91cfd5145fea6ebd1d1a441b33797e9c19918fa017291c73e56d2590566778")
+					.unchecked_into(),
 			),
 			// yaron
 			// 1sXuddoUew7f9F9XTVyns8KjCRRLvpvvUsZUyxZhqtH4RZn
@@ -44,11 +46,15 @@ fn bulletin_polkadot_live_genesis(id: ParaId) -> serde_json::Value {
 				hex!("268a505e81484de28108b814d0ab5ea13b947d153c19ee26bd280bd886e57815").into(),
 				hex!("80d6667f725e501088c081ff924dbe1aa50c67618b0984cb996c3d5fa5500f0f")
 					.unchecked_into(),
+				hex!("80d6667f725e501088c081ff924dbe1aa50c67618b0984cb996c3d5fa5500f0f")
+					.unchecked_into(),
 			),
 			// dapestake
 			// 1A1WrKowzJD4yQQcETugEV5UWoNo1o7ujuA3f1fBfpxPjZL
 			(
 				hex!("06def0ef07d9b5153276dd785525839706f4696c8cb86227a2af27fd7495ee63").into(),
+				hex!("5e9659d151a03a5902e3135c9e361855f6d1caaea6e53a7d8613d7ad410bf507")
+					.unchecked_into(),
 				hex!("5e9659d151a03a5902e3135c9e361855f6d1caaea6e53a7d8613d7ad410bf507")
 					.unchecked_into(),
 			),
@@ -62,7 +68,7 @@ fn bulletin_polkadot_live_genesis(id: ParaId) -> serde_json::Value {
 }
 
 fn bulletin_polkadot_genesis(
-	invulnerables: Vec<(AccountId, AuraId)>,
+	invulnerables: Vec<(AccountId, AuraId, AuthorityDiscoveryId)>,
 	endowed_accounts: Vec<AccountId>,
 	endowment: Balance,
 	id: ParaId,
@@ -83,17 +89,17 @@ fn bulletin_polkadot_genesis(
 		},
 		parachain_info: ParachainInfoConfig { parachain_id: id },
 		collator_selection: CollatorSelectionConfig {
-			invulnerables: invulnerables.iter().cloned().map(|(acc, _)| acc).collect(),
+			invulnerables: invulnerables.iter().cloned().map(|(acc, _, _)| acc).collect(),
 			candidacy_bond: BULLETIN_POLKADOT_ED * 16,
 		},
 		session: SessionConfig {
 			keys: invulnerables
 				.into_iter()
-				.map(|(acc, aura)| {
+				.map(|(acc, aura, authority_discovery)| {
 					(
-						acc.clone(),          // account id
-						acc,                  // validator id
-						SessionKeys { aura }, // session keys
+						acc.clone(), // account id
+						acc,         // validator id
+						SessionKeys { aura, authority_discovery },
 					)
 				})
 				.collect(),
@@ -125,7 +131,7 @@ pub fn get_preset(id: &PresetId) -> Option<Vec<u8>> {
 		"live" => bulletin_polkadot_live_genesis(BULLETIN_PARA_ID),
 		sp_genesis_builder::LOCAL_TESTNET_RUNTIME_PRESET => bulletin_polkadot_genesis(
 			// initial collators.
-			invulnerables(),
+			invulnerables_with_authority_discovery(),
 			testnet_accounts(),
 			DOT * 1_000_000,
 			BULLETIN_PARA_ID,
@@ -137,6 +143,7 @@ pub fn get_preset(id: &PresetId) -> Option<Vec<u8>> {
 			vec![(
 				get_account_id_from_seed::<sr25519::Public>("Alice"),
 				get_from_seed::<AuraId>("Alice"),
+				get_from_seed::<AuthorityDiscoveryId>("Alice"),
 			)],
 			vec![
 				get_account_id_from_seed::<sr25519::Public>("Alice"),

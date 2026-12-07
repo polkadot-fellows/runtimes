@@ -31,7 +31,7 @@ use crate::{
 use alloc::vec::Vec;
 use frame_support::{
 	parameter_types,
-	traits::{ConstU32, Equals, Get},
+	traits::{Equals, Get},
 };
 use frame_system::EnsureRoot;
 use kusama_runtime_constants::{
@@ -85,12 +85,11 @@ impl pallet_rc2_migrator::Config for Runtime {
 	type IntraMigrationCalls = lockdown::CallsEnabledDuringMigration;
 	type PostMigrationCalls = lockdown::CallsEnabledAfterMigration;
 	type SweptAccounts = SweptAccounts;
-	type MaxSweepRetries = ConstU32<50>;
 	type SweepBeneficiary = SweepBeneficiary;
 }
 
 /// Which proxy permissions travel to the Coretime chain. The others have no meaning there, so
-/// their definitions stay here.
+/// their definitions are removed without being sent.
 impl TryFrom<TransparentProxyType> for PortableProxyType {
 	type Error = ();
 

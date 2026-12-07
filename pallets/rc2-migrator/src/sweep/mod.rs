@@ -20,9 +20,8 @@
 //! pot's balance on the Relay Chain and teleports the total to [`Config::SweepBeneficiary`] on
 //! Asset Hub.
 //!
-//! Sweep handles the whole list in one block. If a burn or the teleport fails, the entire stage
-//! rolls back. It retries once per unpaused block, up to [`Config::MaxSweepRetries`] times.
-//! If the last retry fails, the pots keep their balances and the migration moves to Sweep Dust.
+//! Sweep attempts the whole list once. If a burn or the teleport send fails, the burns roll back,
+//! the pallet emits [`Event::SweepFailed`], and the migration continues to Sweep Dust.
 //!
 //! Sweep Dust then goes through the accounts left, a block's worth at a time, and empties those
 //! below the existential deposit, sending the balance to its owner on Asset Hub or to the sweep
@@ -31,7 +30,9 @@
 #[cfg(test)]
 mod tests;
 
-use crate::{accounts::AccountsMigrator, Config, Event, Limits, Pallet, LOG_TARGET};
+use crate::{
+	accounts::AccountsMigrator, Config, DrainedAnyDelegators, Event, Limits, Pallet, LOG_TARGET,
+};
 use alloc::vec::Vec;
 use core::marker::PhantomData;
 use frame_support::traits::{
@@ -49,8 +50,10 @@ pub struct BlockDust {
 	/// Balance to teleport to Asset Hub: one entry per owner, then the beneficiary's dust in one
 	/// entry.
 	pub to_ah: Vec<(AccountId32, u128)>,
-	/// Where the next block continues from; `None` once every account has been visited.
+	/// The last system account visited.
 	pub last_key: Option<AccountId32>,
+	/// All system accounts were visited and the temporary proxy records have been removed.
+	pub finished: bool,
 }
 
 pub struct SweepMigrator<T>(PhantomData<T>);
@@ -105,7 +108,8 @@ impl<T: Config> SweepMigrator<T> {
 		// account in the old format can raise its free balance to the existential deposit, or
 		// remove a record nothing references, which is why `total` is read before.
 		NativeCurrency::<T>::ensure_upgraded(who);
-		let balance = frame_system::Account::<T>::get(who).data;
+		let account = frame_system::Account::<T>::get(who);
+		let balance = account.data;
 		// the balances pallet's references: a provider while free is at least the existential
 		// deposit, a consumer while anything is reserved or frozen
 		let balances_provides =
@@ -129,7 +133,7 @@ impl<T: Config> SweepMigrator<T> {
 		});
 
 		// drop the balances pallet's references; dropping the last provider removes the account
-		if balances_consumes {
+		if balances_consumes && account.consumers > 0 {
 			frame_system::Pallet::<T>::dec_consumers(who);
 		}
 		if balances_provides {
@@ -160,14 +164,21 @@ impl<T: Config> SweepMigrator<T> {
 		let beneficiary = T::SweepBeneficiary::get();
 
 		let mut iter = last_key
+			.as_ref()
 			.map(frame_system::Account::<T>::iter_from_key)
 			.unwrap_or_else(frame_system::Account::<T>::iter);
 
-		let mut out = BlockDust { to_ah: Vec::new(), last_key: None };
+		let mut out = BlockDust { last_key, ..Default::default() };
 		let mut to_beneficiary = 0u128;
-		for _ in 0..Limits::<T>::get().items_per_block() {
+		let limit = Limits::<T>::get().items_per_block() as usize;
+		for visited in 0..limit {
 			let Some((who, info)) = iter.next() else {
-				out.last_key = None;
+				// Use the rest of this block to clear proxy records, including those for
+				// accounts already reaped. Keep the account cursor until cleanup finishes.
+				let remaining = limit - visited;
+				out.finished =
+					DrainedAnyDelegators::<T>::iter_keys().drain().take(remaining).count() <
+						remaining;
 				break;
 			};
 			// Always skip the account if it's the manager; it's not handled in this step.
@@ -181,7 +192,10 @@ impl<T: Config> SweepMigrator<T> {
 				let amount = Self::burn_account(&who);
 				let pot = pots.contains(&who);
 				if !amount.is_zero() {
-					let owned = !pot && !AccountsMigrator::<T>::is_pure_proxy(&who, &info);
+					let pure = info.nonce.is_zero() &&
+						DrainedAnyDelegators::<T>::contains_key(&who) ||
+						AccountsMigrator::<T>::is_pure_proxy(&who, &info);
+					let owned = !pot && !pure;
 					let to = if owned && amount >= ah_ed {
 						AccountsMigrator::<T>::ah_destination(&who)
 					} else {
