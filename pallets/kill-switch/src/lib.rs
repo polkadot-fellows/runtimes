@@ -362,7 +362,7 @@ pub mod pallet {
 		#[pallet::weight(T::WeightInfo::pause())]
 		pub fn pause(origin: OriginFor<T>, target: TargetOf<T>) -> DispatchResult {
 			let right = T::PauseOrigin::ensure_origin(origin, &target)?;
-			ensure!(right.duration.map_or(true, |d| !d.is_zero()), Error::<T>::NotPausable);
+			ensure!(right.duration.is_none_or(|d| !d.is_zero()), Error::<T>::NotPausable);
 			let now = T::BlockNumberProvider::current_block_number();
 			let until = right.duration.map(|duration| now.saturating_add(duration));
 
