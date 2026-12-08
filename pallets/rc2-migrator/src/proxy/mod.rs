@@ -21,12 +21,14 @@ mod tests;
 
 use crate::{
 	accounts::{AccountsMigrator, ProxyDefinitionOf},
-	Config,
+	Config, DrainedAnyDelegators,
 };
 use alloc::vec::Vec;
 use core::marker::PhantomData;
 use frame_support::{traits::DefensiveTruncateFrom, BoundedVec};
-use migrator_types::{translate_destination, PortableProxy, PortableProxyDelegate};
+use migrator_types::{
+	translate_destination, PortableProxy, PortableProxyDelegate, PortableProxyType,
+};
 use sp_runtime::{
 	traits::{Saturating, UniqueSaturatedInto},
 	AccountId32,
@@ -54,6 +56,10 @@ impl<T: Config> ProxyMigrator<T> {
 		let mut out = BlockProxies::default();
 		for (who, (defs, _deposit)) in pallet_proxy::Proxies::<T>::drain().take(limit as usize) {
 			if let Some(proxy) = Self::migrate_single(&who, &defs) {
+				// Remember the relay account before its proxy definitions disappear.
+				if proxy.delegates.iter().any(|d| d.proxy_type == PortableProxyType::Any) {
+					DrainedAnyDelegators::<T>::insert(&who, ());
+				}
 				out.proxies.push(proxy);
 			}
 			out.proxies_removed.saturating_inc();

@@ -98,8 +98,8 @@ impl Default for BlockLimits {
 
 impl BlockLimits {
 	/// A teleport to Asset Hub uses one instruction per item and an XCM can have at most 100
-	/// instructions, two of which are the header.
-	const MAX_TELEPORTS_PER_XCM: u32 = 98;
+	/// instructions, with two header instructions and a final `SetTopic` added by the router.
+	const MAX_TELEPORTS_PER_XCM: u32 = 97;
 
 	/// Soft limit on the DMP message size.
 	///
@@ -248,11 +248,10 @@ pub enum MigrationStage<AccountId, BlockNumber, Moment> {
 	/// burn or send rolls back the sweep and emits [`Event::SweepFailed`] before the migration
 	/// advances to [`Self::SweepDust`].
 	Sweep,
-	/// Reap the accounts left below the existential deposit, and the zero-balance husks.
+	/// Empty the accounts left below the existential deposit and remove those nothing else needs.
 	///
-	/// Runs after the accounts stage because most of what it reaps does not exist until the
-	/// earlier stages have run, and because [`Self::TiCorrection`] reads its output: burning the
-	/// issuance no account holds is only safe once the husks are gone.
+	/// Runs before [`Self::TiCorrection`]. Afterwards, balance is left only on the manager and on
+	/// accounts at or above the existential deposit.
 	SweepDust {
 		last_key: Option<AccountId>,
 	},
@@ -416,6 +415,10 @@ pub mod pallet {
 		/// Para id of Asset Hub, where free balance is teleported to.
 		type AhParaId: Get<u32>;
 
+		/// Asset Hub's existential deposit.
+		#[pallet::constant]
+		type AhExistentialDeposit: Get<u128>;
+
 		/// Free balance that follows a migrated deposit to the Coretime chain, so the owner can
 		/// pay fees there without a teleport first.
 		#[pallet::constant]
@@ -477,6 +480,11 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type ExpectedReserves<T: Config> =
 		StorageMap<_, Blake2_128Concat, T::AccountId, accounts::ExpectedReserve, ValueQuery>;
+
+	/// Delegators whose removed proxy set contained an `Any` delegate. Sweep Dust uses this
+	/// with the account nonce to identify pure proxies, then clears it in bounded batches.
+	#[pallet::storage]
+	pub type DrainedAnyDelegators<T: Config> = StorageMap<_, Blake2_128Concat, T::AccountId, ()>;
 
 	/// Accounts the accounts stage could not withdraw in its current run.
 	#[pallet::storage]
@@ -595,6 +603,9 @@ pub mod pallet {
 		/// A pot was emptied. Its balance is sent to the sweep beneficiary with the other swept
 		/// balances.
 		PotSwept { who: T::AccountId, amount: u128 },
+		/// An account below the existential deposit was emptied. Its balance is sent to `to` on
+		/// Asset Hub: its owner's account there, or the sweep beneficiary.
+		DustSwept { who: T::AccountId, amount: u128, to: T::AccountId },
 		/// Unclaimed on-demand revenue was cleared from the on-demand pallet's record.
 		OnDemandRevenueCleared { amount: u128 },
 		/// The total issuance no longer equals the balance this pallet recorded as kept: something
@@ -954,9 +965,9 @@ pub mod pallet {
 							log::error!(target: LOG_TARGET, "Proxies block failed, retrying: {e:?}");
 						},
 					}
-					// one read and one write per entry
+					// Drain the entry and record delegators with an `Any` proxy.
 					T::DbWeight::get()
-						.reads_writes(1, 1)
+						.reads_writes(1, 2)
 						.saturating_mul(Limits::<T>::get().items_per_block().into())
 						.saturating_add(T::DbWeight::get().reads_writes(1, 1))
 				},
@@ -1001,9 +1012,17 @@ pub mod pallet {
 						.reads_writes(5, 5)
 						.saturating_add(T::DbWeight::get().reads_writes(6 * pots, 6 * pots))
 				},
-				MigrationStage::SweepDust { .. } => {
-					Self::transition(MigrationStage::TiCorrection);
-					T::DbWeight::get().reads_writes(1, 1)
+				MigrationStage::SweepDust { last_key } => {
+					// Burns and sends commit or roll back together.
+					match with_storage_layer(|| Self::sweep_dust_block(last_key)) {
+						Ok(next_stage) => Self::transition(next_stage),
+						Err(e) => {
+							log::error!(target: LOG_TARGET, "Sweep Dust block failed, retrying: {e:?}");
+						},
+					}
+					T::DbWeight::get()
+						.reads_writes(7, 6)
+						.saturating_mul(Limits::<T>::get().items_per_block().into())
 				},
 				MigrationStage::TiCorrection => {
 					Self::correct_issuance();
@@ -1201,6 +1220,32 @@ pub mod pallet {
 			});
 			Self::send_teleport(vec![(T::SweepBeneficiary::get(), total)])?;
 			Ok(())
+		}
+
+		/// Sweep one block of dust, record it as moved to Asset Hub, and send it there. Return
+		/// where the next block continues from.
+		///
+		/// The caller runs it in a storage transaction, so an `Err` rolls the burns back too.
+		fn sweep_dust_block(
+			last_key: Option<T::AccountId>,
+		) -> Result<MigrationStageOf<T>, DispatchError> {
+			let manager = Manager::<T>::get();
+			let sweep::BlockDust { to_ah, last_key, finished } =
+				sweep::SweepMigrator::<T>::sweep_dust(last_key, manager.as_ref());
+
+			let total: u128 = to_ah.iter().map(|(_, amount)| amount).sum();
+			RcMigratedBalance::<T>::mutate(|migrated| {
+				defensive_assert!(migrated.kept >= total, "burned more than is kept");
+				migrated.kept = migrated.kept.saturating_sub(total);
+				migrated.ah_free = migrated.ah_free.saturating_add(total);
+			});
+
+			Self::send_in_batches(&to_ah, Self::send_teleport)?;
+			Ok(if finished {
+				MigrationStage::TiCorrection
+			} else {
+				MigrationStage::SweepDust { last_key }
+			})
 		}
 
 		/// Send withdrawn accounts to the Coretime chain, which mints them with their holds.
