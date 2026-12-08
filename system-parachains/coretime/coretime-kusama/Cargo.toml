@@ -38,6 +38,9 @@ pallet-broker = { workspace = true }
 # Behind the `ahm-v2` feature; see `src/ahm_v2.rs`.
 pallet-ct-migrator = { workspace = true }
 migrator-types = { workspace = true }
+hrmp-primitives = { workspace = true }
+pallet-hrmp-para = { workspace = true }
+pallet-hrmp-relay = { workspace = true }
 pallet-multisig = { workspace = true }
 pallet-proxy = { workspace = true }
 pallet-session = { workspace = true }
@@ -115,6 +118,7 @@ std = [
 	"frame-system-rpc-runtime-api/std",
 	"frame-system/std",
 	"frame-try-runtime?/std",
+	"hrmp-primitives/std",
 	"kusama-runtime-constants/std",
 	"log/std",
 	"pallet-accumulate-and-forward/std",
@@ -123,6 +127,8 @@ std = [
 	"pallet-balances/std",
 	"pallet-broker/std",
 	"pallet-collator-selection/std",
+	"pallet-hrmp-para/std",
+	"pallet-hrmp-relay/std",
 	"pallet-message-queue/std",
 	"pallet-multisig/std",
 	"pallet-proxy/std",
@@ -180,6 +186,8 @@ runtime-benchmarks = [
 	"pallet-balances/runtime-benchmarks",
 	"pallet-broker/runtime-benchmarks",
 	"pallet-collator-selection/runtime-benchmarks",
+	"pallet-hrmp-para/runtime-benchmarks",
+	"pallet-hrmp-relay/runtime-benchmarks",
 	"pallet-message-queue/runtime-benchmarks",
 	"pallet-multisig/runtime-benchmarks",
 	"pallet-proxy/runtime-benchmarks",
@@ -221,6 +229,8 @@ try-runtime = [
 	"pallet-balances/try-runtime",
 	"pallet-broker/try-runtime",
 	"pallet-collator-selection/try-runtime",
+	"pallet-hrmp-para/try-runtime",
+	"pallet-hrmp-relay/try-runtime",
 	"pallet-message-queue/try-runtime",
 	"pallet-multisig/try-runtime",
 	"pallet-proxy/try-runtime",

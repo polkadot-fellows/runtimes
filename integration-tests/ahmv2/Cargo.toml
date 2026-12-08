@@ -13,11 +13,14 @@ cumulus-pallet-parachain-system = { workspace = true, default-features = true }
 cumulus-primitives-core = { workspace = true, default-features = true }
 frame-support = { workspace = true, default-features = true }
 frame-system = { workspace = true, default-features = true }
+hrmp-primitives = { workspace = true, default-features = true }
 impl-trait-for-tuples = { workspace = true }
 log = { workspace = true, default-features = true }
 migrator-types = { workspace = true, default-features = true }
 pallet-balances = { workspace = true, default-features = true }
 pallet-ct-migrator = { workspace = true, default-features = true }
+pallet-hrmp-para = { workspace = true, default-features = true }
+pallet-hrmp-relay = { workspace = true, default-features = true }
 pallet-message-queue = { workspace = true, default-features = true }
 pallet-preimage = { workspace = true, default-features = true }
 pallet-proxy = { workspace = true, default-features = true }

@@ -19,7 +19,8 @@ use crate::{
 	mock::*, BlockLimits, CtMigratorCall, CtRuntimeCall, Event, ExpectedReserves, Limits,
 	RcMigrationStage,
 };
-use frame_support::traits::ReservableCurrency;
+use frame_support::{assert_ok, traits::ReservableCurrency, weights::RuntimeDbWeight};
+use runtime_parachains::hrmp::deposits::{DepositAction, DepositChange};
 
 type Migrator = HrmpMigrator<Test>;
 
@@ -317,4 +318,107 @@ fn the_accounts_stage_holds_what_the_hrmp_stage_sends() {
 			);
 		}
 	});
+}
+
+/// The deposit provider the `hrmp` pallet is configured with.
+type DepositProvider = <Test as hrmp::Config>::DepositProvider;
+
+/// A request to raise the sender's deposit of a channel to `target`.
+fn deposit_request(recipient: u32, target: u128) -> DepositChangeRequest {
+	DepositChangeRequest {
+		channel_id: HrmpChannelId { sender: SENDER.into(), recipient: recipient.into() },
+		sender: Some(DepositChange { current: 0, target }),
+		recipient: None,
+		action: DepositAction::PokeChannelDeposits,
+	}
+}
+
+#[test]
+fn deposits_are_reserved_here_until_the_migration_is_done_then_held_remotely() {
+	new_test_ext().execute_with(|| {
+		let sender = child_sov(SENDER);
+		fund(&sender, 1_000);
+		let reserved =
+			|| <pallet_balances::Pallet<Test> as ReservableCurrency<_>>::reserved_balance(&sender);
+
+		// GIVEN the migration at each stage before its end, the cool-off included.
+		// WHEN the `hrmp` pallet asks for a deposit. THEN it is reserved here within the call.
+		let before_the_end = [
+			Stage::Pending,
+			Stage::Scheduled { start: 0 },
+			Stage::WaitingForCt,
+			Stage::WarmUp { end_at: 0 },
+			Stage::AccountsInit,
+			Stage::HrmpOngoing { last_key: None },
+			Stage::HrmpDone,
+			Stage::CoolOff { end_at: 0 },
+		];
+		for (n, stage) in before_the_end.into_iter().enumerate() {
+			RcMigrationStage::<Test>::put(&stage);
+			assert_eq!(
+				DepositProvider::try_set_deposit(deposit_request(2010 + n as u32, SENDER_DEPOSIT)),
+				Ok(DepositChangeResponse::Applied),
+				"at {stage:?}"
+			);
+			assert_eq!(reserved(), SENDER_DEPOSIT * (n as u128 + 1), "at {stage:?}");
+		}
+		assert_eq!(RemoteDepositRequests::get(), vec![]);
+
+		// GIVEN the migration is done.
+		// WHEN the `hrmp` pallet asks for a deposit. THEN the request goes to the remote
+		// provider, which answers later, and nothing more is reserved here.
+		RcMigrationStage::<Test>::put(Stage::MigrationDone);
+		let reserved_before = reserved();
+		let request = deposit_request(2100, SENDER_DEPOSIT);
+		assert_eq!(
+			DepositProvider::try_set_deposit(request.clone()),
+			Ok(DepositChangeResponse::Pending)
+		);
+		assert_eq!(reserved(), reserved_before);
+		assert_eq!(RemoteDepositRequests::get(), vec![request]);
+	});
+}
+
+#[test]
+fn a_deposit_given_back_goes_where_the_deposits_are_held() {
+	new_test_ext().execute_with(|| {
+		// GIVEN a channel whose deposits are reserved here.
+		open_channel(SENDER, RECIPIENT, SENDER_DEPOSIT, RECIPIENT_DEPOSIT);
+		let reserved = |para| {
+			<pallet_balances::Pallet<Test> as ReservableCurrency<_>>::reserved_balance(&child_sov(
+				para,
+			))
+		};
+		let release = || DepositChangeRequest {
+			channel_id: HrmpChannelId { sender: SENDER.into(), recipient: RECIPIENT.into() },
+			sender: Some(DepositChange { current: SENDER_DEPOSIT, target: 0 }),
+			recipient: None,
+			action: DepositAction::Release,
+		};
+
+		// WHEN the migration is done and the sender's deposit is given back. THEN the release
+		// goes to the remote provider: the reserve here is not what is held for the channel
+		// any more.
+		RcMigrationStage::<Test>::put(Stage::MigrationDone);
+		assert_ok!(DepositProvider::try_set_deposit(release()));
+		assert_eq!(RemoteDepositRequests::get(), vec![release()]);
+		assert_eq!(reserved(SENDER), SENDER_DEPOSIT);
+
+		// WHEN the same happens before the migration is done. THEN it is unreserved here.
+		RcMigrationStage::<Test>::put(Stage::Pending);
+		assert_ok!(DepositProvider::try_set_deposit(release()));
+		assert_eq!(RemoteDepositRequests::get().len(), 1);
+		assert_eq!(reserved(SENDER), 0);
+		assert_eq!(reserved(RECIPIENT), RECIPIENT_DEPOSIT);
+	});
+}
+
+#[test]
+fn the_switch_weighs_the_heavier_provider_and_its_own_read() {
+	// The in-pallet provider is measured by the calls' benchmarks and adds nothing.
+	let read = <<Test as frame_system::Config>::DbWeight as Get<RuntimeDbWeight>>::get().reads(1);
+	assert_eq!(
+		DepositProvider::weight_of_try_set_deposit(),
+		REMOTE_DEPOSIT_WEIGHT.saturating_add(read)
+	);
 }

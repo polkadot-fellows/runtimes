@@ -35,8 +35,9 @@ use migrator_types::PortableProxyType;
 use polkadot_parachain_primitives::primitives::{HrmpChannelId, Id as ParaId};
 use polkadot_runtime_common::paras_registrar;
 use runtime_parachains::{
-	configuration, dmp, hrmp as parachains_hrmp, on_demand, origin as parachains_origin, paras,
-	scheduler, shared,
+	configuration, dmp, hrmp as parachains_hrmp,
+	hrmp::deposits::{ChannelDepositProvider, DepositChangeRequest, DepositChangeResponse},
+	on_demand, origin as parachains_origin, paras, shared,
 };
 use scale_info::TypeInfo;
 use sp_runtime::{
@@ -62,7 +63,6 @@ frame_support::construct_runtime! {
 		Dmp: dmp,
 		Hrmp: parachains_hrmp,
 		ParachainsOrigin: parachains_origin,
-		ParaScheduler: scheduler,
 		Registrar: paras_registrar,
 		Proxy: pallet_proxy,
 		Multisig: pallet_multisig,
@@ -143,12 +143,36 @@ impl dmp::Config for Test {
 
 parameter_types! {
 	pub const DefaultChannelSizeAndCapacityWithSystem: (u32, u32) = (4096, 4);
+	/// The requests [`RemoteDeposits`] took, in order.
+	pub static RemoteDepositRequests: Vec<DepositChangeRequest> = vec![];
+}
+
+/// What [`RemoteDeposits`] spends on a request.
+pub const REMOTE_DEPOSIT_WEIGHT: Weight = Weight::from_parts(1_000, 100);
+
+/// Stands in for `pallet-hrmp-relay`: takes every request, holds nothing here and answers later.
+pub struct RemoteDeposits;
+impl ChannelDepositProvider for RemoteDeposits {
+	type OnDepositSet = Hrmp;
+
+	fn try_set_deposit(
+		request: DepositChangeRequest,
+	) -> Result<DepositChangeResponse, sp_runtime::DispatchError> {
+		RemoteDepositRequests::mutate(|requests| requests.push(request));
+		Ok(DepositChangeResponse::Pending)
+	}
+
+	fn weight_of_try_set_deposit() -> Weight {
+		REMOTE_DEPOSIT_WEIGHT
+	}
 }
 
 impl parachains_hrmp::Config for Test {
 	type RuntimeOrigin = RuntimeOrigin;
 	type RuntimeEvent = RuntimeEvent;
-	type DepositProvider = Hrmp;
+	// The switch the Polkadot and Kusama relay runtimes use, with `RemoteDeposits` in place of
+	// `pallet-hrmp-relay`: reserved here until the migration is done, held remotely from then on.
+	type DepositProvider = crate::hrmp::RemoteOnceMigrationDone<Test, Hrmp, RemoteDeposits>;
 	type ChannelManager = EnsureRoot<AccountId>;
 	type Currency = Balances;
 	type DefaultChannelSizeAndCapacityWithSystem = DefaultChannelSizeAndCapacityWithSystem;
@@ -372,10 +396,6 @@ parameter_types! {
 	pub static SendFails: bool = false;
 	/// Records the HRMP stage reads a block; tests lower it to shape the blocks.
 	pub static HrmpRecordsPerBlock: u32 = 200;
-	/// Blocks of a session in which the warm-up may end. No session ever starts in the mock
-	/// unless a test calls [`start_session_at`], so the default takes every block; tests of the
-	/// wait narrow it.
-	pub static WarmUpEndWindow: u64 = u64::MAX;
 
 	/// The mock wall clock, in milliseconds. Advanced by [`run_blocks`].
 	pub static MockNow: u64 = BLOCK_TIME_MS;
@@ -429,8 +449,6 @@ parameter_types! {
 	pub const SweepBeneficiary: AccountId = SWEEP_BENEFICIARY;
 }
 
-impl scheduler::Config for Test {}
-
 impl pallet_rc2_migrator::Config for Test {
 	type RuntimeEvent = RuntimeEvent;
 	type SendXcm = RecordingRouter;
@@ -438,7 +456,6 @@ impl pallet_rc2_migrator::Config for Test {
 	type AhParaId = AhParaId;
 	type CtFreeBuffer = CtFreeBuffer;
 	type HrmpRecordsPerBlock = HrmpRecordsPerBlock;
-	type WarmUpEndWindow = WarmUpEndWindow;
 	type TimeProvider = MockTime;
 	type CtOrigin = EnsureSignedBy<CoretimeAccount, AccountId>;
 	type AdminOrigin = EnsureSignedBy<AdminAccount, AccountId>;
@@ -472,7 +489,7 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
 	SentXcm::set(vec![]);
 	SendFails::set(false);
 	HrmpRecordsPerBlock::set(200);
-	WarmUpEndWindow::set(u64::MAX);
+	RemoteDepositRequests::set(vec![]);
 	MockNow::set(BLOCK_TIME_MS);
 
 	let storage = frame_system::GenesisConfig::<Test>::default().build_storage().unwrap();
@@ -499,12 +516,6 @@ pub fn run_blocks(n: u64) {
 		<Rc2Migrator as OnInitialize<u64>>::on_initialize(now);
 		MockNow::set(now.saturating_mul(BLOCK_TIME_MS));
 	}
-}
-
-/// Make `block` the first of a session, as the scheduler records it when the block before
-/// rotates the session.
-pub fn start_session_at(block: u64) {
-	scheduler::SessionStartBlock::<Test>::put(block);
 }
 
 /// The mock clock's current value.

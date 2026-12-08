@@ -144,7 +144,10 @@ use governance::{
 	pallet_custom_origins, AuctionAdmin, FellowshipAdmin, GeneralAdmin, LeaseAdmin, StakingAdmin,
 	Treasurer, TreasurySpender,
 };
+
 pub mod impls;
+#[cfg(test)]
+mod tests;
 pub mod xcm_config;
 
 /// Default logging target.
@@ -1301,8 +1304,12 @@ parameter_types! {
 impl parachains_hrmp::Config for Runtime {
 	type RuntimeOrigin = RuntimeOrigin;
 	type RuntimeEvent = RuntimeEvent;
-	// TODO(ahm-v2): `pallet-hrmp-relay` once the migration is done, on the general switch
-	// `MigrationStage::is_finished`, as `Rc2Migrator`'s post-migration call filter does.
+	// Reserved on this chain until the AHM v2 migration is done, held on the Coretime chain from
+	// then on.
+	#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
+	type DepositProvider =
+		pallet_rc2_migrator::hrmp::RemoteOnceMigrationDone<Runtime, Hrmp, HrmpRelay>;
+	#[cfg(not(all(feature = "ahm-v2", not(feature = "on-chain-release-build"))))]
 	type DepositProvider = Hrmp;
 	type ChannelManager = EitherOfDiverse<
 		EitherOf<EnsureRoot<Self::AccountId>, GeneralAdmin>,
@@ -1318,6 +1325,64 @@ impl parachains_hrmp::Config for Runtime {
 	>;
 	type WeightInfo = weights::runtime_parachains_hrmp::WeightInfo<Self>;
 	type VersionWrapper = XcmPallet;
+}
+
+/// Sends the requests of `pallet-hrmp-relay` to `pallet-hrmp-para` on the Coretime chain, which
+/// holds the HRMP channel deposits once the AHM v2 migration is done.
+#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
+pub struct HrmpToCoretime;
+
+#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
+impl pallet_hrmp_relay::SendToPara for HrmpToCoretime {
+	fn send(message: hrmp_primitives::MessageToPara) -> Result<(), ()> {
+		// The call as the Coretime chain decodes it: pallet index, call index, argument.
+		let call = (
+			system_parachain::coretime::HRMP_PARA_PALLET_INDEX,
+			pallet_hrmp_para::RECEIVE_CALL_INDEX,
+			message,
+		)
+			.encode();
+		let xcm = Xcm(vec![
+			UnpaidExecution { weight_limit: WeightLimit::Unlimited, check_origin: None },
+			// `Superuser` converts to Root on the Coretime chain, which `receive` checks for.
+			Transact {
+				origin_kind: OriginKind::Superuser,
+				fallback_max_weight: None,
+				call: call.into(),
+			},
+			// A call that fails inside `Transact` does not fail the XCM by itself; this makes it
+			// fail, so the Coretime chain reports it instead of a success.
+			ExpectTransactStatus(MaybeErrorCode::Success),
+		]);
+		send_xcm::<xcm_config::XcmRouter>(xcm_config::CoretimeLocation::get(), xcm)
+			.map(|_| ())
+			.map_err(|e| {
+				log::error!(
+					target: LOG_TARGET,
+					"Sending an HRMP deposit request to the Coretime chain failed: {e:?}"
+				);
+			})
+	}
+}
+
+#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
+parameter_types! {
+	/// The Coretime chain holds the HRMP channel deposits.
+	pub const HrmpDepositsHolder: ParaId = ParaId::new(system_parachain::BROKER_ID);
+}
+
+#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
+impl pallet_hrmp_relay::Config for Runtime {
+	type OnDepositSet = Hrmp;
+	type HolderParaId = HrmpDepositsHolder;
+	type SendToPara = HrmpToCoretime;
+	// A release only waits when the downward queue of the Coretime chain refuses it. The bound
+	// is well above what one session change gives back, and keeps the queue below 16 KiB.
+	type MaxFailedReleases = ConstU32<1024>;
+	// TODO(ahm-v2): benchmark on this runtime; these are the pallet's own measurements.
+	type WeightInfo = pallet_hrmp_relay::weights::SubstrateWeight<Runtime>;
+	#[cfg(feature = "runtime-benchmarks")]
+	type BenchmarkHelper = ();
 }
 
 impl parachains_paras_inherent::Config for Runtime {
@@ -1873,6 +1938,8 @@ construct_runtime! {
 		// `on_initialize` has to see the block's inbound messages.
 		#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 		Rc2Migrator: pallet_rc2_migrator = 254,
+		#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
+		HrmpRelay: pallet_hrmp_relay = 251,
 	}
 }
 

@@ -41,8 +41,8 @@ impl DenyExecution for DenyOnceDataMigrationStarts {
 		match RcMigrationStage::<Runtime>::get().phase() {
 			MigrationPhase::NotStarted | MigrationPhase::WarmUp => Ok(()),
 			MigrationPhase::DataMigration => only_from_self_coretime_or_asset_hub(origin),
-			// TODO(ahm-v2): paras reach `HrmpRelay` and `RegistrarRelay` over XCM after the
-			// migration; let that envelope through here.
+			// TODO(ahm-v2): let a para's own HRMP requests through here, and execute them
+			// without payment, with the `unpaid_transact` once the SDK revision in use has it.
 			MigrationPhase::Done => only_from_self_coretime_or_asset_hub(origin),
 		}
 	}
@@ -80,7 +80,9 @@ impl Contains<RuntimeCall> for CallsEnabledAfterMigration {
 /// from `MigrationDone` on.
 ///
 /// Every call a signed account can make is disabled. Enabled are inherents, unsigned validator
-/// reports, calls the Coretime chain and Asset Hub send over XCM, and the migrator itself.
+/// reports, calls the Coretime chain and Asset Hub send over XCM, and the migrator itself. After
+/// the migration, the HRMP calls open again; the two of them that take a signed account are of
+/// no use to one, which has nothing left to pay a transaction with.
 ///
 /// Root skips this filter, so a call only Root can make is `OFF` here and still works.
 pub fn call_allowed_status(call: &RuntimeCall) -> (bool, bool) {
@@ -119,8 +121,14 @@ pub fn call_allowed_status(call: &RuntimeCall) -> (bool, bool) {
 			pallet_beefy::Call::report_fork_voting_unsigned { .. } |
 			pallet_beefy::Call::report_future_block_voting_unsigned { .. },
 		) => (ON, ON),
+		// The Coretime chain and Root calls only.
+		HrmpRelay(..) => (ON, ON),
 		// Checks its own origins; drives the migration.
 		Rc2Migrator(..) => (ON, ON),
+
+		// Closed during the migration, reopens after it for the parachains to manage their HRMP
+		// channels.
+		Hrmp(..) => (OFF, ON),
 
 		// Disabled during and after the migration.
 		System(..) => (OFF, OFF),
@@ -152,9 +160,6 @@ pub fn call_allowed_status(call: &RuntimeCall) -> (bool, bool) {
 		// Root only.
 		Configuration(..) | Initializer(..) | ParasDisputes(..) | MultiBlockMigrations(..) =>
 			(OFF, OFF),
-		// TODO(ahm-v2): HRMP stays on this chain, with its deposits held on the Coretime chain.
-		// Decide what opens after the migration.
-		Hrmp(..) => (OFF, OFF),
 		ParasSlashing(..) => (OFF, OFF),
 		OnDemand(..) => (OFF, OFF),
 		// TODO(ahm-v2): the registrar moves to the Coretime chain. Paras reach it through
@@ -262,6 +267,8 @@ mod tests {
 		("Beefy", "report_double_voting_unsigned"),
 		("Beefy", "report_fork_voting_unsigned"),
 		("Beefy", "report_future_block_voting_unsigned"),
+		("HrmpRelay", "receive"),
+		("HrmpRelay", "force_answer"),
 		("Rc2Migrator", "schedule_migration"),
 		("Rc2Migrator", "cancel_migration"),
 		("Rc2Migrator", "ct_ready"),
@@ -271,6 +278,22 @@ mod tests {
 		("Rc2Migrator", "set_manager"),
 		("Rc2Migrator", "set_limits"),
 		("Rc2Migrator", "set_max_ti_correction"),
+	];
+
+	/// Every call that is closed while the migration runs and open again once it is done: the
+	/// HRMP calls.
+	const ENABLED_ONCE_DONE: &[CallName] = &[
+		("Hrmp", "hrmp_init_open_channel"),
+		("Hrmp", "hrmp_accept_open_channel"),
+		("Hrmp", "hrmp_close_channel"),
+		("Hrmp", "force_clean_hrmp"),
+		("Hrmp", "force_process_hrmp_open"),
+		("Hrmp", "force_process_hrmp_close"),
+		("Hrmp", "hrmp_cancel_open_request"),
+		("Hrmp", "force_open_hrmp_channel"),
+		("Hrmp", "establish_system_channel"),
+		("Hrmp", "poke_channel_deposits"),
+		("Hrmp", "establish_channel_with_system"),
 	];
 
 	/// Calls the test below cannot build. It builds each call from zero bytes, and these take an
@@ -300,21 +323,25 @@ mod tests {
 
 	/// If this fails after an upgrade, a call was added, renamed or removed. For a new call that no
 	/// signed account can reach (an inherent, an unsigned report, an XCM-only or migrator call),
-	/// enable it in [`super::call_allowed_status`] and list it in [`ENABLED`]. For a call a signed
-	/// account can reach, keep it disabled. A rename or removal only needs the lists updated.
+	/// enable it in [`super::call_allowed_status`] and list it in [`ENABLED`], or in
+	/// [`ENABLED_ONCE_DONE`] if it only opens after the migration. For a call a signed account can
+	/// reach, keep it disabled. A rename or removal only needs the lists updated.
 	#[test]
 	fn every_call_but_the_listed_ones_is_refused_once_the_migration_starts() {
 		let (calls, undecodable) = every_call::<RuntimeCall>();
 		assert_eq!(undecodable, UNDECODABLE, "calls the test cannot build changed");
 		// Every listed call is a call of this runtime.
-		for name in ENABLED {
+		for name in ENABLED.iter().chain(ENABLED_ONCE_DONE) {
 			assert!(calls.iter().any(|(n, _)| n == name), "{name:?} is not a call of this runtime");
 		}
 
 		for stage in stages_before_start().into_iter().chain(stages_from_start()) {
 			at(&stage, || {
 				for (name, call) in &calls {
-					let expected = if stage.has_started() {
+					let expected = if stage.is_finished() {
+						// Once done, the calls listed in `ENABLED_ONCE_DONE` pass too.
+						ENABLED.contains(name) || ENABLED_ONCE_DONE.contains(name)
+					} else if stage.has_started() {
 						// From the start, a call passes exactly when it is listed in `ENABLED`.
 						ENABLED.contains(name)
 					} else {

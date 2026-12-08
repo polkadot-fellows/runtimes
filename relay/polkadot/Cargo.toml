@@ -14,6 +14,9 @@ pallet-rc-migrator = { workspace = true }
 # Behind the `ahm-v2` feature; see `src/ahm_v2.rs`.
 pallet-rc2-migrator = { workspace = true }
 migrator-types = { workspace = true }
+hrmp-primitives = { workspace = true }
+pallet-hrmp-para = { workspace = true }
+pallet-hrmp-relay = { workspace = true }
 sp-dap = { workspace = true }
 # End: Asset Hub Migration concerning deps
 
@@ -164,6 +167,7 @@ std = [
 	"frame-system-rpc-runtime-api/std",
 	"frame-system/std",
 	"frame-try-runtime/std",
+	"hrmp-primitives/std",
 	"log/std",
 	"pallet-accumulate-and-forward/std",
 	"pallet-asset-rate/std",
@@ -181,6 +185,8 @@ std = [
 	"pallet-delegated-staking/std",
 	"pallet-fast-unstake/std",
 	"pallet-grandpa/std",
+	"pallet-hrmp-para/std",
+	"pallet-hrmp-relay/std",
 	"pallet-indices/std",
 	"pallet-message-queue/std",
 	"pallet-migrations/std",
@@ -268,6 +274,8 @@ runtime-benchmarks = [
 	"pallet-delegated-staking/runtime-benchmarks",
 	"pallet-fast-unstake/runtime-benchmarks",
 	"pallet-grandpa/runtime-benchmarks",
+	"pallet-hrmp-para/runtime-benchmarks",
+	"pallet-hrmp-relay/runtime-benchmarks",
 	"pallet-indices/runtime-benchmarks",
 	"pallet-message-queue/runtime-benchmarks",
 	"pallet-migrations/runtime-benchmarks",
@@ -334,6 +342,8 @@ try-runtime = [
 	"pallet-delegated-staking/try-runtime",
 	"pallet-fast-unstake/try-runtime",
 	"pallet-grandpa/try-runtime",
+	"pallet-hrmp-para/try-runtime",
+	"pallet-hrmp-relay/try-runtime",
 	"pallet-indices/try-runtime",
 	"pallet-message-queue/try-runtime",
 	"pallet-migrations/try-runtime",

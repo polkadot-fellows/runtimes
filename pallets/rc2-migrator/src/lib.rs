@@ -53,7 +53,7 @@ use codec::Compact;
 use frame_support::{
 	defensive_assert,
 	pallet_prelude::*,
-	sp_runtime::traits::{CheckedSub, Saturating, Zero},
+	sp_runtime::traits::Saturating,
 	storage::with_storage_layer,
 	traits::{Contains, EnsureOrigin, GetCallMetadata, Time},
 };
@@ -210,14 +210,12 @@ pub enum MigrationStage<AccountId, BlockNumber, Moment> {
 	/// to receive the migration data.
 	WaitingForCt,
 	WarmUp {
-		/// The block number from which the warm-up period can end. It is absolute and a pause
+		/// The block number at which the warm-up period will end. It is absolute and a pause
 		/// does not move it.
 		///
-		/// The warm-up ends at the first block from this one that is among the first
-		/// [`Config::WarmUpEndWindow`] blocks of a session, so up to one session later. The Relay
-		/// Chain then starts to send the migration data to the Coretime chain. Calls are filtered
-		/// from `WaitingForCt` on; inbound messages and teleports keep executing until then, so
-		/// what other chains queued drains.
+		/// After the warm-up period ends, the Relay Chain will start to send the migration data
+		/// to the Coretime chain. Calls are filtered from `WaitingForCt` on; inbound messages and
+		/// teleports keep executing until then, so what other chains queued drains.
 		end_at: BlockNumber,
 	},
 	/// Initializing the account migration process.
@@ -292,7 +290,8 @@ pub enum MigrationPhase {
 	/// from the Coretime chain or Asset Hub, and no teleport is trusted.
 	DataMigration,
 	/// [`MigrationStage::MigrationDone`]: what closed stays closed, except that
-	/// [`Config::PostMigrationCalls`] pass.
+	/// [`Config::PostMigrationCalls`] pass. HRMP takes its deposits on the Coretime chain from
+	/// here on ([`hrmp::RemoteOnceMigrationDone`]).
 	Done,
 }
 
@@ -406,7 +405,6 @@ pub mod pallet {
 		+ runtime_parachains::hrmp::Config
 		// `AccountsInit` clears the on-demand revenue record.
 		+ runtime_parachains::on_demand::Config<Currency = pallet_balances::Pallet<Self>>
-		+ runtime_parachains::scheduler::Config
 		// The runtime says which proxy permissions have a meaning on the Coretime chain.
 		+ pallet_proxy::Config<
 			Currency = pallet_balances::Pallet<Self>,
@@ -441,13 +439,6 @@ pub mod pallet {
 		// constraints. But also XCM is probably the actual bottleneck here.
 		#[pallet::constant]
 		type HrmpRecordsPerBlock: Get<u32>;
-
-		/// The number of blocks, counted from the first block of a session, in which the warm-up
-		/// may end. Outside of them a warm-up that has run its period waits for the next session.
-		///
-		/// HRMP channels change at session boundaries, the migration should not cross it.
-		#[pallet::constant]
-		type WarmUpEndWindow: Get<BlockNumberFor<Self>>;
 
 		/// Wall clock that [`MigrationStage::Scheduled`] is compared against, so a schedule set
 		/// weeks ahead does not drift with block times.
@@ -655,8 +646,6 @@ pub mod pallet {
 		fn integrity_test() {
 			// A zero bound would end the HRMP stage on its first block, sending nothing.
 			assert!(T::HrmpRecordsPerBlock::get() >= 1, "HrmpRecordsPerBlock must be at least 1");
-			// A zero window would never let the warm-up end.
-			assert!(!T::WarmUpEndWindow::get().is_zero(), "WarmUpEndWindow must be at least 1");
 			assert!(
 				<T as pallet_proxy::Config>::MaxProxies::get() <=
 					<MaxPortableProxies as Get<u32>>::get(),
@@ -675,9 +664,9 @@ pub mod pallet {
 		///   during this period, while inbound messages still execute so the UMP queues drain.
 		///   Counted from the transition to the warm-up stage. Must be longer than one Coretime
 		///   timeslice: on-demand orders close at the start, and the Coretime chain claims the
-		///   revenue earned before it at its next timeslice boundary. This is a minimum: the
-		///   warm-up only ends shortly after a session starts (see [`Config::WarmUpEndWindow`]), so
-		///   it can run up to one session longer.
+		///   revenue earned before it at its next timeslice boundary. Preferably ends shortly after
+		///   a session boundary, so that the data stages run before the next one: a deposit HRMP
+		///   gives back at a boundary while the migration runs may not be freed (see `hrmp.md`).
 		/// - `cool_off`: Duration in blocks of the post migration cool-off period. Counted from the
 		///   transition to the cool-off stage.
 		/// - `max_ti_correction`: The most TI Correction may burn. Measure the issuance no account
@@ -910,11 +899,9 @@ pub mod pallet {
 					}
 					T::DbWeight::get().reads_writes(3, 3)
 				},
-				MigrationStage::WarmUp { end_at }
-					if now >= end_at && Self::is_session_start(now) =>
-				{
+				MigrationStage::WarmUp { end_at } if now >= end_at => {
 					Self::transition(MigrationStage::AccountsInit);
-					T::DbWeight::get().reads_writes(2, 1)
+					T::DbWeight::get().reads_writes(1, 1)
 				},
 				// Explicit invariant, from here until `MigrationDone`: only this pallet transfers
 				// balance between accounts or changes the total issuance.
@@ -1089,20 +1076,12 @@ pub mod pallet {
 				// Waiting on the clock or a block height.
 				MigrationStage::Scheduled { .. } |
 				MigrationStage::WaitingForCt |
+				MigrationStage::WarmUp { .. } |
 				MigrationStage::CoolOff { .. } => T::DbWeight::get().reads(1),
-				// Waiting on the clock and reading session start.
-				MigrationStage::WarmUp { .. } => T::DbWeight::get().reads(2),
 				// Nothing runs before the schedule or after the end.
 				MigrationStage::Pending | MigrationStage::MigrationDone =>
 					T::DbWeight::get().reads(1),
 			}
-		}
-
-		/// Whether `now` is one of the first [`Config::WarmUpEndWindow`] blocks of a session.
-		fn is_session_start(now: BlockNumberFor<T>) -> bool {
-			let session_start = runtime_parachains::scheduler::SessionStartBlock::<T>::get();
-			now.checked_sub(&session_start)
-				.is_some_and(|elapsed| elapsed < T::WarmUpEndWindow::get())
 		}
 
 		/// Execute a stage transition and log it.

@@ -17,17 +17,19 @@
 //! Snapshot test for the AHM v2 lockdown: the call filters, XCM barrier and teleport trust on
 //! both chains, checked at every stage of a real run.
 
-use crate::mock::*;
+use crate::{checks::hrmp::back_hrmp_records_with_reserves, mock::*};
 use codec::Encode;
 use core::{cell::RefCell, mem::discriminant};
-use cumulus_primitives_core::ParaId;
+use cumulus_primitives_core::{relay_chain::HrmpChannelId, ParaId};
 use frame_support::{
 	assert_noop, assert_ok,
 	dispatch::PostDispatchInfo,
 	hypothetically,
 	traits::{fungible::Mutate, ServiceQueues},
 };
+use hrmp_primitives::{ChannelId, DepositSide};
 use network::constants::{currency::UNITS, system_parachain, time::MINUTES};
+use runtime_parachains::Origin as ParachainOrigin;
 use sp_core::H256;
 use sp_io::hashing::blake2_256;
 use sp_runtime::{
@@ -50,16 +52,19 @@ const CAROL: AccountId32 = AccountId32::new([0xca; 32]); // receives through the
 ///
 /// From the relay chain's start signal on, a signed transfer is filtered and the manager still
 /// drives the migrator. Once data starts moving, only the Coretime chain and Asset Hub get past
-/// the barrier, and a teleport from Asset Hub mints nothing. None of that reopens at the end. On
-/// the Coretime chain, adding a proxy is refused exactly while its migration runs, and a proxy
-/// already in place works throughout.
+/// the barrier, and a teleport from Asset Hub mints nothing. None of that reopens at the end,
+/// except that the call filter lets a para's own HRMP calls through again. On the Coretime chain,
+/// adding a proxy is refused exactly while its migration runs, and a proxy already in place works
+/// throughout; the HRMP deposit calls stay Root's alone.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_lockdown_holds_at_every_stage() {
 	let (mut rc, mut ct) = tokio::join!(load(Chain::Relay), load(CoretimePara::CHAIN));
 
 	// GIVEN no backlog from the snapshot, which would be processed alongside the probes' messages
-	// and move the issuance they measure.
+	// and move the issuance they measure. And every para reserves what its HRMP records say,
+	// which the live state falls short of.
 	rc.execute_with(drain_all_inbound_queues);
+	rc.execute_with(back_hrmp_records_with_reserves);
 
 	// Each chain's stages the probes ran at, by variant, so the end of the test can check that none
 	// was skipped.
@@ -167,6 +172,18 @@ fn probe_rc_lockdown() {
 			deliver_ump(OUTSIDER_PARA, paid_transfer_to(&BOB)),
 			if data_started { Delivery::Refused } else { Delivery::Executed },
 			"a paid message from para {OUTSIDER_PARA} at {stage:?}"
+		);
+	});
+
+	// A para's own HRMP call. The filter closes it exactly while the migration runs. Whether the
+	// para's message gets to it is the barrier's matter, probed above.
+	hypothetically!({
+		let origin = ParachainOrigin::Parachain(OUTSIDER_PARA.into()).into();
+		let outcome = close_channel().dispatch(origin).map(|_| ()).map_err(|e| e.error);
+		assert_eq!(
+			outcome == Err(filtered),
+			stage.is_ongoing(),
+			"a para's HRMP call at {stage:?}: {outcome:?}"
 		);
 	});
 
@@ -282,8 +299,22 @@ fn probe_ct_lockdown() {
 		);
 	});
 
-	// TODO(ahm-v2): probe `RegistrarPara` and `HrmpPara` once they are in the runtime: refused
-	// until `MigrationDone`, open from then on.
+	// The HRMP deposit calls are Root's alone, as which the relay chain's requests arrive. The
+	// filter refuses them to anyone else until the migration is done, their own origin check
+	// from then on.
+	hypothetically!({
+		let call = network::ct::RuntimeCall::HrmpPara(pallet_hrmp_para::Call::force_set_deposit {
+			channel: ChannelId { sender: OUTSIDER_PARA, recipient: OUTSIDER_PARA + 1 },
+			side: DepositSide::Sender,
+			amount: 0,
+		});
+		let refusal = if stage.is_finished() { DispatchError::BadOrigin } else { filtered };
+		assert_noop!(dispatch_signed(&ALICE, call.clone()), refusal);
+		assert_ok!(call.dispatch(network::ct::RuntimeOrigin::root()));
+	});
+
+	// TODO(ahm-v2): probe `RegistrarPara` once it is in the runtime: refused until
+	// `MigrationDone`, open from then on.
 }
 
 /// Dispatch `call` from `who`, through the runtime's call filter.
@@ -356,6 +387,18 @@ fn deliver_ump(para: u32, message: Xcm<()>) -> Delivery {
 		(None, None) => panic!("the relay chain never processed the message from para {para}"),
 		outcome => panic!("inconsistent report for the message from para {para}: {outcome:?}"),
 	}
+}
+
+/// A para's request to close a channel it does not have. The call fails in the `hrmp` pallet, so
+/// that whether it gets there is the filter's verdict alone.
+fn close_channel() -> network::relay::RuntimeCall {
+	runtime_parachains::hrmp::Call::hrmp_close_channel {
+		channel_id: HrmpChannelId {
+			sender: OUTSIDER_PARA.into(),
+			recipient: (OUTSIDER_PARA + 1).into(),
+		},
+	}
+	.into()
 }
 
 /// A message that asks for free execution and does nothing else, so whether it runs is the

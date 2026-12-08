@@ -23,7 +23,7 @@
 pub mod lockdown;
 
 use crate::{
-	xcm_config::XcmRouter, AccountId, Balances, ProxyType, Runtime, RuntimeEvent,
+	xcm_config::XcmRouter, AccountId, Balances, HrmpPara, ProxyType, Runtime, RuntimeEvent,
 	RuntimeHoldReason, RELAY_CHAIN_SLOT_DURATION_MILLIS,
 };
 use frame_support::traits::ConstU32;
@@ -57,8 +57,7 @@ impl pallet_ct_migrator::Config for Runtime {
 	type PreMigrationCalls = lockdown::CallsEnabledBeforeMigration;
 	type IntraMigrationCalls = lockdown::CallsEnabledDuringMigration;
 	type PostMigrationCalls = frame_support::traits::Everything;
-	// TODO(ahm-v2): `HrmpPara` once it is in the runtime.
-	type HrmpDeposits = ();
+	type HrmpDeposits = HrmpPara;
 }
 
 #[cfg(test)]

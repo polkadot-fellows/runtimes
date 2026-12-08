@@ -74,17 +74,21 @@ pub fn call_allowed_status(call: &RuntimeCall) -> (bool, bool) {
 		Broker(..) => (ON, ON),
 		CtMigrator(..) => (ON, ON),
 
-		// TODO(ahm-v2): `RegistrarPara` and `HrmpPara` join as `(OFF, OFF)`.
+		// TODO(ahm-v2): `RegistrarPara` joins as `(OFF, OFF)`.
 		Proxy(..) => (ON, OFF),
+		// Root only.
+		HrmpPara(..) => (OFF, OFF),
 	}
 }
 
 #[cfg(test)]
 mod tests {
-	use crate::{AccountId, ProxyType, Runtime, RuntimeCall};
-	use frame_support::traits::Contains;
+	use crate::{AccountId, ProxyType, Runtime, RuntimeCall, RuntimeOrigin};
+	use frame_support::{assert_ok, traits::Contains};
+	use hrmp_primitives::{ChannelId, DepositSide, MessageToPara, MessageToParaV1};
 	use pallet_ct_migrator::{CtMigrationStage, MigrationStage};
 	use parachains_runtimes_test_utils::ExtBuilder;
+	use sp_runtime::traits::Dispatchable;
 
 	fn allowed_at(stage: &MigrationStage, call: &RuntimeCall) -> bool {
 		ExtBuilder::<Runtime>::default().build().execute_with(|| {
@@ -163,6 +167,42 @@ mod tests {
 			// THEN using a proxy, handling announcements, and any other call, pass at every stage.
 			for call in &uses {
 				assert!(allowed_at(&stage, call), "{call:?} refused at {stage:?}");
+			}
+		}
+	}
+
+	#[test]
+	fn the_hrmp_deposit_calls_are_roots_alone_until_the_migration_is_done() {
+		let channel = ChannelId { sender: 2000, recipient: 2001 };
+		let calls = [
+			RuntimeCall::HrmpPara(pallet_hrmp_para::Call::receive {
+				message: MessageToPara::V1(MessageToParaV1::Release {
+					channel,
+					sender: true,
+					recipient: true,
+				}),
+			}),
+			RuntimeCall::HrmpPara(pallet_hrmp_para::Call::force_set_deposit {
+				channel,
+				side: DepositSide::Sender,
+				amount: 0,
+			}),
+		];
+
+		for stage in [
+			MigrationStage::Pending,
+			MigrationStage::DataMigrationOngoing,
+			MigrationStage::MigrationDone,
+		] {
+			for call in &calls {
+				// THEN the filter refuses the call until the migration is done: it only has a
+				// use once the deposits are here.
+				assert_eq!(allowed_at(&stage, call), stage.is_finished(), "{call:?} at {stage:?}");
+				// AND Root, which the relay chain's requests arrive as, makes it at every stage.
+				ExtBuilder::<Runtime>::default().build().execute_with(|| {
+					CtMigrationStage::<Runtime>::put(&stage);
+					assert_ok!(call.clone().dispatch(RuntimeOrigin::root()));
+				});
 			}
 		}
 	}

@@ -706,6 +706,68 @@ impl pallet_utility::Config for Runtime {
 	type WeightInfo = weights::pallet_utility::WeightInfo<Runtime>;
 }
 
+/// Sends the answers of `pallet-hrmp-para` to `pallet-hrmp-relay` on the Relay Chain, whose HRMP
+/// channel deposits this chain holds once the AHM v2 migration is done.
+#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
+pub struct HrmpToRelay;
+
+#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
+impl pallet_hrmp_para::SendToRelay for HrmpToRelay {
+	fn send(message: hrmp_primitives::MessageToRelay) -> Result<(), ()> {
+		// The call as the Relay Chain decodes it: pallet index, call index, argument.
+		let call = (
+			kusama_runtime_constants::HRMP_RELAY_PALLET_INDEX,
+			pallet_hrmp_relay::RECEIVE_CALL_INDEX,
+			message,
+		)
+			.encode();
+		let xcm = Xcm(vec![
+			UnpaidExecution { weight_limit: WeightLimit::Unlimited, check_origin: None },
+			// `Native` is dispatched as this chain's parachain origin on the Relay Chain, which
+			// `receive` checks for.
+			Transact {
+				origin_kind: OriginKind::Native,
+				fallback_max_weight: None,
+				call: call.into(),
+			},
+			// A call that fails inside `Transact` does not fail the XCM by itself; this makes it
+			// fail, so the Relay Chain reports it instead of a success.
+			ExpectTransactStatus(MaybeErrorCode::Success),
+		]);
+		send_xcm::<xcm_config::XcmRouter>(Location::parent(), xcm)
+			.map(|_| ())
+			.map_err(|e| {
+				log::error!(
+					target: "runtime::coretime",
+					"Sending an HRMP deposit answer to the Relay Chain failed: {e:?}"
+				);
+			})
+	}
+}
+
+/// A para's sovereign account on this chain: its sibling account, where the migration lands its
+/// deposits and where XCM finds its funds.
+#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
+pub struct SiblingAccountOf;
+
+#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
+impl sp_runtime::traits::Convert<hrmp_primitives::ParaId, AccountId> for SiblingAccountOf {
+	fn convert(para: hrmp_primitives::ParaId) -> AccountId {
+		migrator_types::sibling_account(para)
+	}
+}
+
+#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
+impl pallet_hrmp_para::Config for Runtime {
+	type Currency = Balances;
+	type SendToRelay = HrmpToRelay;
+	type SovereignAccountOf = SiblingAccountOf;
+	// TODO(ahm-v2): benchmark on this runtime; these are the pallet's own measurements.
+	type WeightInfo = pallet_hrmp_para::weights::SubstrateWeight<Runtime>;
+	#[cfg(feature = "runtime-benchmarks")]
+	type BenchmarkHelper = ();
+}
+
 // Create the runtime by composing the FRAME pallets that were previously configured.
 construct_runtime!(
 	pub enum Runtime
@@ -746,7 +808,10 @@ construct_runtime!(
 		// AHM v2 migrator.
 		#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 		CtMigrator: pallet_ct_migrator = 255,
-		// TODO(ahm-v2): `RegistrarPara` and `HrmpPara` go here, closed until the migration is done
+		// Holds the relay chain's HRMP channel deposits, once the AHM v2 migration brought them.
+		#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
+		HrmpPara: pallet_hrmp_para = 61,
+		// TODO(ahm-v2): `RegistrarPara` goes here, closed until the migration is done
 		// (`ahm_v2/lockdown.rs`).
 	}
 );

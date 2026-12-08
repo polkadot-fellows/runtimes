@@ -306,3 +306,175 @@ fn forward_period_counts_relay_blocks() {
 		)
 	});
 }
+
+/// The Relay Chain's HRMP channel deposits, held on this chain once the AHM v2 migration is done.
+#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
+mod hrmp_deposits {
+	use crate::{xcm_config::LocationToAccountId, *};
+	use cumulus_primitives_core::UpwardMessageSender;
+	use frame_support::{
+		assert_ok,
+		traits::{
+			fungible::{InspectHold, Mutate},
+			PalletInfoAccess,
+		},
+	};
+	use hrmp_primitives::{
+		ChannelId, DepositError, DepositSide, MessageToPara, MessageToParaV1, MessageToRelay,
+		MessageToRelayV1, ParaId,
+	};
+	use pallet_hrmp_para::SendToRelay;
+	use parachains_runtimes_test_utils::ExtBuilder;
+	use polkadot_runtime_constants::{
+		currency::UNITS, system_parachain::coretime::HRMP_PARA_PALLET_INDEX,
+		HRMP_RELAY_PALLET_INDEX,
+	};
+	use sp_runtime::traits::{Convert, Dispatchable};
+	use xcm_executor::traits::ConvertLocation;
+
+	const SENDER: ParaId = 2000;
+	const RECIPIENT: ParaId = 2001;
+	const CHANNEL: ChannelId = ChannelId { sender: SENDER, recipient: RECIPIENT };
+
+	/// What `para` holds for its channels.
+	fn held(para: ParaId) -> u128 {
+		let reason = RuntimeHoldReason::HrmpPara(pallet_hrmp_para::HoldReason::ChannelDeposit);
+		Balances::balance_on_hold(&reason, &SiblingAccountOf::convert(para))
+	}
+
+	/// Run `f` on a chain whose router takes messages for the Relay Chain: it knows which XCM
+	/// version the Relay Chain speaks, and how large an upward message may be.
+	fn with_upward_queue<R>(f: impl FnOnce() -> R) -> R {
+		ExtBuilder::<Runtime>::default()
+			.with_safe_xcm_version(XCM_VERSION)
+			.build()
+			.execute_with(|| {
+				<ParachainSystem as UpwardMessageSender>::ensure_successful_delivery();
+				f()
+			})
+	}
+
+	/// The Relay Chain's request to set the sender's deposit to `amount`, as it dispatches it.
+	fn set_sender_deposit(id: u64, amount: u128) {
+		let call = RuntimeCall::HrmpPara(pallet_hrmp_para::Call::receive {
+			message: MessageToPara::V1(MessageToParaV1::SetDeposits {
+				id,
+				channel: CHANNEL,
+				sender: Some(amount),
+				recipient: None,
+			}),
+		});
+		assert_ok!(call.dispatch(RuntimeOrigin::root()));
+	}
+
+	/// The answers this chain queued for the Relay Chain, oldest first.
+	fn answers() -> Vec<MessageToRelay> {
+		cumulus_pallet_parachain_system::PendingUpwardMessages::<Runtime>::get()
+			.into_iter()
+			.map(|bytes| {
+				let xcm = xcm::VersionedXcm::<()>::decode(&mut &bytes[..]).unwrap();
+				let xcm: Xcm<()> = xcm.try_into().unwrap();
+				let Some(Transact { origin_kind, call, .. }) =
+					xcm.0.iter().find(|i| matches!(i, Transact { .. }))
+				else {
+					panic!("no `Transact` in {xcm:?}")
+				};
+				assert_eq!(*origin_kind, OriginKind::Native);
+				// The call is the pallet index, the index of `receive` and the message.
+				let call = call.encoded();
+				assert_eq!(
+					call[..2],
+					[HRMP_RELAY_PALLET_INDEX, pallet_hrmp_relay::RECEIVE_CALL_INDEX]
+				);
+				MessageToRelay::decode(&mut &call[2..]).unwrap()
+			})
+			.collect()
+	}
+
+	#[test]
+	fn the_pallet_index_is_the_one_the_relay_chain_encodes() {
+		// The Relay Chain encodes its calls to this pallet with the constant.
+		assert_eq!(<HrmpPara as PalletInfoAccess>::index(), HRMP_PARA_PALLET_INDEX as usize);
+		// `receive` is at the index the pallet announces.
+		let call = RuntimeCall::HrmpPara(pallet_hrmp_para::Call::receive {
+			message: MessageToPara::V1(MessageToParaV1::Release {
+				channel: CHANNEL,
+				sender: true,
+				recipient: true,
+			}),
+		});
+		assert_eq!(
+			call.encode()[..2],
+			[HRMP_PARA_PALLET_INDEX, pallet_hrmp_para::RECEIVE_CALL_INDEX]
+		);
+	}
+
+	/// The account the deposits are held on is the one XCM gives the para, and the one the
+	/// migration lands its balance on.
+	#[test]
+	fn a_para_pays_from_its_sibling_account() {
+		for para in [1000, SENDER, 3456] {
+			assert_eq!(
+				Some(SiblingAccountOf::convert(para)),
+				LocationToAccountId::convert_location(&Location::new(1, [Parachain(para)])),
+			);
+		}
+	}
+
+	#[test]
+	fn the_answer_is_a_native_transact_of_receive() {
+		with_upward_queue(|| {
+			let message = MessageToRelay::V1(MessageToRelayV1::DepositsSet {
+				id: 7,
+				result: Err(DepositError::InsufficientFunds),
+			});
+			assert_ok!(HrmpToRelay::send(message.clone()));
+			assert_eq!(answers(), vec![message]);
+		});
+	}
+
+	#[test]
+	fn a_deposit_is_held_on_the_sibling_account_and_answered() {
+		with_upward_queue(|| {
+			// GIVEN the sender's sibling account has funds.
+			assert_ok!(Balances::mint_into(&SiblingAccountOf::convert(SENDER), 10 * UNITS));
+
+			// WHEN the Relay Chain asks for the sender's deposit. THEN it is held and the answer
+			// says so.
+			set_sender_deposit(1, 3 * UNITS);
+			assert_eq!(held(SENDER), 3 * UNITS);
+			assert_eq!(
+				pallet_hrmp_para::Deposits::<Runtime>::get((CHANNEL, DepositSide::Sender))
+					.map(|d| d.amount),
+				Some(3 * UNITS)
+			);
+
+			// WHEN it asks for more than the account has. THEN nothing changes and the answer is
+			// a refusal.
+			set_sender_deposit(2, 100 * UNITS);
+			assert_eq!(held(SENDER), 3 * UNITS);
+
+			// WHEN it gives the deposit back. THEN it is released, and not answered.
+			let release = RuntimeCall::HrmpPara(pallet_hrmp_para::Call::receive {
+				message: MessageToPara::V1(MessageToParaV1::Release {
+					channel: CHANNEL,
+					sender: true,
+					recipient: true,
+				}),
+			});
+			assert_ok!(release.dispatch(RuntimeOrigin::root()));
+			assert_eq!(held(SENDER), 0);
+
+			assert_eq!(
+				answers(),
+				vec![
+					MessageToRelay::V1(MessageToRelayV1::DepositsSet { id: 1, result: Ok(()) }),
+					MessageToRelay::V1(MessageToRelayV1::DepositsSet {
+						id: 2,
+						result: Err(DepositError::InsufficientFunds)
+					}),
+				]
+			);
+		});
+	}
+}

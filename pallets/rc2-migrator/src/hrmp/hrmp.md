@@ -14,9 +14,7 @@ The amounts are the ones the accounts stage indexed the reserves with, so the `H
 
 ## Session boundaries
 
-`hrmp` opens, closes and cleans up channels at session boundaries only, such operation must not happen during the data stages. So the warm-up, once its period has run, ends only in the first `WarmUpEndWindow` blocks of a session (`scheduler::SessionStartBlock`): the data stages start with close to a full session before the next boundary. (The warm-up does not have to cross a boundary itself).
-
-If a boundary falls in the data stages anyway, governance can reconcile the Coretime chain against the Relay Chain's records after the migration.
+`hrmp` opens, closes and cleans up channels at session boundaries only. The migration should avoid crossing a session boundary, but the risk is limited, only release of `hrmp` deposit may be missed and stay held on the Coretime chain, which governance can later free.
 
 ## On the Coretime chain
 

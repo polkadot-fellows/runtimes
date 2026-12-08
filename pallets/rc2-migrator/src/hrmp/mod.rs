@@ -19,15 +19,19 @@
 #[cfg(test)]
 mod tests;
 
-use crate::{Config, Limits};
+use crate::{Config, Limits, RcMigrationStage};
 use alloc::vec::Vec;
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use core::marker::PhantomData;
-use frame_support::traits::Get;
+use frame_support::{traits::Get, weights::Weight};
 use migrator_types::{ChannelId, PortableHrmpChannelRecord};
 use polkadot_parachain_primitives::primitives::{HrmpChannelId, IsSystem};
-use runtime_parachains::{configuration, hrmp};
+use runtime_parachains::{
+	configuration, hrmp,
+	hrmp::deposits::{ChannelDepositProvider, DepositChangeRequest, DepositChangeResponse},
+};
 use scale_info::TypeInfo;
+use sp_runtime::DispatchError;
 
 /// A record the HRMP stage visits, and so its cursor.
 ///
@@ -137,5 +141,45 @@ impl<T: Config> HrmpMigrator<T> {
 			sender_deposit,
 			recipient_deposit,
 		})
+	}
+}
+
+/// Where the `hrmp` pallet holds its channel deposits (`hrmp::Config::DepositProvider`): with
+/// `Local` until the migration is done, with `Remote` from then on.
+///
+/// `Local` is the `hrmp` pallet itself, which reserves on this chain and applies every request
+/// within the call. `Remote` is `pallet-hrmp-relay`, which asks the Coretime chain to hold the
+/// deposits and reports back later. The switch is [`MigrationStage::is_finished`], the same that
+/// opens the calls of the paras again: until then no para can ask for a channel, and what a
+/// session change gives back is given back on this chain.
+///
+/// [`MigrationStage::is_finished`]: crate::MigrationStage::is_finished
+pub struct RemoteOnceMigrationDone<T, Local, Remote>(PhantomData<(T, Local, Remote)>);
+
+impl<T, Local, Remote> ChannelDepositProvider for RemoteOnceMigrationDone<T, Local, Remote>
+where
+	T: Config,
+	Local: ChannelDepositProvider,
+	Remote: ChannelDepositProvider<OnDepositSet = Local::OnDepositSet>,
+{
+	type OnDepositSet = Local::OnDepositSet;
+
+	fn try_set_deposit(
+		request: DepositChangeRequest,
+	) -> Result<DepositChangeResponse, DispatchError> {
+		if RcMigrationStage::<T>::get().is_finished() {
+			Remote::try_set_deposit(request)
+		} else {
+			Local::try_set_deposit(request)
+		}
+	}
+
+	/// The heavier of the two, and the read of the stage.
+	fn weight_of_try_set_deposit() -> Weight {
+		Local::weight_of_try_set_deposit()
+			.max(Remote::weight_of_try_set_deposit())
+			// The proof size of the read is ignored: this runs on the Relay Chain, whose blocks
+			// carry no storage proof.
+			.saturating_add(T::DbWeight::get().reads(1))
 	}
 }

@@ -219,11 +219,21 @@ pub mod system_parachain {
 		pub const TIMESLICE_PERIOD: u32 = 20;
 		#[cfg(not(feature = "fast-runtime"))]
 		pub const TIMESLICE_PERIOD: u32 = 80;
+
+		/// The index of the `HrmpPara` pallet in the Coretime chain's runtime.
+		/// WARNING: This constant is used across chains, so additional care should be taken
+		/// when changing it.
+		pub const HRMP_PARA_PALLET_INDEX: u8 = 61;
 	}
 }
 
 /// Polkadot Treasury pallet instance.
 pub const TREASURY_PALLET_ID: u8 = 19;
+
+/// The index of the `HrmpRelay` pallet in this runtime.
+/// WARNING: This constant is used across chains, so additional care should be taken when changing
+/// it.
+pub const HRMP_RELAY_PALLET_INDEX: u8 = 251;
 
 /// Account-related.
 pub mod account {
