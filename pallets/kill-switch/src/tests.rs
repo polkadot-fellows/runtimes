@@ -422,6 +422,40 @@ fn unpause_cools_down_the_levels_below() {
 }
 
 #[test]
+fn fellowship_can_clear_a_cooldown_after_a_false_positive() {
+	new_test_ext().execute_with(|| {
+		assert_ok!(KillSwitch::pause(fast(), transfer()));
+		assert_ok!(KillSwitch::unpause(fellows(), transfer()));
+		assert_noop!(KillSwitch::pause(bot(), transfer()), Error::<Test>::CoolingDown);
+
+		assert_ok!(KillSwitch::clear_cooldown(fellows(), transfer()));
+		System::assert_last_event(
+			Event::CooldownCleared { target: transfer(), level: FELLOWS_LEVEL }.into(),
+		);
+		assert!(Cooldowns::<Test>::get(transfer()).is_none());
+		assert_ok!(KillSwitch::pause(bot(), transfer()));
+	});
+}
+
+#[test]
+fn clearing_a_cooldown_needs_a_higher_level() {
+	new_test_ext().execute_with(|| {
+		assert_noop!(KillSwitch::clear_cooldown(fellows(), transfer()), Error::<Test>::NoCooldown);
+
+		// The Fellowship's own pause ran out, so it's on the cooldown itself.
+		assert_ok!(KillSwitch::pause(fellows(), transfer()));
+		run_to_relay(1 + FELLOWS_DURATION);
+		assert_noop!(KillSwitch::clear_cooldown(fellows(), transfer()), Error::<Test>::LevelTooLow);
+		for origin in [bot(), fast(), wide(), RuntimeOrigin::signed(1)] {
+			assert_noop!(KillSwitch::clear_cooldown(origin, transfer()), DispatchError::BadOrigin);
+		}
+
+		assert_ok!(KillSwitch::clear_cooldown(root(), transfer()));
+		assert_ok!(KillSwitch::pause(fellows(), transfer()));
+	});
+}
+
+#[test]
 fn root_unpause_cools_down_the_fellowship() {
 	new_test_ext().execute_with(|| {
 		assert_ok!(KillSwitch::pause(fellows(), transfer()));

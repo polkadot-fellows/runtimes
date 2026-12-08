@@ -381,8 +381,78 @@ fn only_the_kill_switch_drives_tx_pause() {
 fn lists_every_group() {
 	test_ext().execute_with(|| {
 		let groups = KillSwitch::pause_groups();
-		assert_eq!(groups.len(), 4);
+		assert_eq!(groups.len(), 5);
 		assert!(groups.iter().all(|info| !info.calls.is_empty()));
+	});
+}
+
+/// Whether tx-pause has `pallet::call` paused.
+fn tx_paused(pallet: &str, call: &str) -> bool {
+	let Target::Call(name) = single_call(pallet, call) else { unreachable!() };
+	pallet_tx_pause::PausedCalls::<Runtime>::contains_key(name)
+}
+
+#[test]
+fn psm_mint_and_redeem_pause_apart() {
+	test_ext().execute_with(|| {
+		// Stopping new mints leaves holders a way out.
+		assert_ok!(KillSwitch::pause(track(BOT_LEVEL), group(KillSwitchGroup::PsmMint)));
+		assert!(tx_paused("Psm", "mint"));
+		assert!(!tx_paused("Psm", "redeem"));
+
+		assert_ok!(KillSwitch::pause(track(BOT_LEVEL), group(KillSwitchGroup::PsmRedeem)));
+		assert!(tx_paused("Psm", "redeem"));
+	});
+}
+
+#[test]
+fn groups_cover_tips_and_aliases() {
+	test_ext().execute_with(|| {
+		// Snowbridge tips swap through the pools.
+		assert_ok!(KillSwitch::pause(track(BOT_LEVEL), group(KillSwitchGroup::Swaps)));
+		assert!(tx_paused("SnowbridgeSystemFrontend", "add_tip"));
+		assert!(!tx_paused("PolkadotXcm", "add_authorized_alias"));
+
+		// A new alias could move assets in from another chain.
+		assert_ok!(KillSwitch::pause(track(BOT_LEVEL), transfers()));
+		assert!(tx_paused("PolkadotXcm", "add_authorized_alias"));
+		assert_ok!(KillSwitch::unpause(fellowship(), transfers()));
+		assert!(!tx_paused("PolkadotXcm", "add_authorized_alias"));
+		assert_ok!(KillSwitch::pause(track(BOT_LEVEL), group(KillSwitchGroup::XcmTransfers)));
+		assert!(tx_paused("PolkadotXcm", "add_authorized_alias"));
+	});
+}
+
+#[test]
+fn dotns_gateway_is_never_paused() {
+	use frame_support::traits::GetCallMetadata;
+	test_ext().execute_with(|| {
+		// It takes fee-free transactions, a paused one would still get into blocks for free.
+		let call = RuntimeCall::get_call_names("DotnsGateway")[0];
+		assert_noop!(
+			KillSwitch::pause(fellowship(), single_call("DotnsGateway", call)),
+			Error::<Runtime>::NotPausable
+		);
+	});
+}
+
+#[test]
+fn fellowship_clears_a_cooldown_after_a_false_positive() {
+	test_ext().execute_with(|| {
+		assert_ok!(KillSwitch::pause(track(WIDE_LEVEL), transfers()));
+		assert_ok!(KillSwitch::unpause(fellowship(), transfers()));
+		assert_noop!(
+			KillSwitch::pause(track(BOT_LEVEL), transfers()),
+			Error::<Runtime>::CoolingDown
+		);
+
+		// The tracks can't clear it, the Fellowship can.
+		assert_noop!(
+			KillSwitch::clear_cooldown(track(WIDE_LEVEL), transfers()),
+			DispatchError::BadOrigin
+		);
+		assert_ok!(KillSwitch::clear_cooldown(fellowship(), transfers()));
+		assert_ok!(KillSwitch::pause(track(BOT_LEVEL), transfers()));
 	});
 }
 
