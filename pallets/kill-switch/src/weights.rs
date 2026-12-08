@@ -30,6 +30,7 @@ use core::marker::PhantomData;
 pub trait WeightInfo {
 	fn pause() -> Weight;
 	fn unpause() -> Weight;
+	fn clear_cooldown() -> Weight;
 	fn on_poll_base() -> Weight;
 	fn on_poll_expire() -> Weight;
 }
@@ -44,6 +45,11 @@ impl WeightInfo for () {
 		Weight::from_parts(40_000_000, 4_000)
 			.saturating_add(RocksDbWeight::get().reads(5_u64))
 			.saturating_add(RocksDbWeight::get().writes(6_u64))
+	}
+	fn clear_cooldown() -> Weight {
+		Weight::from_parts(15_000_000, 3_000)
+			.saturating_add(RocksDbWeight::get().reads(1_u64))
+			.saturating_add(RocksDbWeight::get().writes(1_u64))
 	}
 	fn on_poll_base() -> Weight {
 		Weight::from_parts(5_000_000, 1_500)

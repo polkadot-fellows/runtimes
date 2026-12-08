@@ -81,7 +81,7 @@ impl pallet_tx_pause::Config for Runtime {
 ///   still get into blocks for free.
 ///
 /// Wrappers like `Utility` are in here too. The call filter still checks every call inside them.
-pub fn never_pausable_pallets() -> [&'static str; 30] {
+pub fn never_pausable_pallets() -> [&'static str; 31] {
 	[
 		System::name(),
 		ParachainSystem::name(),
@@ -112,6 +112,8 @@ pub fn never_pausable_pallets() -> [&'static str; 30] {
 		MembersSubscriber::name(),
 		AliasAccounts::name(),
 		Pgas::name(),
+		// Its ring proofs come in as fee-free transactions.
+		DotnsGateway::name(),
 		Claims::name(),
 	]
 }
@@ -132,8 +134,9 @@ impl Contains<RuntimeCallNameOf<Runtime>> for NeverPausable {
 /// its own.
 ///
 /// tx-pause works on whole calls, so a group covers every asset those calls touch, not a single
-/// asset. It only stops extrinsics and XCM `Transact`. Contracts going through the precompiles,
-/// assets arriving over XCM, and swaps for paying fees in another asset aren't covered yet.
+/// asset. It only stops extrinsics and XCM `Transact`. The precompiles (called directly or from a
+/// contract), assets arriving over XCM, including from an account's authorized aliases, and swaps
+/// for paying fees in another asset aren't covered yet.
 #[derive(
 	Clone,
 	Copy,
@@ -147,27 +150,35 @@ impl Contains<RuntimeCallNameOf<Runtime>> for NeverPausable {
 	MaxEncodedLen,
 )]
 pub enum KillSwitchGroup {
-	/// Minting and redeeming through the PSM.
+	/// Minting through the PSM. Redeeming keeps working, so holders can still get out.
 	#[codec(index = 0)]
-	Psm,
-	/// Swaps and liquidity changes in asset conversion pools. Also pauses `PolkadotXcm::execute`,
-	/// since `ExchangeAsset` swaps through the same pools.
+	PsmMint,
+	/// Swaps and liquidity changes in asset conversion pools, and Snowbridge tips, which swap
+	/// through them. Also pauses `PolkadotXcm::execute`, since `ExchangeAsset` swaps through the
+	/// same pools.
 	#[codec(index = 1)]
 	Swaps,
 	/// Moving local and foreign assets, and pool LP tokens. Also pauses `PolkadotXcm::execute`,
-	/// since a local XCM can move them too.
+	/// since a local XCM can move them too, and adding XCM aliases, since an alias can move them
+	/// from another chain.
 	#[codec(index = 2)]
 	AssetTransfers,
-	/// Sending assets to other chains.
+	/// Sending assets to other chains, and adding XCM aliases.
 	#[codec(index = 3)]
 	XcmTransfers,
+	/// Redeeming through the PSM.
+	#[codec(index = 4)]
+	PsmRedeem,
 }
 
 impl KillSwitchGroup {
 	/// The calls this group pauses, by pallet.
 	fn calls(&self) -> Vec<(&'static str, &'static [&'static str])> {
 		const EXECUTE: &[&str] = &["execute"];
-		const PSM: &[&str] = &["mint", "redeem"];
+		const EXECUTE_AND_ALIAS: &[&str] = &["execute", "add_authorized_alias"];
+		const MINT: &[&str] = &["mint"];
+		const REDEEM: &[&str] = &["redeem"];
+		const TIP: &[&str] = &["add_tip"];
 		const SWAPS: &[&str] = &[
 			"swap_exact_tokens_for_tokens",
 			"swap_tokens_for_exact_tokens",
@@ -191,15 +202,21 @@ impl KillSwitchGroup {
 			"reserve_transfer_assets",
 			"teleport_assets",
 			"execute",
+			"add_authorized_alias",
 		];
 		match self {
-			Self::Psm => vec![(Psm::name(), PSM)],
-			Self::Swaps => vec![(AssetConversion::name(), SWAPS), (PolkadotXcm::name(), EXECUTE)],
+			Self::PsmMint => vec![(Psm::name(), MINT)],
+			Self::PsmRedeem => vec![(Psm::name(), REDEEM)],
+			Self::Swaps => vec![
+				(AssetConversion::name(), SWAPS),
+				(SnowbridgeSystemFrontend::name(), TIP),
+				(PolkadotXcm::name(), EXECUTE),
+			],
 			Self::AssetTransfers => vec![
 				(Assets::name(), ASSET_TRANSFERS),
 				(ForeignAssets::name(), ASSET_TRANSFERS),
 				(PoolAssets::name(), ASSET_TRANSFERS),
-				(PolkadotXcm::name(), EXECUTE),
+				(PolkadotXcm::name(), EXECUTE_AND_ALIAS),
 			],
 			Self::XcmTransfers => vec![(PolkadotXcm::name(), XCM_TRANSFERS)],
 		}
@@ -304,7 +321,7 @@ impl pallet_kill_switch::PauseGroups<KillSwitchGroup, RuntimeCallNameOf<Runtime>
 {
 	fn all() -> Vec<KillSwitchGroup> {
 		use KillSwitchGroup::*;
-		vec![Psm, Swaps, AssetTransfers, XcmTransfers]
+		vec![PsmMint, PsmRedeem, Swaps, AssetTransfers, XcmTransfers]
 	}
 
 	fn calls(group: &KillSwitchGroup) -> Vec<RuntimeCallNameOf<Runtime>> {
@@ -359,7 +376,7 @@ impl pallet_kill_switch::Config for Runtime {
 	type UnpauseOrigin = KillSwitchUnpauseOrigin;
 	type BlockNumberProvider = RelaychainDataProvider<Runtime>;
 	type Cooldown = dynamic_params::kill_switch::Cooldown;
-	// `AssetTransfers` is the biggest group, with 19 calls.
+	// `AssetTransfers` is the biggest group, with 20 calls.
 	type MaxCallsPerTarget = ConstU32<24>;
 	// Groups and single calls together, far more than governance would ever have running.
 	type MaxActivePauses = ConstU32<64>;
@@ -443,7 +460,6 @@ mod tests {
 			AssetsPrecompiles::name(),
 			AssetsPrecompilesPermit::name(),
 			VestingPrecompiles::name(),
-			DotnsGateway::name(),
 			OriginRestriction::name(),
 			NetworkSuffix::name(),
 			PgasAllowance::name(),

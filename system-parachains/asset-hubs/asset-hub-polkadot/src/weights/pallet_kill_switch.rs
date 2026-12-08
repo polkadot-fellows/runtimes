@@ -105,6 +105,13 @@ impl<T: frame_system::Config> pallet_kill_switch::WeightInfo for WeightInfo<T> {
 			.saturating_add(T::DbWeight::get().reads(42))
 			.saturating_add(T::DbWeight::get().writes(42))
 	}
+	/// Placeholder until it's benchmarked: one `Cooldowns` read and write.
+	fn clear_cooldown() -> Weight {
+		Weight::from_parts(20_000_000, 0)
+			.saturating_add(Weight::from_parts(0, 3_600))
+			.saturating_add(T::DbWeight::get().reads(1))
+			.saturating_add(T::DbWeight::get().writes(1))
+	}
 	/// Storage: `ParachainSystem::ValidationData` (r:1 w:0)
 	/// Proof: `ParachainSystem::ValidationData` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `KillSwitch::Expiries` (r:1 w:0)

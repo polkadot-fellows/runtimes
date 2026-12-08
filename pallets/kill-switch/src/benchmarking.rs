@@ -103,6 +103,21 @@ mod benchmarks {
 		Ok(())
 	}
 
+	/// Ending a cooldown early.
+	#[benchmark]
+	fn clear_cooldown() -> Result<(), BenchmarkError> {
+		set_relay_block::<T>(10);
+		let target = target::<T>();
+		Cooldowns::<T>::insert(&target, CooldownInfo { level: 0, until: 100u32.into() });
+		let origin = unpause_origin::<T>(&target)?;
+
+		#[extrinsic_call]
+		_(origin as T::RuntimeOrigin, target.clone());
+
+		assert!(!Cooldowns::<T>::contains_key(&target));
+		Ok(())
+	}
+
 	/// A full queue where nothing is due yet.
 	#[benchmark]
 	fn on_poll_base() -> Result<(), BenchmarkError> {

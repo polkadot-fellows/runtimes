@@ -28,6 +28,8 @@
 //!   level started.
 //! - [`Call::unpause`]: [`Config::UnpauseOrigin`]. Ends a pause, if its level is at least the
 //!   pause's.
+//! - [`Call::clear_cooldown`]: [`Config::UnpauseOrigin`]. Ends a cooldown early, if its level is
+//!   higher than the cooldown's. For a false positive, so the levels below can pause again.
 //!
 //! ## Levels
 //!
@@ -315,6 +317,8 @@ pub mod pallet {
 		/// A pause ran out and its calls work again. Until `cooldown_until`, only a level above
 		/// `level` can pause the target again.
 		Expired { target: TargetOf<T>, level: Level, cooldown_until: BlockNumberOf<T> },
+		/// `level` ended the cooldown of a target early.
+		CooldownCleared { target: TargetOf<T>, level: Level },
 	}
 
 	#[pallet::error]
@@ -329,6 +333,8 @@ pub mod pallet {
 		NotPaused,
 		/// The target's last pause ran out recently, and this level can't pause it again yet.
 		CoolingDown,
+		/// The target has no cooldown.
+		NoCooldown,
 		/// The pause is of a higher level than this origin can lift.
 		LevelTooLow,
 		/// `TransactionPause` refused to pause one of the calls.
@@ -435,6 +441,23 @@ pub mod pallet {
 			let cooldown_until = Self::start_cooldown(&target, level.saturating_sub(1));
 
 			Self::deposit_event(Event::Unpaused { target, level, cooldown_until });
+			Ok(())
+		}
+
+		/// End the cooldown of `target` early, so the levels below can pause it again. The
+		/// origin's level has to be higher than the cooldown's.
+		///
+		/// Meant for a false positive: once the Fellowship has looked at it, it can let the bots
+		/// and fast tracks react to the next real incident on the same target.
+		#[pallet::call_index(2)]
+		#[pallet::weight(T::WeightInfo::clear_cooldown())]
+		pub fn clear_cooldown(origin: OriginFor<T>, target: TargetOf<T>) -> DispatchResult {
+			let level = T::UnpauseOrigin::ensure_origin(origin, &target)?;
+			let cooldown = Cooldowns::<T>::get(&target).ok_or(Error::<T>::NoCooldown)?;
+			ensure!(level > cooldown.level, Error::<T>::LevelTooLow);
+			Cooldowns::<T>::remove(&target);
+
+			Self::deposit_event(Event::CooldownCleared { target, level });
 			Ok(())
 		}
 	}
