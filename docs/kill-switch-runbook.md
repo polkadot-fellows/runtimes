@@ -20,6 +20,17 @@ These groups:
 `Swaps`, `AssetTransfers` and `XcmTransfers` also pause local XCM `execute`, since it can do
 the same things. Pause `PsmMint` first: it stops new supply and leaves holders a way out.
 
+PSMs also have their own circuit breaker, `Psm::set_asset_status`, set per collateral by that
+PSM's emergency admin. For a problem with one collateral: pause `PsmMint` first, since it's fast
+and covers every PSM, then have the emergency admin set `MintingDisabled` on the bad collateral,
+then lift the pause so the other collaterals work again. Each PSM picks its own admins, and asset
+owners can create PSMs without permission, so for those governance has no breaker and the kill
+switch is the only lever. Check who a PSM's emergency admin is before relying on it.
+
+DOT isn't in any group. Pausing DOT transfers would all but freeze the chain, so it's a decision
+for the Fellowship or Root, call by call. During an `XcmTransfers` pause DOT can't leave over XCM,
+and `execute` is paused by three groups, but local DOT transfers keep working.
+
 A group only covers the calls in it. Liquidity calls can send assets to another account, so to
 stop all movement through the pools, pause `Swaps` and `AssetTransfers` together.
 
@@ -130,7 +141,10 @@ needs Root, which can ride along with the fix.
    the fix takes more than seven days, the Fellowship renews its pause, or a Root pause goes in
    the same proposal as the fix. **The renewal has to be enacted before the seven days are up.**
    One enacted after fails with `CoolingDown`, and then only Root can pause it again. Start the
-   renewal vote by day five.
+   renewal vote by day five. Once the fix is live, lift the pause with `unpause`, and only clear
+   the cooldown with `clear_cooldown` once the checks the bots watch are back to normal. A fix
+   doesn't always fix the state right away, and while a check is still failing, the bots would
+   just pause again.
 3. **False positive.** The Fellowship lifts it with `unpause`. Nothing to refund, there are no
    deposits. The bots and fast tracks can't pause it again for 7 days, so if it comes back, it's
    the Fellowship's call. Once it's clear the alarm was false, the Fellowship can call
