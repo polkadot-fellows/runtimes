@@ -336,5 +336,9 @@ pub fn xcm_execution_fees_go_to_the_accumulation_account<Runtime, XcmConfig>(
 
 	// THEN the fee accumulates for the DAP instead of being burned
 	assert_eq!(Balances::<Runtime>::balance(&accumulation_account), accumulated_before + fee);
-	assert_eq!(Balances::<Runtime>::total_issuance(), issuance_before + fee, "the fee is not burned");
+	assert_eq!(
+		Balances::<Runtime>::total_issuance(),
+		issuance_before + fee,
+		"the fee is not burned"
+	);
 }

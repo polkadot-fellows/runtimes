@@ -549,8 +549,10 @@ type DealWithFeesAccumulate = pallet_accumulate_and_forward::DealWithFeesSplit<
 /// Splits XCM execution fees the same way as transaction fees.
 pub struct DealWithXcmFeesAccumulate;
 
-impl frame_support::traits::OnUnbalanced<frame_support::traits::fungible::Credit<AccountId, Balances>>
-	for DealWithXcmFeesAccumulate
+impl
+	frame_support::traits::OnUnbalanced<
+		frame_support::traits::fungible::Credit<AccountId, Balances>,
+	> for DealWithXcmFeesAccumulate
 {
 	fn on_nonzero_unbalanced(fee: frame_support::traits::fungible::Credit<AccountId, Balances>) {
 		DealWithFeesAccumulate::on_unbalanceds(core::iter::once(fee));
@@ -3834,7 +3836,11 @@ mod accumulate_forward_tests {
 			// 80% of the fee goes to the DAP; the rest and the tip go to the author.
 			assert_eq!(accumulated(), accumulated_before + fee * 80 / 100);
 			assert_eq!(<Balances as Inspect<_>>::balance(&author), ed + fee * 20 / 100 + tip);
-			assert_eq!(Balances::total_issuance(), issuance_before + fee + tip, "nothing is burned");
+			assert_eq!(
+				Balances::total_issuance(),
+				issuance_before + fee + tip,
+				"nothing is burned"
+			);
 		});
 	}
 

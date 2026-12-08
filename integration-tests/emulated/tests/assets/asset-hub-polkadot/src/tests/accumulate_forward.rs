@@ -57,9 +57,10 @@ macro_rules! assert_delivery_fee_reaches_the_accumulation_account {
 			let amount =
 				1000 * <ChainRuntime as pallet_balances::Config>::ExistentialDeposit::get();
 			let assets: Assets = ($native, amount).into();
-			let delivery_fee = xcm_helpers::teleport_assets_delivery_fees::<
-				<ChainRuntime as pallet_xcm::Config>::XcmRouter,
-			>(assets.clone(), 0, WeightLimit::Unlimited, beneficiary.clone(), dest.clone());
+			let delivery_fee =
+				xcm_helpers::teleport_assets_delivery_fees::<
+					<ChainRuntime as pallet_xcm::Config>::XcmRouter,
+				>(assets.clone(), 0, WeightLimit::Unlimited, beneficiary.clone(), dest.clone());
 			assert!(delivery_fee > 0, "{}: delivery is not free", stringify!($chain));
 
 			assert_ok!(pallet_xcm::Pallet::<ChainRuntime>::limited_teleport_assets(

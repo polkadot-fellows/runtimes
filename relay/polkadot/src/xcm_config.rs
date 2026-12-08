@@ -249,8 +249,13 @@ impl xcm_executor::Config for XcmConfig {
 	>;
 	// The weight trader piggybacks on the existing transaction-fee conversion logic, and splits the
 	// fee between the DAP and the block author like transaction fees.
-	type Trader =
-		UsingComponents<WeightToFee, TokenLocation, AccountId, Balances, crate::DealWithXcmFeesAccumulate>;
+	type Trader = UsingComponents<
+		WeightToFee,
+		TokenLocation,
+		AccountId,
+		Balances,
+		crate::DealWithXcmFeesAccumulate,
+	>;
 	type ResponseHandler = XcmPallet;
 	type AssetTrap = XcmPallet;
 	type AssetLocker = ();
