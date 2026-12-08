@@ -546,6 +546,17 @@ type DealWithFeesAccumulate = pallet_accumulate_and_forward::DealWithFeesSplit<
 	ToAuthor<Runtime>,
 >;
 
+/// Splits XCM execution fees the same way as transaction fees.
+pub struct DealWithXcmFeesAccumulate;
+
+impl frame_support::traits::OnUnbalanced<frame_support::traits::fungible::Credit<AccountId, Balances>>
+	for DealWithXcmFeesAccumulate
+{
+	fn on_nonzero_unbalanced(fee: frame_support::traits::fungible::Credit<AccountId, Balances>) {
+		DealWithFeesAccumulate::on_unbalanceds(core::iter::once(fee));
+	}
+}
+
 impl pallet_transaction_payment::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
 	type OnChargeTransaction = FungibleAdapter<Balances, DealWithFeesAccumulate>;
@@ -1976,6 +1987,17 @@ pub mod migrations {
 		#[cfg(feature = "try-runtime")]
 		fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
 			use frame_support::traits::fungible::Inspect;
+			// `on_initialize` still pays approved proposals and bounties from the pot every spend
+			// period, so draining it is only safe if nothing is waiting to be paid. Treasury and
+			// bounty calls are filtered since AHM, so nothing new can be approved.
+			frame_support::ensure!(
+				pallet_treasury::Approvals::<Runtime>::get().is_empty(),
+				"the legacy treasury has approved proposals waiting to be paid"
+			);
+			frame_support::ensure!(
+				pallet_bounties::BountyApprovals::<Runtime>::get().is_empty(),
+				"the legacy treasury has approved bounties waiting to be funded"
+			);
 			let accumulated = <Balances as Inspect<AccountId>>::balance(
 				&AccumulateForward::accumulation_account(),
 			);
@@ -3784,10 +3806,23 @@ mod accumulate_forward_tests {
 		});
 	}
 
+	/// Makes `author` the current block author, who receives the `ToAuthor` share of fees.
+	fn set_block_author(author: &AccountId) {
+		frame_support::storage::unhashed::put(
+			&frame_support::storage::storage_prefix(b"Authorship", b"Author"),
+			author,
+		);
+		assert_eq!(pallet_authorship::Pallet::<Runtime>::author().as_ref(), Some(author));
+	}
+
 	#[test]
 	fn tx_fees_split_between_the_dap_and_the_author() {
-		new_test_ext(vec![]).execute_with(|| {
+		// GIVEN a block author holding the ED, as authors always do
+		let (author, ed) = (AccountId::from(ALICE), ExistentialDeposit::get());
+		new_test_ext(vec![(author.clone(), ed)]).execute_with(|| {
 			use frame_support::traits::{fungible::Balanced, OnUnbalanced};
+			set_block_author(&author);
+			let issuance_before = Balances::total_issuance();
 			let accumulated_before = accumulated();
 			let (fee, tip) = (100 * UNITS, 10 * UNITS);
 
@@ -3798,6 +3833,47 @@ mod accumulate_forward_tests {
 
 			// 80% of the fee goes to the DAP; the rest and the tip go to the author.
 			assert_eq!(accumulated(), accumulated_before + fee * 80 / 100);
+			assert_eq!(<Balances as Inspect<_>>::balance(&author), ed + fee * 20 / 100 + tip);
+			assert_eq!(Balances::total_issuance(), issuance_before + fee + tip, "nothing is burned");
+		});
+	}
+
+	#[test]
+	fn xcm_execution_fees_split_between_the_dap_and_the_author() {
+		// GIVEN a block author holding the ED, as authors always do
+		let (author, ed) = (AccountId::from(ALICE), ExistentialDeposit::get());
+		new_test_ext(vec![(author.clone(), ed)]).execute_with(|| {
+			use frame_support::traits::fungible::Balanced;
+			use xcm::latest::{AssetId, Fungibility, Location, XcmContext};
+			use xcm_executor::{traits::WeightTrader, AssetsInHolding};
+			set_block_author(&author);
+			let issuance_before = Balances::total_issuance();
+			let accumulated_before = accumulated();
+
+			// AND the fee the XCM trader charges for some weight
+			let weight = Weight::from_parts(1_000_000_000, 64 * 1024);
+			let context = XcmContext::with_message_id([0; 32]);
+			let mut trader = <xcm_config::XcmConfig as xcm_executor::Config>::Trader::new();
+			let quote = trader
+				.quote_weight(weight, AssetId(Location::here()), &context)
+				.expect("the trader prices weight in DOT");
+			let Fungibility::Fungible(fee) = quote.fun else { panic!("the fee is fungible") };
+			assert!(fee > 0, "weight is not free");
+
+			// WHEN the weight is bought with exactly that fee and the trader is dropped
+			let payment = AssetsInHolding::new_from_fungible_credit(
+				AssetId(Location::here()),
+				Box::new(<Balances as Balanced<_>>::issue(fee)),
+			);
+			let unused = trader.buy_weight(weight, payment, &context).expect("the fee covers it");
+			assert!(unused.is_empty(), "the whole fee is spent");
+			drop(trader);
+
+			// THEN it is split like a transaction fee, and nothing is burned
+			let to_dap = AccumulateForwardFeePercent::get() * fee;
+			assert_eq!(accumulated(), accumulated_before + to_dap);
+			assert_eq!(<Balances as Inspect<_>>::balance(&author), ed + fee - to_dap);
+			assert_eq!(Balances::total_issuance(), issuance_before + fee, "nothing is burned");
 		});
 	}
 

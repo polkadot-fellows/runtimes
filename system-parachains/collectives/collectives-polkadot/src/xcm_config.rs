@@ -267,7 +267,7 @@ impl xcm_executor::Config for XcmConfig {
 		DotLocation,
 		AccountId,
 		Balances,
-		crate::DealWithFeesAccumulate,
+		crate::AccumulateForward,
 	>;
 	type ResponseHandler = PolkadotXcm;
 	type AssetTrap = PolkadotXcm;

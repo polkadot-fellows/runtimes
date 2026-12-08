@@ -27,10 +27,7 @@ use frame_support::{
 };
 use frame_system::EnsureRoot;
 use pallet_xcm::XcmPassthrough;
-use polkadot_runtime_common::{
-	xcm_sender::{ChildParachainRouter, ExponentialPrice},
-	ToAuthor,
-};
+use polkadot_runtime_common::xcm_sender::{ChildParachainRouter, ExponentialPrice};
 use polkadot_runtime_constants::{
 	currency::CENTS, fellowship::IsFellowshipVoice, system_parachain::*,
 	xcm::body::FELLOWSHIP_ADMIN_INDEX,
@@ -250,9 +247,10 @@ impl xcm_executor::Config for XcmConfig {
 		RuntimeCall,
 		MaxInstructions,
 	>;
-	// The weight trader piggybacks on the existing transaction-fee conversion logic.
+	// The weight trader piggybacks on the existing transaction-fee conversion logic, and splits the
+	// fee between the DAP and the block author like transaction fees.
 	type Trader =
-		UsingComponents<WeightToFee, TokenLocation, AccountId, Balances, ToAuthor<Runtime>>;
+		UsingComponents<WeightToFee, TokenLocation, AccountId, Balances, crate::DealWithXcmFeesAccumulate>;
 	type ResponseHandler = XcmPallet;
 	type AssetTrap = XcmPallet;
 	type AssetLocker = ();

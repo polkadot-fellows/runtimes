@@ -778,6 +778,16 @@ fn fees_accumulate_and_tips_go_to_collators() {
 }
 
 #[test]
+fn xcm_execution_fees_go_to_the_accumulation_account() {
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		system_parachains_test_utils::xcm_execution_fees_go_to_the_accumulation_account::<
+			Runtime,
+			bridge_hub_polkadot_runtime::xcm_config::XcmConfig,
+		>(bridge_hub_polkadot_runtime::xcm_config::DotRelayLocation::get())
+	});
+}
+
+#[test]
 fn forward_period_counts_relay_blocks() {
 	ExtBuilder::<Runtime>::default().build().execute_with(|| {
 		system_parachains_test_utils::forward_period_counts_relay_blocks::<Runtime>(

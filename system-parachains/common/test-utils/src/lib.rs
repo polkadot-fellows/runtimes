@@ -262,8 +262,8 @@ pub fn legacy_treasuries_drain_to_the_accumulation_account<Runtime, Drain>(
 	assert_eq!(Balances::<Runtime>::balance(&accumulation_account), accumulated_before + drained);
 }
 
-/// `Handler`, which takes tx and XCM execution fees, sends fees to the accumulation account and
-/// tips to the collators' `staking_pot`.
+/// `Handler`, which takes transaction fees, sends fees to the accumulation account and tips to the
+/// collators' `staking_pot`.
 pub fn fees_accumulate_and_tips_go_to_collators<Runtime, Handler>(staking_pot: AccountIdOf<Runtime>)
 where
 	Runtime: pallet_balances::Config + pallet_accumulate_and_forward::Config,
@@ -291,4 +291,50 @@ where
 	assert_eq!(Balances::<Runtime>::balance(&accumulation_account), accumulated_before + fee);
 	assert_eq!(Balances::<Runtime>::balance(&staking_pot), pot_before + tip);
 	assert_eq!(Balances::<Runtime>::total_issuance(), issuance_before + fee + tip);
+}
+
+/// The XCM trader of `XcmConfig` sends the execution fee it collects to the accumulation account.
+///
+/// Drives the trader the way the executor does: it buys weight with exactly the quoted fee, then
+/// is dropped, which hands the fee to its `OnUnbalanced` through `on_unbalanced`.
+pub fn xcm_execution_fees_go_to_the_accumulation_account<Runtime, XcmConfig>(
+	fee_asset: xcm::latest::Location,
+) where
+	Runtime: pallet_balances::Config<Balance = u128> + pallet_accumulate_and_forward::Config,
+	XcmConfig: xcm_executor::Config,
+{
+	use xcm::latest::{AssetId, Fungibility, XcmContext};
+	use xcm_executor::{traits::WeightTrader, AssetsInHolding};
+	type Balances<Runtime> = pallet_balances::Pallet<Runtime>;
+
+	// GIVEN a funded accumulation account
+	let ed = <Runtime as pallet_balances::Config>::ExistentialDeposit::get();
+	let accumulation_account =
+		pallet_accumulate_and_forward::Pallet::<Runtime>::accumulation_account();
+	assert_ok!(Balances::<Runtime>::mint_into(&accumulation_account, ed));
+	let issuance_before = Balances::<Runtime>::total_issuance();
+	let accumulated_before = Balances::<Runtime>::balance(&accumulation_account);
+
+	// AND the fee the trader charges for some weight
+	let weight = Weight::from_parts(1_000_000_000, 64 * 1024);
+	let context = XcmContext::with_message_id([0; 32]);
+	let mut trader = <XcmConfig as xcm_executor::Config>::Trader::new();
+	let quote = trader
+		.quote_weight(weight, AssetId(fee_asset.clone()), &context)
+		.expect("the trader prices weight in the native asset");
+	let Fungibility::Fungible(fee) = quote.fun else { panic!("the fee is fungible") };
+	assert!(fee > 0, "weight is not free");
+
+	// WHEN the weight is bought with exactly that fee and the trader is dropped
+	let payment = AssetsInHolding::new_from_fungible_credit(
+		AssetId(fee_asset),
+		Box::new(Balances::<Runtime>::issue(fee)),
+	);
+	let unused = trader.buy_weight(weight, payment, &context).expect("the fee covers the weight");
+	assert!(unused.is_empty(), "the whole fee is spent");
+	drop(trader);
+
+	// THEN the fee accumulates for the DAP instead of being burned
+	assert_eq!(Balances::<Runtime>::balance(&accumulation_account), accumulated_before + fee);
+	assert_eq!(Balances::<Runtime>::total_issuance(), issuance_before + fee, "the fee is not burned");
 }

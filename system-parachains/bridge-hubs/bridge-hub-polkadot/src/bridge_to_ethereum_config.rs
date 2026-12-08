@@ -428,7 +428,7 @@ pub mod benchmark_helpers {
 
 	impl snowbridge_pallet_system::BenchmarkHelper<RuntimeOrigin> for Runtime {
 		fn make_xcm_origin(location: Location) -> RuntimeOrigin {
-			// Drip ED to the `TreasuryAccount`
+			// Drip ED to the accumulation account, which receives the fees.
 			<Balances as fungible::Mutate<_>>::set_balance(
 				&AccumulateForwardAccount::get(),
 				ExistentialDeposit::get(),

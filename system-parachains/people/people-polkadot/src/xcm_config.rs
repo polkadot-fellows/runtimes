@@ -291,7 +291,7 @@ pub type Traders = (
 		RelayLocation,
 		AccountId,
 		Balances,
-		crate::DealWithFeesAccumulate,
+		crate::AccumulateForward,
 	>,
 	AssetRateTrader,
 );

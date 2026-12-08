@@ -37,7 +37,7 @@ fn accumulated_funds_are_forwarded_to_the_dap() {
 	test_accumulate_forward_transfers_to_asset_hub::<BulletinPolkadot, AssetHubPolkadot>();
 }
 
-/// A signed teleport from `$chain` pays a delivery fee into its accumulation account.
+/// A signed teleport from `$chain` pays exactly the delivery fee into its accumulation account.
 macro_rules! assert_delivery_fee_reaches_the_accumulation_account {
 	( $chain:ident, $sender:ident, $dest:expr, $native:expr $(,)? ) => {{
 		type ChainRuntime = <$chain as Chain>::Runtime;
@@ -49,28 +49,36 @@ macro_rules! assert_delivery_fee_reaches_the_accumulation_account {
 		let accumulated_before =
 			$chain::execute_with(|| ChainBalances::balance(&accumulation_account));
 
-		$chain::execute_with(|| {
+		let delivery_fee = $chain::execute_with(|| {
+			let dest: Location = $dest.into();
 			let beneficiary: Location =
 				AccountId32Junction { network: None, id: AssetHubPolkadotReceiver::get().into() }
 					.into();
 			let amount =
 				1000 * <ChainRuntime as pallet_balances::Config>::ExistentialDeposit::get();
 			let assets: Assets = ($native, amount).into();
+			let delivery_fee = xcm_helpers::teleport_assets_delivery_fees::<
+				<ChainRuntime as pallet_xcm::Config>::XcmRouter,
+			>(assets.clone(), 0, WeightLimit::Unlimited, beneficiary.clone(), dest.clone());
+			assert!(delivery_fee > 0, "{}: delivery is not free", stringify!($chain));
+
 			assert_ok!(pallet_xcm::Pallet::<ChainRuntime>::limited_teleport_assets(
 				<$chain as Chain>::RuntimeOrigin::signed($sender::get()),
-				bx!($dest.into()),
+				bx!(dest.into()),
 				bx!(beneficiary.into()),
 				bx!(assets.into()),
 				0,
 				WeightLimit::Unlimited,
 			));
+			delivery_fee
 		});
 
 		let accumulated_after =
 			$chain::execute_with(|| ChainBalances::balance(&accumulation_account));
-		assert!(
-			accumulated_after > accumulated_before,
-			"{}: the delivery fee should reach the accumulation account",
+		assert_eq!(
+			accumulated_after,
+			accumulated_before + delivery_fee,
+			"{}: the whole delivery fee should reach the accumulation account",
 			stringify!($chain)
 		);
 	}};

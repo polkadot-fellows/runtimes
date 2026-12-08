@@ -766,6 +766,18 @@ fn fees_accumulate_and_tips_go_to_collators() {
 }
 
 #[test]
+fn xcm_execution_fees_go_to_the_accumulation_account() {
+	parachains_runtimes_test_utils::ExtBuilder::<Runtime>::default()
+		.build()
+		.execute_with(|| {
+			system_parachains_test_utils::xcm_execution_fees_go_to_the_accumulation_account::<
+				Runtime,
+				crate::xcm_config::XcmConfig,
+			>(crate::xcm_config::RelayLocation::get())
+		});
+}
+
+#[test]
 fn forward_period_counts_relay_blocks() {
 	use parachains_runtimes_test_utils::ExtBuilder;
 
