@@ -118,15 +118,31 @@ pub fn never_pausable_pallets() -> [&'static str; 31] {
 	]
 }
 
-/// Every call of [`never_pausable_pallets`], plus `PolkadotXcm::send` so governance and the
-/// Fellowship can still send messages out.
+/// Single calls that can never be paused, in pallets whose other calls can be:
+///
+/// - `PolkadotXcm::send`, so governance and the Fellowship can still send messages out,
+/// - `apply_slash` of staking and pools. Staking applies slashes in its era hook, which pausing
+///   the call doesn't stop, so a pause wouldn't help against a slashing bug, and unapplied slashes
+///   block every staker's withdrawals. Pools apply a member's pending slash on withdrawal anyway.
+pub fn never_pausable_calls() -> [(&'static str, &'static str); 3] {
+	[
+		(PolkadotXcm::name(), "send"),
+		(Staking::name(), "apply_slash"),
+		(NominationPools::name(), "apply_slash"),
+	]
+}
+
+/// Every call of [`never_pausable_pallets`], and the [`never_pausable_calls`].
 pub struct NeverPausable;
 impl Contains<RuntimeCallNameOf<Runtime>> for NeverPausable {
 	fn contains((pallet, call): &RuntimeCallNameOf<Runtime>) -> bool {
 		never_pausable_pallets()
 			.iter()
 			.any(|never| never.as_bytes() == pallet.as_slice()) ||
-			(pallet.as_slice() == PolkadotXcm::name().as_bytes() && call.as_slice() == b"send")
+			never_pausable_calls().iter().any(|(never_pallet, never_call)| {
+				never_pallet.as_bytes() == pallet.as_slice() &&
+					never_call.as_bytes() == call.as_slice()
+			})
 	}
 }
 
@@ -169,6 +185,11 @@ pub enum KillSwitchGroup {
 	/// Redeeming through the PSM.
 	#[codec(index = 4)]
 	PsmRedeem,
+	/// Everything that moves staked funds or rewards, for direct staking and pools. Pausing it is
+	/// cheap: unbonding takes 28 days anyway and rewards stay claimable for 84 eras. `bond_extra`
+	/// and `unbond` of pools pay out pending rewards first, so they're in too.
+	#[codec(index = 5)]
+	Staking,
 }
 
 impl KillSwitchGroup {
@@ -179,6 +200,28 @@ impl KillSwitchGroup {
 		const MINT: &[&str] = &["mint"];
 		const REDEEM: &[&str] = &["redeem"];
 		const TIP: &[&str] = &["add_tip"];
+		const STAKING: &[&str] = &[
+			"payout_stakers",
+			"payout_stakers_by_page",
+			"bond",
+			"bond_extra",
+			"rebond",
+			"unbond",
+			"withdraw_unbonded",
+		];
+		const POOLS: &[&str] = &[
+			"join",
+			"create",
+			"create_with_pool_id",
+			"bond_extra",
+			"bond_extra_other",
+			"unbond",
+			"withdraw_unbonded",
+			"pool_withdraw_unbonded",
+			"claim_payout",
+			"claim_payout_other",
+			"claim_commission",
+		];
 		const SWAPS: &[&str] = &[
 			"swap_exact_tokens_for_tokens",
 			"swap_tokens_for_exact_tokens",
@@ -219,6 +262,7 @@ impl KillSwitchGroup {
 				(PolkadotXcm::name(), EXECUTE_AND_ALIAS),
 			],
 			Self::XcmTransfers => vec![(PolkadotXcm::name(), XCM_TRANSFERS)],
+			Self::Staking => vec![(Staking::name(), STAKING), (NominationPools::name(), POOLS)],
 		}
 	}
 }
@@ -321,7 +365,7 @@ impl pallet_kill_switch::PauseGroups<KillSwitchGroup, RuntimeCallNameOf<Runtime>
 {
 	fn all() -> Vec<KillSwitchGroup> {
 		use KillSwitchGroup::*;
-		vec![PsmMint, PsmRedeem, Swaps, AssetTransfers, XcmTransfers]
+		vec![PsmMint, PsmRedeem, Swaps, AssetTransfers, XcmTransfers, Staking]
 	}
 
 	fn calls(group: &KillSwitchGroup) -> Vec<RuntimeCallNameOf<Runtime>> {
@@ -473,8 +517,10 @@ mod tests {
 	}
 
 	#[test]
-	fn never_pausable_send_exists() {
-		assert!(RuntimeCall::get_call_names(PolkadotXcm::name()).contains(&"send"));
+	fn never_pausable_calls_exist() {
+		for (pallet, call) in never_pausable_calls() {
+			assert!(RuntimeCall::get_call_names(pallet).contains(&call), "{pallet}::{call}");
+		}
 	}
 
 	#[test]
