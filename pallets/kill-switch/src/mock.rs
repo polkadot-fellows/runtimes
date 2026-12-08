@@ -74,7 +74,7 @@ impl pallet_tx_pause::Config for Test {
 }
 
 pub const MAX_CALLS: u32 = 2;
-/// Seven groups, so two slots are left for single calls.
+/// The seven groups and two more.
 pub const MAX_ACTIVE_PAUSES: u32 = 9;
 
 /// The groups the tests can pause.
@@ -203,7 +203,12 @@ impl EnsureOriginWithArg<RuntimeOrigin, TargetOf<Test>> for PauseOrigin {
 		target: &TargetOf<Test>,
 	) -> Result<Self::Success, RuntimeOrigin> {
 		let o = match <EnsureRoot<u64> as EnsureOrigin<_>>::try_origin(o) {
-			Ok(_) => return Ok(PauseRight { level: ROOT_LEVEL, duration: None, renewable: false }),
+			Ok(_) =>
+				return Ok(PauseRight {
+					level: ROOT_LEVEL,
+					duration: PauseFor::UntilLifted,
+					renewable: false,
+				}),
 			Err(o) => o,
 		};
 		let raw: Result<RawOrigin<u64>, _> = o.clone().into();
@@ -214,12 +219,13 @@ impl EnsureOriginWithArg<RuntimeOrigin, TargetOf<Test>> for PauseOrigin {
 			Ok(RawOrigin::Signed(FELLOWS)) => (FELLOWS_LEVEL, FellowsLength::get()),
 			_ => return Err(o),
 		};
-		if right.0 < FELLOWS_LEVEL && matches!(target, Target::Call(_)) {
+		// The low levels only pause groups, and a level with no duration is turned off.
+		if (right.0 < FELLOWS_LEVEL && matches!(target, Target::Call(_))) || right.1 == 0 {
 			return Err(o);
 		}
 		// The Fellowship can also lift pauses, so it can keep its own going.
 		let renewable = right.0 == FELLOWS_LEVEL;
-		Ok(PauseRight { level: right.0, duration: Some(right.1), renewable })
+		Ok(PauseRight { level: right.0, duration: PauseFor::Blocks(right.1), renewable })
 	}
 
 	#[cfg(feature = "runtime-benchmarks")]

@@ -41,7 +41,7 @@ use frame_support::traits::{
 	Contains, EnsureOrigin, EnsureOriginWithArg, GetCallMetadata, NeverEnsureOrigin,
 	PalletInfoAccess,
 };
-use pallet_kill_switch::{Level, PauseRight, Target};
+use pallet_kill_switch::{Level, PauseFor, PauseRight, Target};
 use pallet_tx_pause::RuntimeCallNameOf;
 
 /// The Fellowship's bots.
@@ -223,33 +223,40 @@ impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameO
 		use dynamic_params::kill_switch::*;
 
 		let o = match <EnsureRoot<AccountId> as EnsureOrigin<_>>::try_origin(o) {
-			Ok(_) => return Ok(PauseRight { level: ROOT_LEVEL, duration: None, renewable: false }),
-			Err(o) => o,
-		};
-		let o = match <FellowshipVoice as EnsureOrigin<_>>::try_origin(o) {
 			Ok(_) =>
 				return Ok(PauseRight {
-					level: FELLOWSHIP_LEVEL,
-					duration: Some(FellowshipPauseDuration::get()),
-					// It can also lift pauses, so it can keep its own going for a fix that takes
-					// longer than a week.
-					renewable: true,
+					level: ROOT_LEVEL,
+					duration: PauseFor::UntilLifted,
+					renewable: false,
 				}),
 			Err(o) => o,
 		};
-		// The tracks only pause groups.
-		if matches!(target, Target::Call(_)) {
+		let (level, duration, renewable) =
+			if <FellowshipVoice as EnsureOrigin<_>>::try_origin(o.clone()).is_ok() {
+				// It can also lift pauses, so it can keep its own going for a fix that takes
+				// longer than a week.
+				(FELLOWSHIP_LEVEL, FellowshipPauseDuration::get(), true)
+			} else {
+				// The tracks only pause groups.
+				if matches!(target, Target::Call(_)) {
+					return Err(o);
+				}
+				let location =
+					<EnsureXcm<KillSwitchTracks> as EnsureOrigin<_>>::try_origin(o.clone())?;
+				let Some(level) = KillSwitchTracks::level(&location) else { return Err(o) };
+				let duration = match level {
+					BOT_LEVEL => BotPauseDuration::get(),
+					FAST_LEVEL => FastPauseDuration::get(),
+					// `level` only gives back one of `TRACK_LEVELS`.
+					_ => WidePauseDuration::get(),
+				};
+				(level, duration, false)
+			};
+		// Governance turns a level off by setting its duration to zero.
+		if duration == 0 {
 			return Err(o);
 		}
-		let location = <EnsureXcm<KillSwitchTracks> as EnsureOrigin<_>>::try_origin(o.clone())?;
-		let Some(level) = KillSwitchTracks::level(&location) else { return Err(o) };
-		let duration = match level {
-			BOT_LEVEL => BotPauseDuration::get(),
-			FAST_LEVEL => FastPauseDuration::get(),
-			// `level` only gives back one of `TRACK_LEVELS`.
-			_ => WidePauseDuration::get(),
-		};
-		Ok(PauseRight { level, duration: Some(duration), renewable: false })
+		Ok(PauseRight { level, duration: PauseFor::Blocks(duration), renewable })
 	}
 
 	/// The Fellowship's voice, so the pause has an end and goes through the expiry list.
@@ -354,7 +361,7 @@ impl pallet_kill_switch::Config for Runtime {
 	type Cooldown = dynamic_params::kill_switch::Cooldown;
 	// `AssetTransfers` is the biggest group, with 19 calls.
 	type MaxCallsPerTarget = ConstU32<24>;
-	// The 4 groups, the rest is for single calls.
+	// Groups and single calls together, far more than governance would ever have running.
 	type MaxActivePauses = ConstU32<64>;
 	type WeightInfo = weights::pallet_kill_switch::WeightInfo<Runtime>;
 	#[cfg(feature = "runtime-benchmarks")]

@@ -61,7 +61,7 @@ fn fill_queue<T: Config>(room: u32) {
 	Expiries::<T>::mutate(|queue| {
 		let mut id = PauseId::MAX;
 		while queue.len() < size &&
-			queue.try_push(Expiry { at: later, id, single_call: false }).is_ok()
+			queue.try_push(Expiry { at: later, id }).is_ok()
 		{
 			id -= 1;
 		}

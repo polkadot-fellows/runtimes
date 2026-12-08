@@ -32,12 +32,12 @@
 //! ## Levels
 //!
 //! Each origin that can pause comes with a [`PauseRight`]: a level, and how long a pause it starts
-//! or raises lasts. For example bots, then a fast Fellowship track, then a slower one with more
-//! support, then the full Fellowship, then Root. A pause can only be raised by a higher level, so
-//! every level acts on a pause at most once, and nobody can keep a pause going by running the same
-//! step again. Raising moves the end to the new level's duration from now, but never earlier. A
-//! [`PauseRight`] can be `renewable`, then it can also take over a pause of its own level, to keep
-//! it going. That's meant for the levels that can also lift pauses.
+//! or raises lasts ([`PauseFor`]). For example bots, then a fast Fellowship track, then a slower
+//! one with more support, then the full Fellowship, then Root. A pause can only be raised by a
+//! higher level, so every level acts on a pause at most once, and nobody can keep a pause going by
+//! running the same step again. Raising moves the end to the new level's duration from now, but
+//! never earlier. A [`PauseRight`] can be `renewable`, then it can also take over a pause of its
+//! own level, to keep it going. That's meant for the levels that can also lift pauses.
 //!
 //! A pause that runs out by itself puts the target on a cooldown for [`Config::Cooldown`]: until
 //! then only a level higher than the highest the pause reached can pause it again. Otherwise a
@@ -54,8 +54,8 @@
 //!
 //! Time is measured with [`Config::BlockNumberProvider`], usually relay chain blocks. Pauses with
 //! an end are kept in one list of ids, sorted by when they end, and `on_poll` ends the ones that
-//! are due. There are only ever a handful of pauses, so a single bounded list is enough. Single
-//! calls can't take the slots the groups need, so a group can always be paused.
+//! are due. There are only ever a handful of pauses, so a single bounded list is enough. Only
+//! governance can pause, so [`Config::MaxActivePauses`] is one limit for groups and calls alike.
 //!
 //! Targets can share calls. A call stays paused as long as any active pause holds it, and every
 //! pause keeps the list of calls it paused, so a runtime upgrade that changes a target can't leave
@@ -81,6 +81,7 @@ use frame_support::{
 	traits::{Contains, EnsureOriginWithArg, TransactionPause},
 	weights::WeightMeter,
 };
+use core::cmp::Ordering;
 use frame_system::pallet_prelude::*;
 use sp_runtime::traits::{BlockNumberProvider, Saturating, Zero};
 
@@ -103,8 +104,6 @@ pub struct Expiry<BlockNumber> {
 	pub at: BlockNumber,
 	/// Which pause it is.
 	pub id: PauseId,
-	/// Whether it pauses a single call. Those only get the slots the groups don't need.
-	pub single_call: bool,
 }
 
 /// Something that can be paused.
@@ -129,14 +128,25 @@ pub struct GroupInfo<Group, CallName> {
 	pub calls: alloc::vec::Vec<CallName>,
 }
 
+/// How long a pause lasts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PauseFor<BlockNumber> {
+	/// This many blocks of [`Config::BlockNumberProvider`] from when it's started or raised.
+	Blocks(BlockNumber),
+	/// Until someone lifts it with [`Call::unpause`].
+	UntilLifted,
+}
+
 /// What an origin that passed [`Config::PauseOrigin`] can do.
+///
+/// A runtime that wants to turn a level off refuses its origin, the pallet doesn't give any
+/// duration a special meaning.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct PauseRight<BlockNumber> {
 	/// Its level. It can only raise pauses of a lower level.
 	pub level: Level,
-	/// How long a pause it starts or raises lasts. `None` means until someone unpauses it.
-	/// Zero means it can't pause anything right now.
-	pub duration: Option<BlockNumber>,
+	/// How long a pause it starts or raises lasts.
+	pub duration: PauseFor<BlockNumber>,
 	/// Whether it can also take over a pause of its own level, to keep it going.
 	pub renewable: bool,
 }
@@ -148,6 +158,15 @@ pub trait PauseGroups<Group, CallName> {
 
 	/// The calls pausing `group` pauses. Empty if `group` isn't one of [`Self::all`].
 	fn calls(group: &Group) -> alloc::vec::Vec<CallName>;
+
+	/// The groups that pause `call`. Goes through every group by default, a runtime can look it
+	/// up directly instead.
+	fn groups_of(call: &CallName) -> alloc::vec::Vec<Group>
+	where
+		CallName: PartialEq,
+	{
+		Self::all().into_iter().filter(|group| Self::calls(group).contains(call)).collect()
+	}
 }
 
 /// An active pause.
@@ -244,8 +263,7 @@ pub mod pallet {
 		#[pallet::constant]
 		type MaxCallsPerTarget: Get<u32>;
 
-		/// How many pauses with an end can be active at once. Must be more than the number of
-		/// groups, single calls only get what the groups don't need.
+		/// How many pauses with an end can be active at once, groups and single calls together.
 		#[pallet::constant]
 		type MaxActivePauses: Get<u32>;
 
@@ -298,9 +316,10 @@ pub mod pallet {
 
 	#[pallet::error]
 	pub enum Error<T> {
-		/// The target doesn't exist, one of its calls can't be paused, or this origin can't pause
-		/// anything right now.
+		/// The group doesn't exist or has no calls, or one of its calls can't be paused.
 		NotPausable,
+		/// The call doesn't exist.
+		InvalidCall,
 		/// The target is already paused at this level or higher.
 		AlreadyPaused,
 		/// The target isn't paused.
@@ -328,8 +347,8 @@ pub mod pallet {
 
 			let groups = T::Groups::all();
 			assert!(
-				groups.len() < T::MaxActivePauses::get() as usize,
-				"every group must be able to be paused at the same time, with room left for calls"
+				groups.len() <= T::MaxActivePauses::get() as usize,
+				"every group must be able to be paused at the same time"
 			);
 			for group in groups {
 				let calls = T::Groups::calls(&group);
@@ -362,13 +381,19 @@ pub mod pallet {
 		#[pallet::weight(T::WeightInfo::pause())]
 		pub fn pause(origin: OriginFor<T>, target: TargetOf<T>) -> DispatchResult {
 			let right = T::PauseOrigin::ensure_origin(origin, &target)?;
-			ensure!(right.duration.is_none_or(|d| !d.is_zero()), Error::<T>::NotPausable);
 			let now = T::BlockNumberProvider::current_block_number();
-			let until = right.duration.map(|duration| now.saturating_add(duration));
+			let until = match right.duration {
+				PauseFor::Blocks(blocks) => Some(now.saturating_add(blocks)),
+				PauseFor::UntilLifted => None,
+			};
 
 			if let Some(mut pause) = Pauses::<T>::get(&target) {
-				let renews = right.renewable && right.level == pause.level;
-				ensure!(right.level > pause.level || renews, Error::<T>::AlreadyPaused);
+				let takes_over = match right.level.cmp(&pause.level) {
+					Ordering::Greater => true,
+					Ordering::Equal => right.renewable,
+					Ordering::Less => false,
+				};
+				ensure!(takes_over, Error::<T>::AlreadyPaused);
 				// Never earlier than it already ends, and open ended stays open ended.
 				let until = match (pause.until, until) {
 					(Some(current), Some(new)) => Some(current.max(new)),
@@ -400,8 +425,8 @@ pub mod pallet {
 			let pause = Pauses::<T>::get(&target).ok_or(Error::<T>::NotPaused)?;
 			ensure!(level >= pause.level, Error::<T>::LevelTooLow);
 
-			if pause.until.is_some() {
-				Self::unschedule_expiry(pause.id);
+			if let Some(until) = pause.until {
+				Self::unschedule_expiry(pause.id, until);
 			}
 			Self::lift(&target, &pause);
 			let cooldown_until = Self::start_cooldown(&target, level.saturating_sub(1));
@@ -424,7 +449,7 @@ pub mod pallet {
 }
 
 impl<T: Config> Pallet<T> {
-	/// Fails if `target` is on a cooldown that `level` isn't above. A single call also counts the
+	/// Fails if `target` is on a cooldown and `level` isn't higher. A single call also counts the
 	/// cooldowns of the groups it's in, so a group on cooldown can't be paused call by call. Drops
 	/// cooldowns that are over.
 	fn ensure_no_cooldown(
@@ -434,11 +459,7 @@ impl<T: Config> Pallet<T> {
 	) -> DispatchResult {
 		let mut targets = alloc::vec![target.clone()];
 		if let Target::Call(call) = target {
-			for group in T::Groups::all() {
-				if T::Groups::calls(&group).contains(call) {
-					targets.push(Target::Group(group));
-				}
-			}
+			targets.extend(T::Groups::groups_of(call).into_iter().map(Target::Group));
 		}
 		for target in targets.iter() {
 			let Some(cooldown) = Cooldowns::<T>::get(target) else { continue };
@@ -462,7 +483,7 @@ impl<T: Config> Pallet<T> {
 		let calls = match target {
 			Target::Group(group) => T::Groups::calls(group),
 			Target::Call(call) => {
-				ensure!(T::ValidCall::contains(call), Error::<T>::NotPausable);
+				ensure!(T::ValidCall::contains(call), Error::<T>::InvalidCall);
 				alloc::vec![call.clone()]
 			},
 		};
@@ -484,7 +505,7 @@ impl<T: Config> Pallet<T> {
 			id
 		});
 		if let Some(until) = until {
-			Self::schedule_expiry(until, id, target)?;
+			Self::schedule_expiry(until, id)?;
 		}
 		for call in calls.iter() {
 			Self::hold_call(call)?;
@@ -567,41 +588,44 @@ impl<T: Config> Pallet<T> {
 		if pause.until == until {
 			return Ok(());
 		}
-		if pause.until.is_some() {
-			Self::unschedule_expiry(pause.id);
+		if let Some(current) = pause.until {
+			Self::unschedule_expiry(pause.id, current);
 		}
 		if let Some(until) = until {
-			Self::schedule_expiry(until, pause.id, target)?;
+			Self::schedule_expiry(until, pause.id)?;
 		}
 		pause.until = until;
 		Ok(())
 	}
 
-	/// How many slots of the expiry list single calls can use. The rest is kept for the groups.
-	fn room_for_calls() -> usize {
-		(T::MaxActivePauses::get() as usize).saturating_sub(T::Groups::all().len())
-	}
-
-	fn schedule_expiry(at: BlockNumberOf<T>, id: PauseId, target: &TargetOf<T>) -> DispatchResult {
-		let single_call = matches!(target, Target::Call(_));
-		Expiries::<T>::try_mutate(|queue| {
-			// A group always fits, since every group takes at most one slot and single calls
-			// leave room for all of them.
-			if single_call {
-				let calls = queue.iter().filter(|expiry| expiry.single_call).count();
-				ensure!(calls < Self::room_for_calls(), Error::<T>::TooManyPauses);
-			}
+	fn schedule_expiry(at: BlockNumberOf<T>, id: PauseId) -> DispatchResult {
+		Expiries::<T>::try_mutate(|queue| -> DispatchResult {
 			// After everything that ends at the same block or earlier, so the list stays sorted.
 			let index = queue.partition_point(|expiry| expiry.at <= at);
 			queue
-				.try_insert(index, Expiry { at, id, single_call })
-				.map_err(|_| Error::<T>::TooManyPauses)
-		})?;
-		Ok(())
+				.try_insert(index, Expiry { at, id })
+				.map_err(|_| Error::<T>::TooManyPauses.into())
+		})
 	}
 
-	fn unschedule_expiry(id: PauseId) {
-		Expiries::<T>::mutate(|queue| queue.retain(|expiry| expiry.id != id));
+	/// Takes pause `id`, which ends at `at`, off the expiry list.
+	fn unschedule_expiry(id: PauseId, at: BlockNumberOf<T>) {
+		Expiries::<T>::mutate(|queue| {
+			// The list is sorted, so only the entries ending at `at` need a look.
+			let start = queue.partition_point(|expiry| expiry.at < at);
+			let found = queue[start..]
+				.iter()
+				.take_while(|expiry| expiry.at == at)
+				.position(|expiry| expiry.id == id);
+			match found {
+				Some(offset) => {
+					queue.remove(start + offset);
+				},
+				None => {
+					frame_support::defensive!("a pause wasn't in the expiry list");
+				},
+			}
+		});
 	}
 
 	/// Ends every pause that is due, as far as `meter` allows. The rest is picked up in the next
@@ -651,14 +675,8 @@ impl<T: Config> Pallet<T> {
 	pub(crate) fn do_try_state() -> Result<(), sp_runtime::TryRuntimeError> {
 		let queue = Expiries::<T>::get();
 		ensure!(queue.windows(2).all(|w| w[0].at <= w[1].at), "the expiry queue isn't sorted");
-		let calls_queued = queue.iter().filter(|expiry| expiry.single_call).count();
-		ensure!(calls_queued <= Self::room_for_calls(), "single calls took slots the groups need");
-		for Expiry { at, id, single_call } in queue.iter() {
+		for Expiry { at, id } in queue.iter() {
 			let target = PauseTargets::<T>::get(id).ok_or("queued expiry without a pause")?;
-			ensure!(
-				*single_call == matches!(target, Target::Call(_)),
-				"queued expiry has the wrong kind"
-			);
 			let pause = Pauses::<T>::get(target).ok_or("queued expiry without a pause")?;
 			ensure!(pause.id == *id, "queued expiry points at another pause");
 			ensure!(pause.until == Some(*at), "queued expiry doesn't match the pause");
