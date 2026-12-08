@@ -193,6 +193,9 @@ const MAX_BLOCK_LENGTH: u32 = 10 * 1024 * 1024;
 parameter_types! {
 	pub const Version: RuntimeVersion = VERSION;
 	pub const AdMigrationVersion: codec::Compact<u32> = codec::Compact::<u32>(2_007_001);
+	/// The spec version that ships `PurgeStaleSessionKeys` (2.7.2). It runs only on the upgrade
+	/// from a lower version.
+	pub const PurgeStaleSessionKeysVersion: u32 = 2_007_002;
 	// 10 MiB (allows 9 MiB for normal transactions with 90% NORMAL_DISPATCH_RATIO)
 	pub RuntimeBlockLength: BlockLength =
 		BlockLength::builder()

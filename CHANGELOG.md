@@ -4,6 +4,12 @@ Changelog for the runtimes governed by the Polkadot Fellowship.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Asset Hub, People and Bulletin Polkadot: a one-time migration removes the session keys of every account that is not a collator in `CollatorSelection` (invulnerable or candidate) or in the current or next session. It releases their key deposit and consumer reference. A validator is drawn as a collator whenever it has keys on the chain, however old, so validators with keys left from an earlier collator candidacy or set by mistake would leave their Aura slots empty. **Validators that want to collate must call `session.set_keys` on these chains after this upgrade is enacted.** Every key set earlier carries the placeholder authority-discovery key from 2.7.1 and has to be set again anyway. On 8 Dec 2026 this affected 61 of 75 accounts with keys on Asset Hub (25 of them validators), 8 of 22 on People and 1 of 9 on Bulletin.
+
 ## [2.7.1] 06.12.2026
 
 ### Added

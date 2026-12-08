@@ -698,6 +698,14 @@ fn session_key_deposit_works() {
 }
 
 #[test]
+fn purge_stale_session_keys_works() {
+	system_parachains_test_utils::purge_stale_session_keys_works::<Runtime>(|owner| {
+		let generated = SessionKeys::generate(&owner.encode(), None);
+		(generated.keys, generated.proof.encode())
+	});
+}
+
+#[test]
 fn identity_slashes_accumulate_instead_of_being_burned() {
 	use crate::people::IdentityInfo;
 	use frame_support::traits::{

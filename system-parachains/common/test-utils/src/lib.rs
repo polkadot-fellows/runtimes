@@ -153,6 +153,151 @@ pub fn session_key_deposit_works<Runtime>(
 	});
 }
 
+/// Checks the one-shot purge of stale session keys.
+///
+/// Collators keep their keys. Every other account loses them, with the deposit released and the
+/// consumer reference dropped, including keys whose account or consumer reference is already gone.
+/// It runs only on the upgrade from a spec below `SHIPS_IN_SPEC`, so keys registered after it stay.
+///
+/// `generate_keys` returns fresh session keys and the proof that `owner` controls them.
+pub fn purge_stale_session_keys_works<Runtime>(
+	generate_keys: impl Fn(&AccountIdOf<Runtime>) -> (SessionKeysOf<Runtime>, Vec<u8>),
+) where
+	Runtime: BasicParachainRuntime
+		+ pallet_session::Config<
+			Currency = pallet_balances::Pallet<Runtime>,
+			ValidatorId = AccountIdOf<Runtime>,
+		>,
+	<Runtime as pallet_balances::Config>::RuntimeHoldReason: From<HoldReason>,
+	<Runtime as frame_system::Config>::RuntimeCall: From<pallet_session::Call<Runtime>>,
+	AccountIdOf<Runtime>: From<[u8; 32]>,
+{
+	use frame_support::traits::{ConstU32, OnRuntimeUpgrade};
+	use pallet_session::KeyOwner;
+	use sp_runtime::traits::OpaqueKeys;
+	use system_parachains_common::session_keys::PurgeStaleSessionKeys;
+
+	type Balances<R> = pallet_balances::Pallet<R>;
+	type System<R> = frame_system::Pallet<R>;
+	const SHIPS_IN_SPEC: u32 = 2_007_002;
+	type Purge<R> = PurgeStaleSessionKeys<R, ConstU32<SHIPS_IN_SPEC>>;
+
+	let deposit: BalanceOf<Runtime> = <Runtime as pallet_session::Config>::KeyDeposit::get();
+	let ed = <Balances<Runtime> as Inspect<_>>::minimum_balance();
+	let funds = ed + deposit + deposit;
+
+	let invulnerable: AccountIdOf<Runtime> = [1u8; 32].into();
+	let candidate: AccountIdOf<Runtime> = [2u8; 32].into();
+	let validator: AccountIdOf<Runtime> = [3u8; 32].into();
+	let reaped: AccountIdOf<Runtime> = [4u8; 32].into();
+	let no_consumer: AccountIdOf<Runtime> = [5u8; 32].into();
+	// Keys written to storage directly: genesis keys and the lost bookkeeping of old keys.
+	let raw_keys = |seed: u8| {
+		SessionKeysOf::<Runtime>::decode(&mut TrailingZeroInput::new(&[seed; 32]))
+			.expect("keys decode from zero-padded input")
+	};
+	let insert_raw_keys = |who: &AccountIdOf<Runtime>, keys: SessionKeysOf<Runtime>| {
+		for id in SessionKeysOf::<Runtime>::key_ids() {
+			KeyOwner::<Runtime>::insert((*id, keys.get_raw(*id).to_vec()), who.clone());
+		}
+		NextKeys::<Runtime>::insert(who, keys);
+	};
+
+	let mut ext = ExtBuilder::<Runtime>::default()
+		.with_balances(vec![
+			(invulnerable.clone(), funds),
+			(candidate.clone(), funds),
+			(validator.clone(), funds),
+			(no_consumer.clone(), funds),
+		])
+		.with_collators(vec![invulnerable.clone()])
+		.with_session_keys(vec![(invulnerable.clone(), invulnerable.clone(), raw_keys(1))])
+		.build();
+	ext.register_extension(KeystoreExt::new(MemoryKeystore::new()));
+
+	ext.execute_with(|| {
+		let held = |who: &AccountIdOf<Runtime>| {
+			Balances::<Runtime>::balance_on_hold(&HoldReason::Keys.into(), who)
+		};
+		let has_keys = |who: &AccountIdOf<Runtime>| NextKeys::<Runtime>::contains_key(who);
+		let owns_a_key =
+			|who: &AccountIdOf<Runtime>| KeyOwner::<Runtime>::iter_values().any(|o| &o == who);
+		let set_keys = |who: &AccountIdOf<Runtime>| {
+			let (keys, proof) = generate_keys(who);
+			assert_ok!(<Runtime as frame_system::Config>::RuntimeCall::from(
+				pallet_session::Call::set_keys { keys, proof }
+			)
+			.dispatch(RawOrigin::Signed(who.clone()).into())
+			.map(|_| ())
+			.map_err(|e| e.error));
+		};
+		let upgrade_from = |spec: u32| {
+			frame_system::LastRuntimeUpgrade::<Runtime>::put(
+				frame_system::LastRuntimeUpgradeInfo {
+					spec_version: spec.into(),
+					spec_name: "test".into(),
+				},
+			);
+			Purge::<Runtime>::on_runtime_upgrade()
+		};
+
+		// GIVEN an invulnerable with genesis keys and a candidate with keys
+		set_keys(&candidate);
+		pallet_collator_selection::CandidateList::<Runtime>::put(
+			frame_support::BoundedVec::truncate_from(vec![
+				pallet_collator_selection::CandidateInfo {
+					who: candidate.clone(),
+					deposit: Zero::zero(),
+				},
+			]),
+		);
+		// AND a validator that set keys with an extrinsic: deposit held, consumers taken by the
+		// keys and by the hold
+		let validator_consumers = System::<Runtime>::consumers(&validator);
+		set_keys(&validator);
+		assert_eq!(held(&validator), deposit);
+		assert!(System::<Runtime>::consumers(&validator) > validator_consumers);
+		// AND keys whose account was reaped, and keys that lost their consumer reference
+		insert_raw_keys(&reaped, raw_keys(4));
+		insert_raw_keys(&no_consumer, raw_keys(5));
+		assert!(!frame_system::Account::<Runtime>::contains_key(&reaped));
+		assert_eq!(System::<Runtime>::consumers(&no_consumer), 0);
+		let (invulnerable_keys, candidate_keys) =
+			(NextKeys::<Runtime>::get(&invulnerable), NextKeys::<Runtime>::get(&candidate));
+		let issuance = Balances::<Runtime>::total_issuance();
+
+		// WHEN the chain upgrades from the spec before the one that ships the purge
+		let weight = upgrade_from(SHIPS_IN_SPEC - 1);
+
+		// THEN the collators keep their keys, unchanged
+		assert_eq!(NextKeys::<Runtime>::get(&invulnerable), invulnerable_keys);
+		assert_eq!(NextKeys::<Runtime>::get(&candidate), candidate_keys);
+		assert!(owns_a_key(&invulnerable) && owns_a_key(&candidate));
+		assert_eq!(held(&candidate), deposit);
+		// AND the validator loses its keys, gets its deposit back and its consumer released
+		assert!(!has_keys(&validator) && !owns_a_key(&validator));
+		assert!(held(&validator).is_zero());
+		assert_eq!(Balances::<Runtime>::balance(&validator), funds);
+		assert_eq!(System::<Runtime>::consumers(&validator), validator_consumers);
+		// AND the keys with lost bookkeeping go too, without creating an account or underflowing
+		assert!(!has_keys(&reaped) && !owns_a_key(&reaped));
+		assert!(!frame_system::Account::<Runtime>::contains_key(&reaped));
+		assert!(!has_keys(&no_consumer) && !owns_a_key(&no_consumer));
+		assert_eq!(System::<Runtime>::consumers(&no_consumer), 0);
+		// AND no balance is created or destroyed, and the weight accounts for the work
+		assert_eq!(Balances::<Runtime>::total_issuance(), issuance);
+		assert!(weight.ref_time() > 0 && weight.proof_size() > 0);
+
+		// GIVEN the validator registers again after the upgrade
+		set_keys(&validator);
+		// WHEN a later upgrade still carries the migration
+		upgrade_from(SHIPS_IN_SPEC);
+		// THEN it does nothing: keys registered after the purge stay
+		assert!(has_keys(&validator));
+		assert_eq!(held(&validator), deposit);
+	});
+}
+
 /// Dust accumulates for the forward to Asset Hub instead of being burned here, where the burn would
 /// not show in the network total that Asset Hub tracks.
 pub fn dust_accumulates_instead_of_being_burned<Runtime>()

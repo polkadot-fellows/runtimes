@@ -27,6 +27,7 @@ pallet-validator-collators = { workspace = true, default-features = true }
 pallet-xcm = { workspace = true, default-features = true }
 parachains-runtimes-test-utils = { workspace = true }
 sp-io = { workspace = true, default-features = true }
+system-parachains-common = { workspace = true, default-features = true }
 sp-keystore = { workspace = true }
 sp-runtime = { workspace = true, default-features = true }
 xcm = { workspace = true, default-features = true }

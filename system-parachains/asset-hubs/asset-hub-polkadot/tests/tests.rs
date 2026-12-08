@@ -1576,6 +1576,14 @@ fn session_key_deposit_works() {
 	});
 }
 
+#[test]
+fn purge_stale_session_keys_works() {
+	system_parachains_test_utils::purge_stale_session_keys_works::<Runtime>(|owner| {
+		let generated = SessionKeys::generate(&owner.encode(), None);
+		(generated.keys, generated.proof.encode())
+	});
+}
+
 /// The addresses that emitted an ERC-20 `Transfer` log in the current block.
 fn erc20_transfer_log_emitters() -> Vec<sp_core::H160> {
 	let transfer = sp_core::H256(sp_io::hashing::keccak_256(b"Transfer(address,address,uint256)"));
