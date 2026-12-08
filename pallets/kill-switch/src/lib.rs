@@ -399,7 +399,7 @@ pub mod pallet {
 					(Some(current), Some(new)) => Some(current.max(new)),
 					_ => None,
 				};
-				Self::reschedule_expiry(&target, &mut pause, until)?;
+				Self::reschedule_expiry(&mut pause, until)?;
 				pause.level = right.level;
 				Pauses::<T>::insert(&target, pause);
 
@@ -581,7 +581,6 @@ impl<T: Config> Pallet<T> {
 
 	/// Moves the end of `pause` to `until`. `None` takes it off the expiry list.
 	fn reschedule_expiry(
-		target: &TargetOf<T>,
 		pause: &mut PauseInfo<T>,
 		until: Option<BlockNumberOf<T>>,
 	) -> DispatchResult {
