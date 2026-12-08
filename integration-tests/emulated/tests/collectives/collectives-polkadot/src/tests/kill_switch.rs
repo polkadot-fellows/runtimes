@@ -19,9 +19,7 @@
 use crate::*;
 use asset_hub_polkadot_runtime::kill_switch::{KillSwitchGroup, BOT_LEVEL, FELLOWSHIP_LEVEL};
 use codec::Encode;
-use collectives_polkadot_runtime::fellowship::pallet_fellowship_origins::Origin::{
-	Fellows as FellowsOrigin,
-};
+use collectives_polkadot_runtime::fellowship::pallet_fellowship_origins::Origin::Fellows as FellowsOrigin;
 use frame_support::sp_runtime::traits::Dispatchable;
 use pallet_kill_switch::{Level, Pauses, Target, TargetOf};
 use polkadot_runtime_constants::xcm::body::KILL_SWITCH_INDEX;

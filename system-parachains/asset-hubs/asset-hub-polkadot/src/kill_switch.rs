@@ -121,8 +121,8 @@ pub fn never_pausable_pallets() -> [&'static str; 31] {
 /// Single calls that can never be paused, in pallets whose other calls can be:
 ///
 /// - `PolkadotXcm::send`, so governance and the Fellowship can still send messages out,
-/// - `apply_slash` of staking and pools. Staking applies slashes in its era hook, which pausing
-///   the call doesn't stop, so a pause wouldn't help against a slashing bug, and unapplied slashes
+/// - `apply_slash` of staking and pools. Staking applies slashes in its era hook, which pausing the
+///   call doesn't stop, so a pause wouldn't help against a slashing bug, and unapplied slashes
 ///   block every staker's withdrawals. Pools apply a member's pending slash on withdrawal anyway.
 pub fn never_pausable_calls() -> [(&'static str, &'static str); 3] {
 	[
