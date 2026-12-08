@@ -28,6 +28,12 @@ pub type Unreleased = (
 		AdMigrationVersion,
 		ad_migration::KeysTranslator,
 	>,
+	// Sets the launch cap of validator collators, unless governance set one.
+	system_parachains_common::validator_collators::SetMaxCollators<
+		Runtime,
+		ConstU32<{ system_parachains_constants::polkadot::staking::LAUNCH_MAX_COLLATORS }>,
+		ValidatorCollationMigrationVersion,
+	>,
 );
 
 /// Migrations/checks that do not need to be versioned and can run on every update.

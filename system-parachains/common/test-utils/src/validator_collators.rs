@@ -25,7 +25,9 @@ use cumulus_primitives_core::{
 use frame_support::{
 	assert_ok,
 	dispatch::GetDispatchInfo,
-	traits::{EnsureOrigin, Get, Hooks, OnFinalize, OnInitialize, OneSessionHandler},
+	traits::{
+		EnsureOrigin, Get, Hooks, OnFinalize, OnInitialize, OnRuntimeUpgrade, OneSessionHandler,
+	},
 	weights::Weight,
 };
 use frame_system::{pallet_prelude::BlockNumberFor, Pallet as System, RawOrigin};
@@ -39,7 +41,7 @@ use parachains_runtimes_test_utils::{
 };
 use sp_io::TestExternalities;
 use sp_keystore::{testing::MemoryKeystore, KeystoreExt};
-use sp_runtime::traits::{Block as BlockT, Dispatchable, TrailingZeroInput};
+use sp_runtime::traits::{Block as BlockT, Dispatchable, TrailingZeroInput, Zero};
 use std::collections::BTreeSet;
 use xcm::{latest::prelude::*, VersionedXcm, MAX_XCM_DECODE_DEPTH};
 use xcm_executor::traits::ConvertLocation;
@@ -381,7 +383,7 @@ pub fn report_reaches_asset_hub_as_an_unpaid_transact<Runtime, OutboundMessages>
 		.with_safe_xcm_version(xcm::latest::VERSION)
 		.build()
 		.execute_with(|| {
-			// GIVEN a set with Alice, and blocks of Alice and of an invulnerable
+			// GIVEN a set with Alice, who is drawn, and blocks of Alice and of an invulnerable
 			cumulus_pallet_parachain_system::Pallet::<Runtime>::open_outbound_hrmp_channel_for_benchmarks_or_tests(
 				asset_hub_id.into(),
 			);
@@ -394,6 +396,7 @@ pub fn report_reaches_asset_hub_as_an_unpaid_transact<Runtime, OutboundMessages>
 					.try_into()
 					.unwrap_or_else(|_| panic!("one validator fits `MaxValidators`")),
 			));
+			set_drawn::<Runtime>(&[&alice]);
 			for who in [&alice, &alice, &alice, &invulnerable] {
 				<ValidatorCollators<Runtime> as pallet_authorship::EventHandler<_, _>>::note_author(
 					who.clone(),
@@ -476,4 +479,244 @@ where
 	let keys = Runtime::keys_to_prove().keys;
 	// THEN the randomness key is requested
 	assert!(keys.contains(&RelayStorageKey::Top(ONE_EPOCH_AGO_RANDOMNESS.to_vec())));
+}
+
+/// Makes `invulnerable` an invulnerable and `candidates` the candidates of collator selection.
+fn set_collator_selection<Runtime: pallet_collator_selection::Config>(
+	invulnerable: &AccountIdOf<Runtime>,
+	candidates: &[&AccountIdOf<Runtime>],
+) {
+	pallet_collator_selection::Invulnerables::<Runtime>::put(
+		frame_support::BoundedVec::truncate_from(vec![invulnerable.clone()]),
+	);
+	pallet_collator_selection::CandidateList::<Runtime>::put(
+		frame_support::BoundedVec::truncate_from(
+			candidates
+				.iter()
+				.map(|who| pallet_collator_selection::CandidateInfo {
+					who: (*who).clone(),
+					deposit: Zero::zero(),
+				})
+				.collect(),
+		),
+	);
+}
+
+/// Stores `drawn` as the validators drawn for era 1, as a rotation does.
+fn set_drawn<Runtime: pallet_validator_collators::Config>(drawn: &[&AccountIdOf<Runtime>]) {
+	DrawnCollators::<Runtime>::put(pallet_validator_collators::EraCollators {
+		era: 1,
+		collators: frame_support::BoundedVec::truncate_from(
+			drawn.iter().map(|who| (*who).clone()).collect(),
+		),
+	});
+}
+
+/// Sets the last runtime upgrade to `spec_version`.
+pub fn set_last_upgrade<Runtime: frame_system::Config>(spec_version: u32) {
+	frame_system::LastRuntimeUpgrade::<Runtime>::put(frame_system::LastRuntimeUpgradeInfo {
+		spec_version: spec_version.into(),
+		spec_name: Default::default(),
+	});
+}
+
+/// Only drawn validators earn collation points. Invulnerables and candidates collate from their own
+/// slot in every era, so an undrawn validator that is also a candidate earns nothing, also when it
+/// leaves candidacy before the report. A drawn validator is paid also when it is a candidate.
+pub fn only_drawn_collators_earn_points<Runtime, OutboundMessages>(
+	asset_hub: Location,
+	encoded_report: impl Fn(&[(AccountIdOf<Runtime>, u32)]) -> Vec<u8>,
+) where
+	Runtime: BasicParachainRuntime + pallet_validator_collators::Config,
+	OutboundMessages: XcmpMessageSource,
+	<Runtime as frame_system::Config>::RuntimeOrigin: From<pallet_xcm::Origin>,
+	ValidatorIdOf<Runtime>: From<AccountIdOf<Runtime>>,
+	AccountIdOf<Runtime>: From<[u8; 32]>,
+{
+	use pallet_validator_collators::AuthoredBlocks;
+	let drawn = AccountIdOf::<Runtime>::from([1u8; 32]);
+	let drawn_candidate = AccountIdOf::<Runtime>::from([2u8; 32]);
+	let undrawn_candidate = AccountIdOf::<Runtime>::from([3u8; 32]);
+	let invulnerable = AccountIdOf::<Runtime>::from([4u8; 32]);
+	let Some(Parachain(asset_hub_id)) = asset_hub.last().cloned() else {
+		panic!("Asset Hub is a sibling parachain")
+	};
+	let author = |who: &AccountIdOf<Runtime>, blocks: u32| {
+		for _ in 0..blocks {
+			<ValidatorCollators<Runtime> as pallet_authorship::EventHandler<_, _>>::note_author(
+				who.clone(),
+			);
+		}
+	};
+	let report = || {
+		ValidatorCollators::<Runtime>::on_poll(
+			pallet_validator_collators::ReportPeriod::<Runtime>::get(),
+			&mut frame_support::weights::WeightMeter::new(),
+		)
+	};
+	// The reports sent, as the blocks they carry.
+	let sent = || -> Vec<Vec<u8>> {
+		OutboundMessages::take_outbound_messages(usize::MAX, &[])
+			.into_iter()
+			.filter(|(_, page)| page.len() > 1)
+			.map(|(_, page)| {
+				let mut data = &page[1..];
+				let xcm: Xcm<()> =
+					VersionedXcm::<()>::decode_with_depth_limit(MAX_XCM_DECODE_DEPTH, &mut data)
+						.unwrap()
+						.try_into()
+						.unwrap();
+				match xcm.0.as_slice() {
+					[_, Transact { call, .. }, ..] => call.encoded().to_vec(),
+					other => panic!("unexpected report {other:?}"),
+				}
+			})
+			.collect()
+	};
+	ExtBuilder::<Runtime>::default()
+		.with_safe_xcm_version(xcm::latest::VERSION)
+		.build()
+		.execute_with(|| {
+			cumulus_pallet_parachain_system::Pallet::<Runtime>::open_outbound_hrmp_channel_for_benchmarks_or_tests(
+				asset_hub_id.into(),
+			);
+			// GIVEN a stored set of four validators, two of them drawn
+			// AND one drawn and one undrawn validator are candidates, another is an invulnerable
+			assert_ok!(ValidatorCollators::<Runtime>::set_validators(
+				pallet_xcm::Origin::Xcm(asset_hub.clone()).into(),
+				1,
+				[&drawn, &drawn_candidate, &undrawn_candidate, &invulnerable]
+					.into_iter()
+					.cloned()
+					.collect::<BTreeSet<_>>()
+					.try_into()
+					.unwrap_or_else(|_| panic!("four validators fit `MaxValidators`")),
+			));
+			set_drawn::<Runtime>(&[&drawn, &drawn_candidate]);
+			set_collator_selection::<Runtime>(&invulnerable, &[&drawn_candidate, &undrawn_candidate]);
+
+			// WHEN the drawn validator and the undrawn collators author blocks and the report
+			// block comes
+			author(&drawn, 3);
+			author(&undrawn_candidate, 2);
+			author(&invulnerable, 1);
+			report();
+			// THEN only the drawn validator's blocks are sent to Asset Hub
+			assert_eq!(sent(), vec![encoded_report(&[(drawn.clone(), 3)])]);
+			// AND the undrawn counts are gone, not kept for a later report
+			assert_eq!(AuthoredBlocks::<Runtime>::iter().count(), 0);
+
+			// WHEN the drawn candidate authors blocks
+			author(&drawn_candidate, 2);
+			report();
+			// THEN they are sent, it is paid as drawn
+			assert_eq!(sent(), vec![encoded_report(&[(drawn_candidate.clone(), 2)])]);
+
+			// WHEN the undrawn candidate authors from its candidate slot and leaves candidacy
+			// before the report, as a candidacy cycled between two rotations
+			author(&undrawn_candidate, 2);
+			set_collator_selection::<Runtime>(&invulnerable, &[&drawn_candidate]);
+			report();
+			// THEN nothing is sent and its counts are gone
+			assert!(sent().is_empty());
+			assert_eq!(AuthoredBlocks::<Runtime>::iter().count(), 0);
+		});
+}
+
+/// A failed report keeps every count of the stored set, drawn or not, so the next report retries
+/// the drawn ones and drops the rest.
+pub fn failed_report_keeps_the_counts<Runtime>(asset_hub: Location)
+where
+	Runtime: BasicParachainRuntime + pallet_validator_collators::Config,
+	<Runtime as frame_system::Config>::RuntimeOrigin: From<pallet_xcm::Origin>,
+	ValidatorIdOf<Runtime>: From<AccountIdOf<Runtime>>,
+	AccountIdOf<Runtime>: From<[u8; 32]>,
+{
+	use pallet_validator_collators::AuthoredBlocks;
+	let drawn = AccountIdOf::<Runtime>::from([1u8; 32]);
+	let undrawn = AccountIdOf::<Runtime>::from([2u8; 32]);
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		// GIVEN no channel to Asset Hub, so the report cannot be sent
+		// AND a stored set of a drawn and an undrawn validator, both with counted blocks
+		assert_ok!(ValidatorCollators::<Runtime>::set_validators(
+			pallet_xcm::Origin::Xcm(asset_hub).into(),
+			1,
+			[drawn.clone(), undrawn.clone()]
+				.into_iter()
+				.collect::<BTreeSet<_>>()
+				.try_into()
+				.unwrap_or_else(|_| panic!("two validators fit `MaxValidators`")),
+		));
+		set_drawn::<Runtime>(&[&drawn]);
+		for who in [&drawn, &undrawn] {
+			<ValidatorCollators<Runtime> as pallet_authorship::EventHandler<_, _>>::note_author(
+				who.clone(),
+			);
+		}
+
+		// WHEN the report block comes
+		ValidatorCollators::<Runtime>::on_poll(
+			pallet_validator_collators::ReportPeriod::<Runtime>::get(),
+			&mut frame_support::weights::WeightMeter::new(),
+		);
+
+		// THEN both counts are kept, the drawn one is not lost
+		let mut kept: Vec<_> = AuthoredBlocks::<Runtime>::iter().collect();
+		kept.sort();
+		assert_eq!(kept, vec![(drawn, 1), (undrawn, 1)]);
+	});
+}
+
+/// `Migration` sets the launch cap `max` at the upgrade to `version`, keeps a cap governance set,
+/// and draws again from a stored set, so a chain upgraded after Asset Hub does not wait an era.
+pub fn set_max_collators_respects_governance<Runtime, Migration>(
+	max: CollatorDraw,
+	version: u32,
+	asset_hub: Location,
+) where
+	Runtime: BasicParachainRuntime + pallet_validator_collators::Config,
+	Migration: OnRuntimeUpgrade,
+	<Runtime as frame_system::Config>::RuntimeOrigin: From<pallet_xcm::Origin>,
+	ValidatorIdOf<Runtime>: From<AccountIdOf<Runtime>>,
+	AccountIdOf<Runtime>: From<[u8; 32]>,
+{
+	let alice = AccountIdOf::<Runtime>::from([1u8; 32]);
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		// GIVEN a stored set, no stored cap and the previous release
+		assert_ok!(ValidatorCollators::<Runtime>::set_validators(
+			pallet_xcm::Origin::Xcm(asset_hub).into(),
+			1,
+			[alice]
+				.into_iter()
+				.collect::<BTreeSet<_>>()
+				.try_into()
+				.unwrap_or_else(|_| panic!()),
+		));
+		PendingRotation::<Runtime>::put(RotationState::Idle);
+		set_last_upgrade::<Runtime>(version - 1);
+		// WHEN the upgrade runs
+		Migration::on_runtime_upgrade();
+		// THEN the cap is set and the next rotation draws from the stored set
+		assert_eq!(MaxCollators::<Runtime>::get(), max);
+		assert_eq!(PendingRotation::<Runtime>::get(), RotationState::AwaitingQueue);
+	});
+
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		// GIVEN governance already set a cap
+		MaxCollators::<Runtime>::put(CollatorDraw::UpTo(3));
+		set_last_upgrade::<Runtime>(version - 1);
+		// WHEN the upgrade runs
+		Migration::on_runtime_upgrade();
+		// THEN governance's cap is kept
+		assert_eq!(MaxCollators::<Runtime>::get(), CollatorDraw::UpTo(3));
+	});
+
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		// GIVEN the upgrade already ran
+		set_last_upgrade::<Runtime>(version);
+		// WHEN the migration runs again
+		Migration::on_runtime_upgrade();
+		// THEN nothing changes
+		assert!(!MaxCollators::<Runtime>::exists());
+	});
 }

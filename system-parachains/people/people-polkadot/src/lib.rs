@@ -198,6 +198,12 @@ pub mod migrations {
 			crate::AdMigrationVersion,
 			crate::ad_migration::KeysTranslator,
 		>,
+		// Sets the launch cap of validator collators, unless governance set one.
+		system_parachains_common::validator_collators::SetMaxCollators<
+			Runtime,
+			ConstU32<{ system_parachains_constants::polkadot::staking::LAUNCH_MAX_COLLATORS }>,
+			crate::ValidatorCollationMigrationVersion,
+		>,
 	);
 
 	/// All migrations that will run on the next runtime upgrade.
@@ -256,6 +262,8 @@ pub const SLOT_DURATION: u64 = 24_000;
 
 parameter_types! {
 	pub const Version: RuntimeVersion = VERSION;
+	/// The one-off migrations that turn validator collation on run below this `spec_version`.
+	pub const ValidatorCollationMigrationVersion: u32 = 2_007_002;
 	pub const AdMigrationVersion: codec::Compact<u32> = codec::Compact::<u32>(2_007_001);
 	pub RuntimeBlockLength: BlockLength =
 		BlockLength::builder()
@@ -577,7 +585,10 @@ impl pallet_validator_collators::Config for Runtime {
 	type MaxValidators = ConstU32<MAX_VALIDATOR_SET>;
 	type MaxEntriesPerReport = MaxEntriesPerReport;
 	type PeriodicSession = pallet_session::PeriodicSessions<ConstU32<PERIOD>, ConstU32<OFFSET>>;
-	type BlockReporter = ReportBlocksToAssetHub;
+	type BlockReporter = system_parachains_common::validator_collators::OnlyDrawnCollators<
+		Runtime,
+		ReportBlocksToAssetHub,
+	>;
 	type DefaultMaxCollators = DefaultMaxCollators;
 	type DefaultReportPeriod = ConstU32<{ 10 * MINUTES * BLOCK_PROCESSING_VELOCITY }>;
 	type UnixTime = Timestamp;

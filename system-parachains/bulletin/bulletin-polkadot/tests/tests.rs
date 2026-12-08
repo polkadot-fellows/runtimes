@@ -2285,6 +2285,44 @@ mod validator_collators {
 	}
 
 	#[test]
+	fn only_drawn_collators_earn_points() {
+		system_parachains_test_utils::validator_collators::only_drawn_collators_earn_points::<
+			Runtime,
+			XcmpQueue,
+		>(AssetHubLocation::get(), ReportBlocksToAssetHub::encoded_call);
+	}
+
+	#[test]
+	fn failed_report_keeps_the_counts() {
+		system_parachains_test_utils::validator_collators::failed_report_keeps_the_counts::<Runtime>(
+			AssetHubLocation::get(),
+		);
+	}
+
+	#[test]
+	fn migrations_run_at_the_release_that_ships_them() {
+		// GIVEN the gate of the one-off migrations
+		// THEN this runtime's spec is not above it, else they never run on chain
+		assert!(
+			bulletin_polkadot_runtime::VERSION.spec_version <=
+				bulletin_polkadot_runtime::ValidatorCollationMigrationVersion::get(),
+			"set `ValidatorCollationMigrationVersion` to the released `spec_version`"
+		);
+	}
+
+	#[test]
+	fn set_max_collators_respects_governance() {
+		system_parachains_test_utils::validator_collators::set_max_collators_respects_governance::<
+			Runtime,
+			bulletin_polkadot_runtime::migrations::SingleBlockMigrations,
+		>(
+			pallet_validator_collators::CollatorDraw::UpTo(20),
+			bulletin_polkadot_runtime::ValidatorCollationMigrationVersion::get(),
+			AssetHubLocation::get(),
+		);
+	}
+
+	#[test]
 	fn full_validator_set_fits_the_message_queue() {
 		system_parachains_test_utils::validator_collators::full_validator_set_fits_the_message_queue::<Runtime>(
 			MessageQueueServiceWeight::get(),

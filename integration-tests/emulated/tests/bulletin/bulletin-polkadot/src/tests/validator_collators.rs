@@ -48,3 +48,16 @@ fn validator_set_of_asset_hub_decodes() {
 fn asset_hub_staking_admin_sets_the_cap() {
 	shared::asset_hub_staking_admin_sets_the_cap::<BulletinPolkadot>();
 }
+
+#[test]
+fn after_the_upgrade_an_era_start_draws_a_validator_with_keys() {
+	shared::after_the_upgrade_an_era_start_draws_a_validator_with_keys::<
+		BulletinPolkadot,
+		bulletin_polkadot_runtime::migrations::SingleBlockMigrations,
+	>(bulletin_polkadot_runtime::ValidatorCollationMigrationVersion::get());
+}
+
+#[test]
+fn after_the_upgrade_only_drawn_validators_earn_points() {
+	shared::after_the_upgrade_only_drawn_validators_earn_points::<BulletinPolkadot>(1600);
+}

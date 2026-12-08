@@ -230,6 +230,8 @@ pub const SLOT_DURATION: u64 = 24_000;
 
 parameter_types! {
 	pub const Version: RuntimeVersion = VERSION;
+	/// The one-off migrations that turn validator collation on run below this `spec_version`.
+	pub const ValidatorCollationMigrationVersion: u32 = 2_007_002;
 	pub const AdMigrationVersion: codec::Compact<u32> = codec::Compact::<u32>(2_007_001);
 	pub RuntimeBlockLength: BlockLength =
 		BlockLength::builder()
@@ -1098,7 +1100,10 @@ impl pallet_validator_collators::Config for Runtime {
 	type MaxValidators = staking::MaxValidatorSet;
 	type MaxEntriesPerReport = MaxEntriesPerReport;
 	type PeriodicSession = pallet_session::PeriodicSessions<Period, Offset>;
-	type BlockReporter = staking::CreditBlocksLocally;
+	type BlockReporter = system_parachains_common::validator_collators::OnlyDrawnCollators<
+		Runtime,
+		staking::CreditBlocksLocally,
+	>;
 	type DefaultMaxCollators = DefaultMaxCollators;
 	type DefaultReportPeriod = ConstU32<{ 10 * MINUTES * BLOCK_PROCESSING_VELOCITY }>;
 	type UnixTime = Timestamp;

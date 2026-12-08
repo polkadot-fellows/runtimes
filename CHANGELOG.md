@@ -4,6 +4,14 @@ Changelog for the runtimes governed by the Polkadot Fellowship.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Asset Hub, People and Bulletin Polkadot: validator collation is turned on at the upgrade. A migration sets the collator cap to 20 on the three chains, the era points per authored block to 490 (Asset Hub), 440 (People) and 1,600 (Bulletin), and the `ValidatorCollation` switch on Asset Hub. A cap, nonzero points value or switch already set by governance is kept ([#NNNN](https://github.com/polkadot-fellows/runtimes/pull/NNNN)).
+- Asset Hub Polkadot: the migration sets the DAP budget to 30.1% buffer, 45.2% `staker_rewards` and 24.7% `validator_incentive` (from 42.7%, 45.2%, 12.1%). The era in progress is paid pro rata ([#NNNN](https://github.com/polkadot-fellows/runtimes/pull/NNNN)).
+- Asset Hub, People and Bulletin Polkadot: only validators drawn as collators earn collation points. Blocks authored by an undrawn invulnerable or collator candidate earn none, also when the account is a validator. A drawn validator that is also a candidate earns points as drawn ([#NNNN](https://github.com/polkadot-fellows/runtimes/pull/NNNN)).
+
 ## [2.7.1] 06.12.2026
 
 ### Added

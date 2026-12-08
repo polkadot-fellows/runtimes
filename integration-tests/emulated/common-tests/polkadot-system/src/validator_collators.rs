@@ -22,12 +22,15 @@ use asset_hub_polkadot_runtime::{
 	staking::{AnnounceValidatorSet, MaxValidatorSet, ValidatorSetToSystemChains},
 	ValidatorCollatorChains,
 };
-use codec::{DecodeAll, Encode};
+use codec::{Decode, DecodeAll, Encode};
 use emulated_integration_tests_common::xcm_emulator::{
 	assert_expected_events, bx, Chain, Parachain, TestExt,
 };
 use frame_support::{
-	assert_ok, sp_runtime::traits::Dispatchable, traits::Hooks, weights::WeightMeter,
+	assert_ok,
+	sp_runtime::traits::{Dispatchable, TrailingZeroInput},
+	traits::{Hooks, OnRuntimeUpgrade},
+	weights::WeightMeter,
 };
 use frame_system::Pallet as System;
 use pallet_session::Pallet as Session;
@@ -214,6 +217,7 @@ where
 	let alice = Sr25519Keyring::Alice.to_account_id();
 	let report_three_blocks_of_alice = || {
 		CollatingChain::execute_with(|| {
+			set_drawn::<RuntimeOf<CollatingChain>>(vec![alice.clone()]);
 			for _ in 0..3 {
 				<ValidatorCollators<RuntimeOf<CollatingChain>> as pallet_authorship::EventHandler<
 					_,
@@ -231,7 +235,7 @@ where
 	// GIVEN Alice exposed in era 1 on Asset Hub, with no collation points
 	activate_era_one_on_asset_hub_with(&alice);
 	assert_eq!(collation_points_on_asset_hub(), vec![]);
-	// AND the chain stores a set with Alice
+	// AND the chain stores a set with Alice, who is drawn when her blocks are reported
 	CollatingChain::execute_with(|| {
 		assert_ok!(ValidatorCollators::<RuntimeOf<CollatingChain>>::set_validators(
 			pallet_xcm::Origin::Xcm(asset_hub).into(),
@@ -359,4 +363,145 @@ where
 	CollatingChain::execute_with(|| {
 		assert_eq!(MaxCollators::<RuntimeOf<CollatingChain>>::get(), CollatorDraw::UpTo(3))
 	});
+}
+
+/// Stores `drawn` as the validators drawn for era 1. Called in the block of the report, since the
+/// emulator runs the forced rotations, which draw again, in the blocks after a set arrives.
+fn set_drawn<Runtime: pallet_validator_collators::Config<AccountId = AccountId>>(
+	drawn: Vec<AccountId>,
+) {
+	DrawnCollators::<Runtime>::put(pallet_validator_collators::EraCollators {
+		era: 1,
+		collators: drawn.try_into().unwrap(),
+	});
+}
+
+/// Runs the migrations of the upgrade that turns validator collation on, as from the previous
+/// release.
+fn upgrade<Para: Chain, Migrations: OnRuntimeUpgrade>(version: u32) {
+	Para::execute_with(|| {
+		frame_system::LastRuntimeUpgrade::<RuntimeOf<Para>>::put(
+			frame_system::LastRuntimeUpgradeInfo {
+				spec_version: (version - 1).into(),
+				spec_name: Default::default(),
+			},
+		);
+		Migrations::on_runtime_upgrade();
+	});
+}
+
+fn upgrade_asset_hub() {
+	upgrade::<AssetHub, asset_hub_polkadot_runtime::migrations::SingleBlockMigrations>(
+		asset_hub_polkadot_runtime::ValidatorCollationMigrationVersion::get(),
+	);
+}
+
+/// Once the chain and Asset Hub ran the upgrade, the next era start draws a validator that
+/// registered keys after the upgrade, under the launch cap.
+pub fn after_the_upgrade_an_era_start_draws_a_validator_with_keys<CollatingChain, Migrations>(
+	version: u32,
+) where
+	CollatingChain: Parachain<Network = PolkadotMockNet>,
+	RuntimeOf<CollatingChain>: pallet_validator_collators::Config
+		+ pallet_session::Config<ValidatorId = AccountId>
+		+ frame_system::Config<AccountId = AccountId>,
+	Migrations: OnRuntimeUpgrade,
+{
+	assert_listed_by_asset_hub::<CollatingChain>();
+	let alice = Sr25519Keyring::Alice.to_account_id();
+	let bob = Sr25519Keyring::Bob.to_account_id();
+
+	// GIVEN the chain and Asset Hub ran the upgrade
+	upgrade::<CollatingChain, Migrations>(version);
+	upgrade_asset_hub();
+	// AND Alice registered keys on the chain after it, Bob did not
+	let session_index = CollatingChain::execute_with(|| {
+		assert_eq!(MaxCollators::<RuntimeOf<CollatingChain>>::get(), CollatorDraw::UpTo(20));
+		let keys = <RuntimeOf<CollatingChain> as pallet_session::Config>::Keys::decode(
+			&mut TrailingZeroInput::new(Sr25519Keyring::Alice.public().as_ref()),
+		)
+		.unwrap();
+		pallet_session::NextKeys::<RuntimeOf<CollatingChain>>::insert(&alice, keys);
+		Session::<RuntimeOf<CollatingChain>>::current_index()
+	});
+
+	// WHEN Asset Hub starts era 1 with Alice and Bob
+	AssetHub::execute_with(|| AnnounceValidatorSet::on_era_start(1, &[alice.clone(), bob]));
+
+	// THEN the first forced rotation draws Alice only
+	CollatingChain::execute_with(|| {
+		assert_eq!(Session::<RuntimeOf<CollatingChain>>::current_index(), session_index + 1);
+		assert_eq!(
+			DrawnCollators::<RuntimeOf<CollatingChain>>::get()
+				.map(|drawn| (drawn.era, drawn.collators.into_inner())),
+			Some((1, vec![alice.clone()]))
+		);
+	});
+	// AND the second makes her a collator
+	CollatingChain::execute_with(|| {
+		assert_eq!(Session::<RuntimeOf<CollatingChain>>::current_index(), session_index + 2);
+		assert!(Session::<RuntimeOf<CollatingChain>>::validators().contains(&alice));
+	});
+}
+
+/// After the upgrade a drawn validator earns `points_per_block` on Asset Hub for each block it
+/// authors on the chain, while an undrawn validator that is a candidate there earns nothing, since
+/// it collates in every era from its candidate slot.
+pub fn after_the_upgrade_only_drawn_validators_earn_points<CollatingChain>(points_per_block: u32)
+where
+	CollatingChain: Parachain<Network = PolkadotMockNet>,
+	RuntimeOf<CollatingChain>: pallet_validator_collators::Config
+		+ pallet_collator_selection::Config
+		+ frame_system::Config<AccountId = AccountId>,
+	OriginOf<CollatingChain>: From<pallet_xcm::Origin>,
+{
+	assert_listed_by_asset_hub::<CollatingChain>();
+	let asset_hub = CollatingChain::sibling_location_of(AssetHub::para_id());
+	let alice = Sr25519Keyring::Alice.to_account_id();
+	let candidate = Sr25519Keyring::Ferdie.to_account_id();
+
+	// GIVEN Asset Hub ran the upgrade, with Alice and the candidate exposed in era 1
+	upgrade_asset_hub();
+	activate_era_one_on_asset_hub_with(&alice);
+	activate_era_one_on_asset_hub_with(&candidate);
+	// AND the chain stores a set with both, and the candidate is a candidate there
+	CollatingChain::execute_with(|| {
+		pallet_collator_selection::CandidateList::<RuntimeOf<CollatingChain>>::put(
+			frame_support::BoundedVec::truncate_from(vec![
+				pallet_collator_selection::CandidateInfo {
+					who: candidate.clone(),
+					deposit: Default::default(),
+				},
+			]),
+		);
+		assert_ok!(ValidatorCollators::<RuntimeOf<CollatingChain>>::set_validators(
+			pallet_xcm::Origin::Xcm(asset_hub).into(),
+			1,
+			[alice.clone(), candidate.clone()]
+				.into_iter()
+				.collect::<BTreeSet<_>>()
+				.try_into()
+				.unwrap(),
+		));
+	});
+
+	// WHEN both author 3 blocks and the chain reports, with Alice drawn
+	CollatingChain::execute_with(|| {
+		set_drawn::<RuntimeOf<CollatingChain>>(vec![alice.clone()]);
+		for who in [&alice, &candidate] {
+			for _ in 0..3 {
+				<ValidatorCollators<RuntimeOf<CollatingChain>> as pallet_authorship::EventHandler<
+					_,
+					_,
+				>>::note_author(who.clone());
+			}
+		}
+		<ValidatorCollators<RuntimeOf<CollatingChain>> as Hooks<_>>::on_poll(
+			pallet_validator_collators::ReportPeriod::<RuntimeOf<CollatingChain>>::get(),
+			&mut WeightMeter::new(),
+		);
+	});
+
+	// THEN Asset Hub credits Alice at the launch points and the candidate gets nothing
+	assert_eq!(collation_points_on_asset_hub(), vec![(alice, 3 * points_per_block)]);
 }
