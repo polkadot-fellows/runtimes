@@ -231,7 +231,9 @@ pub const SLOT_DURATION: u64 = 24_000;
 parameter_types! {
 	pub const Version: RuntimeVersion = VERSION;
 	/// The one-off migrations that turn validator collation on run below this `spec_version`.
-	pub const ValidatorCollationMigrationVersion: u32 = 2_007_002;
+	// TODO: the release PR sets this to the released `spec_version` as a literal. Left as is, the
+	// migrations run again at every later upgrade.
+	pub const ValidatorCollationMigrationVersion: u32 = VERSION.spec_version;
 	pub const AdMigrationVersion: codec::Compact<u32> = codec::Compact::<u32>(2_007_001);
 	pub RuntimeBlockLength: BlockLength =
 		BlockLength::builder()
