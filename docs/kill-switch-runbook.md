@@ -23,9 +23,11 @@ the same things. Pause `PsmMint` first: it stops new supply and leaves holders a
 PSMs also have their own circuit breaker, `Psm::set_asset_status`, set per collateral by that
 PSM's emergency admin. For a problem with one collateral: pause `PsmMint` first, since it's fast
 and covers every PSM, then have the emergency admin set `MintingDisabled` on the bad collateral,
-then lift the pause so the other collaterals work again. Each PSM picks its own admins, and asset
-owners can create PSMs without permission, so for those governance has no breaker and the kill
-switch is the only lever. Check who a PSM's emergency admin is before relying on it.
+then lift the pause so the other collaterals work again. Today there's one PSM, dotUSD's: its
+full admin is Root and its emergency admin is the ProsperityEmergency track, and its collateral is
+USDT (as of December 2026). Each PSM picks its own admins though, and asset owners can create
+PSMs without permission, so for those governance has no breaker and the kill switch is the only
+lever. Check who a PSM's emergency admin is before relying on it.
 
 DOT isn't in any group. Pausing DOT transfers would all but freeze the chain, so it's a decision
 for the Fellowship or Root, call by call. During an `XcmTransfers` pause DOT can't leave over XCM,
