@@ -381,7 +381,7 @@ fn only_the_kill_switch_drives_tx_pause() {
 fn lists_every_group() {
 	test_ext().execute_with(|| {
 		let groups = KillSwitch::pause_groups();
-		assert_eq!(groups.len(), 5);
+		assert_eq!(groups.len(), 6);
 		assert!(groups.iter().all(|info| !info.calls.is_empty()));
 	});
 }
@@ -420,6 +420,40 @@ fn groups_cover_tips_and_aliases() {
 		assert!(!tx_paused("PolkadotXcm", "add_authorized_alias"));
 		assert_ok!(KillSwitch::pause(track(BOT_LEVEL), group(KillSwitchGroup::XcmTransfers)));
 		assert!(tx_paused("PolkadotXcm", "add_authorized_alias"));
+	});
+}
+
+#[test]
+fn staking_group_covers_rewards_and_stake() {
+	test_ext().execute_with(|| {
+		assert_ok!(KillSwitch::pause(track(BOT_LEVEL), group(KillSwitchGroup::Staking)));
+		for (pallet, call) in [
+			("Staking", "payout_stakers"),
+			("Staking", "withdraw_unbonded"),
+			// Pools pay out pending rewards before these, so they'd be a way around the pause.
+			("NominationPools", "claim_payout"),
+			("NominationPools", "bond_extra"),
+			("NominationPools", "unbond"),
+		] {
+			assert!(tx_paused(pallet, call), "{pallet}::{call}");
+		}
+		// Slashes still go through.
+		assert!(!tx_paused("Staking", "apply_slash"));
+		assert!(!tx_paused("NominationPools", "apply_slash"));
+	});
+}
+
+#[test]
+fn apply_slash_is_never_paused() {
+	test_ext().execute_with(|| {
+		for pallet in ["Staking", "NominationPools"] {
+			assert_noop!(
+				KillSwitch::pause(root(), single_call(pallet, "apply_slash")),
+				Error::<Runtime>::NotPausable
+			);
+		}
+		// The rest of the pallets still can be.
+		assert_ok!(KillSwitch::pause(root(), single_call("Staking", "payout_stakers")));
 	});
 }
 
