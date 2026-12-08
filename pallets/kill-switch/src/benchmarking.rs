@@ -60,9 +60,7 @@ fn fill_queue<T: Config>(room: u32) {
 	let size = T::MaxActivePauses::get().saturating_sub(room) as usize;
 	Expiries::<T>::mutate(|queue| {
 		let mut id = PauseId::MAX;
-		while queue.len() < size &&
-			queue.try_push(Expiry { at: later, id }).is_ok()
-		{
+		while queue.len() < size && queue.try_push(Expiry { at: later, id }).is_ok() {
 			id -= 1;
 		}
 	});

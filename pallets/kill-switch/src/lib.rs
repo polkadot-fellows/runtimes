@@ -76,12 +76,12 @@ pub mod weights;
 pub use pallet::*;
 pub use weights::WeightInfo;
 
+use core::cmp::Ordering;
 use frame_support::{
 	pallet_prelude::*,
 	traits::{Contains, EnsureOriginWithArg, TransactionPause},
 	weights::WeightMeter,
 };
-use core::cmp::Ordering;
 use frame_system::pallet_prelude::*;
 use sp_runtime::traits::{BlockNumberProvider, Saturating, Zero};
 
@@ -165,7 +165,10 @@ pub trait PauseGroups<Group, CallName> {
 	where
 		CallName: PartialEq,
 	{
-		Self::all().into_iter().filter(|group| Self::calls(group).contains(call)).collect()
+		Self::all()
+			.into_iter()
+			.filter(|group| Self::calls(group).contains(call))
+			.collect()
 	}
 }
 
