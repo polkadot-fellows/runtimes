@@ -4,6 +4,12 @@ Changelog for the runtimes governed by the Polkadot Fellowship.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Bulletin Polkadot: switch to slot-based authoring. **Every Bulletin collator must run with `--authoring slot-based` before this upgrade is enacted**: the default lookahead collator stops producing blocks after the upgrade. The runtime sets `RelayParentOffset` to 1, and `UNINCLUDED_SEGMENT_CAPACITY` changes from 3 to 4 for the extra unincluded block ([#1408](https://github.com/polkadot-fellows/runtimes/pull/1408)).
+
 ## [2.7.1] 06.12.2026
 
 ### Added
