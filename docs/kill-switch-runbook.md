@@ -9,15 +9,19 @@ What to do when something on Asset Hub Polkadot gets paused through the kill swi
 
 These groups:
 
-| Group            | What it stops                                        |
-| ---------------- | ---------------------------------------------------- |
-| `Psm`            | minting and redeeming through the PSM                |
-| `Swaps`          | asset conversion swaps and liquidity changes         |
-| `AssetTransfers` | transfers of local and foreign assets, and LP tokens |
-| `XcmTransfers`   | outgoing XCM transfers                               |
+| Group            | What it stops                                                     |
+| ---------------- | ----------------------------------------------------------------- |
+| `PsmMint`        | minting through the PSM, redeeming keeps working                  |
+| `PsmRedeem`      | redeeming through the PSM                                         |
+| `Swaps`          | asset conversion swaps and liquidity changes, Snowbridge tips     |
+| `AssetTransfers` | transfers of local and foreign assets and LP tokens, new XCM aliases |
+| `XcmTransfers`   | outgoing XCM transfers, new XCM aliases                           |
 
 `Swaps`, `AssetTransfers` and `XcmTransfers` also pause local XCM `execute`, since it can do
-the same things.
+the same things. Pause `PsmMint` first: it stops new supply and leaves holders a way out.
+
+A group only covers the calls in it. Liquidity calls can send assets to another account, so to
+stop all movement through the pools, pause `Swaps` and `AssetTransfers` together.
 
 The Fellowship and Root can also pause a single call on its own.
 
@@ -28,8 +32,9 @@ other system chains drive over XCM. The full list is `never_pausable_pallets()` 
 Paused calls are blocked for signed extrinsics and for XCM `Transact`. These paths keep working
 during a pause:
 
-- EVM contracts calling precompiles
-- incoming XCM that deposits or withdraws assets
+- the precompiles, called directly or from a contract
+- incoming XCM that deposits, withdraws or swaps assets (`ExchangeAsset`), including XCM from
+  another chain acting as a local account through an alias that account set up earlier
 - swaps used to pay transaction fees in a pool asset
 
 If the problem can be reached through one of them, a pause alone won't stop it. Raise it with the
@@ -103,6 +108,19 @@ So a real bug needs a pause of however long the fix takes to write, plus about 2
 it live. The fast tracks cover the first two days, the Fellowship the next seven. Anything longer
 needs Root, which can ride along with the fix.
 
+## Before pausing
+
+- **Scheduled enactments.** A referendum that's enacted with a non-Root origin fails if its call
+  is paused at that moment, and the scheduler doesn't retry it. Check what's scheduled before
+  pausing a call that a referendum is about to use.
+- **Snowbridge registration.** Registering a token is two `Transact`s, `ForeignAssets::create`
+  and then `ForeignAssets::set_reserves`. Pausing one of them breaks registrations halfway. The
+  fix is to lift the pause and register again.
+- **Multi-block migrations.** Pauses only end in the block hook, which doesn't run during a
+  multi-block migration. A pause can outlast its limit for that long.
+- **Upgrades.** Don't move a pallet into `never_pausable_pallets()` while one of its calls is
+  paused. tx-pause then refuses to unpause it and only a storage write can clear it.
+
 ## When a pause happens
 
 1. **Check it.** Look at the `Paused` or `Raised` event: what was paused, by which level, and
@@ -115,10 +133,15 @@ needs Root, which can ride along with the fix.
    renewal vote by day five.
 3. **False positive.** The Fellowship lifts it with `unpause`. Nothing to refund, there are no
    deposits. The bots and fast tracks can't pause it again for 7 days, so if it comes back, it's
-   the Fellowship's call.
+   the Fellowship's call. Once it's clear the alarm was false, the Fellowship can call
+   `clear_cooldown`, so the bots and fast tracks can react to the next real incident.
 4. **Not sure yet.** Let it run out. The calls work again and the cooldown keeps the same levels
    from pausing it again for 7 days. If it only got as far as the fast tracks, the Fellowship
    decides if it comes back. If it was the Fellowship's own pause, only Root can bring it back.
+
+Cooldowns are per target. A call lifted on its own can still be paused again through a group it's
+in, and the same calls can be held by a group and by single-call pauses at once. When Root lifts
+something, it should lift the group and its single calls together in one batch.
 
 ## Fellowship commitments
 
