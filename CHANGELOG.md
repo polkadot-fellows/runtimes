@@ -4,7 +4,42 @@ Changelog for the runtimes governed by the Polkadot Fellowship.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Unreleased]
+## [2.7.1] 06.12.2026
+
+### Added
+
+- Asset Hub, People and Bulletin Polkadot: validators can collate on these chains and earn era points for it. Collation stays off until governance sets the collator caps and the points per block and turns on the `ValidatorCollation` switch on Asset Hub. Collator selection's kick threshold stays one session until then, and grows with the collator cap. Aura's `MaxAuthorities` drops from 100_000 to 600, so a header carrying the authorities fits the relay chain's head data limit ([#1395](https://github.com/polkadot-fellows/runtimes/pull/1395)).
+- Asset Hub Polkadot and Kusama, People Polkadot and Kusama, Bulletin Polkadot: enable collator authority discovery. Adds `pallet-authority-discovery`, the `AuthorityDiscoveryApi` runtime API and an `authority_discovery` session key. A migration gives every collator a placeholder key derived from its Aura key (`blake2_256(aura)`). **After the upgrade, every collator on these chains must call `session.set_keys` with its authority-discovery key.** Until then the collator keeps its current connectivity but is not part of the authority-discovery mesh. A collator that still has the placeholder in `session.nextKeys(<account>)` has not rotated yet. Aura's `MaxAuthorities` also drops from 100_000 to 600 on Asset Hub Kusama and People Kusama ([#1403](https://github.com/polkadot-fellows/runtimes/pull/1403), [SDK #12489](https://github.com/paritytech/polkadot-sdk/pull/12489)).
+
+### Changed
+
+- Asset Hub Polkadot and Kusama: the deposit for setting validator session keys through `StakingRcClient::set_keys` rises from about 60.1 to 80.1 DOT and from about 2.0 to 2.67 KSM, because it is derived from Asset Hub's own session keys, which gain the authority-discovery key. A validator that sets keys again after the upgrade has the difference held, and the call fails if the account cannot cover it ([#1403](https://github.com/polkadot-fellows/runtimes/pull/1403)).
+- All runtimes: seven `polkadot-sdk` crates are taken from a patched `stable2611` branch.
+
+### Fixed
+
+- Polkadot & Kusama: a migration removes the downward message queues and queue heads that were left behind for paras that no longer exist, because DMP accepted messages for paras without a head before [paritytech/polkadot-sdk#6604](https://github.com/paritytech/polkadot-sdk/pull/6604). Paras that have a head again by the time of the upgrade are skipped ([#1302](https://github.com/polkadot-fellows/runtimes/pull/1302), [#513](https://github.com/polkadot-fellows/runtimes/issues/513)).
+
+## [2.7.0] 30.11.2026
+
+### Changed
+
+- Update all runtimes to `polkadot-sdk` `stable2611` ([#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- Update Individuality to `sdk-2611-3004014` (stable2611) ([#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- All system parachains: a migration moves `cumulus-pallet-parachain-system` to storage version 4 ([SDK #12876](https://github.com/paritytech/polkadot-sdk/pull/12876), [SDK #13602](https://github.com/paritytech/polkadot-sdk/pull/13602), [#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- Collectives Polkadot (Alliance) and Encointer (council): the proposal hash of `pallet-collective` now includes the voting threshold, with a migration for stored proposals. Off-chain tooling that computes motion hashes needs updating ([SDK #13259](https://github.com/paritytech/polkadot-sdk/pull/13259), [#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- Asset Hub Polkadot and Kusama: a migration removes the unused `ChildBounties::ChildBountyCount` storage item ([SDK #13333](https://github.com/paritytech/polkadot-sdk/pull/13333), [#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- Asset Hub Polkadot and Kusama: `chill_inactive` is disabled until governance sets its threshold. A validator counts as inactive only with zero points in every service ([SDK #13536](https://github.com/paritytech/polkadot-sdk/pull/13536), [#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- Asset Hub Polkadot and Kusama: transfers, mints, and burns in `Assets`, `ForeignAssets`, and `PoolAssets` now also deposit a `ContractEmitted` event from `pallet-revive`, next to the `pallet-assets` event. It carries an ERC-20 `Transfer` log from the asset's precompile address. This also applies to plain extrinsics and XCM, so the number and order of events change for indexers. Destroying an asset emits no log for the balances it removes, so indexers must drop the balances of a destroyed asset. The `ERC20` precompile itself now emits `Transfer` only for zero-value transfers ([SDK #12581](https://github.com/paritytech/polkadot-sdk/pull/12581), [#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- Asset Hub Polkadot and Kusama: changes for Ethereum users and tooling in `pallet-revive` ([#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)):
+  - Type-4 (EIP-7702) transactions are accepted ([SDK #12229](https://github.com/paritytech/polkadot-sdk/pull/12229)).
+  - Receipts no longer carry the logs of reverted frames or failed transactions, and `receipts_root` and `logs_bloom` follow. Gas estimates for calls that emit logs rise ([SDK #12581](https://github.com/paritytech/polkadot-sdk/pull/12581)).
+  - Receipts carry the `Transfer` log of an asset balance change made inside an Ethereum transaction, for example an asset call through `eth_substrate_call`. On Asset Hub Polkadot, this includes contract storage deposits and refunds paid in PGAS, so tooling that reads a receipt's logs by position must expect them ([SDK #12581](https://github.com/paritytech/polkadot-sdk/pull/12581)).
+  - `balanceOf` of the `ERC20` precompile returns the free plus the held balance. This changes results on Asset Hub Polkadot, where trust-backed assets can be held ([SDK #12581](https://github.com/paritytech/polkadot-sdk/pull/12581)).
+  - Nested calls follow the EIP-150 63/64 rule, so a gas limit copied from an earlier `gasUsed` can now be too low. Use `eth_estimateGas` or a dry run to set limits ([SDK #11079](https://github.com/paritytech/polkadot-sdk/pull/11079)).
+- People Polkadot: more coinage settings are governance-mutable through `pallet-parameters`, all `Root` only: the maximum coin age and the free unload token allowances of people and lite people and their cap ([#1273](https://github.com/polkadot-fellows/runtimes/pull/1273)).
+
+## [2.6.0] 18.11.2026
 
 ### Changed
 
@@ -22,10 +57,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   - Account signatures over messages that are not transactions are now checked against the message in a product signing context.
 - Polkadot and Kusama relays: add `pallet-migrations` to service multi-block migrations ([#1355](https://github.com/polkadot-fellows/runtimes/pull/1355)).
 - Polkadot and Kusama relays: migrate DMP queues to paged storage ([SDK #11909](https://github.com/paritytech/polkadot-sdk/pull/11909), [#1355](https://github.com/polkadot-fellows/runtimes/pull/1355)).
+- Polkadot Relay, Bridge Hub, Collectives and People: dust, treasury burns and slashes are no longer burnt or sent to the Relay Chain treasury. They accumulate in a `pallet-accumulate-and-forward` account and are teleported to the DAP staging account on Asset Hub ([#1369](https://github.com/polkadot-fellows/runtimes/pull/1369)).
+- Polkadot and Kusama system parachains using `pallet-accumulate-and-forward` measure its forward period in Relay Chain blocks ([#1369](https://github.com/polkadot-fellows/runtimes/pull/1369)).
 
 ### Removed
 
 - Polkadot & Kusama: remove `pallet-election-provider-multi-phase` and the on-chain election from the relay runtimes. Staking elections run on Asset Hub since the AHM, and a migration clears the pallet's storage ([#1313](https://github.com/polkadot-fellows/runtimes/pull/1313)).
+- Migrations that already ran ([#1371](https://github.com/polkadot-fellows/runtimes/pull/1371))
 
 ### Fixed
 

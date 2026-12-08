@@ -17,7 +17,8 @@
 use crate::{
 	assets::hollar::HOLLAR_UNITS,
 	xcm_config::{AssetHubLocation, LocationToAccountId, RelayChainLocation},
-	Block, DotWeightToFee as WeightToFee, Runtime, RuntimeCall, RuntimeOrigin, SessionKeys,
+	AccumulateForward, Balances, Block, DotWeightToFee as WeightToFee, ExistentialDeposit,
+	Identity, Runtime, RuntimeCall, RuntimeOrigin, SessionKeys,
 };
 use codec::Encode;
 use cumulus_primitives_core::relay_chain::AccountId;
@@ -581,6 +582,10 @@ fn dynamic_parameter_origin_routes_keys_by_scope() {
 		BulletinStorage(bulletin_storage::BulletinTransactionStoragePalletIndex.into()),
 		Coinage(coinage::LoadDepositPrice.into()),
 		Coinage(coinage::InstanceCreationDeposit.into()),
+		Coinage(coinage::MaximumAge.into()),
+		Coinage(coinage::UnloadTokenAllowancePerTimePeriodForPeople.into()),
+		Coinage(coinage::UnloadTokenAllowancePerTimePeriodForLitePeople.into()),
+		Coinage(coinage::MaxFreeUnloadTokensPerTimePeriod.into()),
 	];
 
 	// THEN Root passes all, the voice only the operational keys.
@@ -609,7 +614,7 @@ fn dynamic_parameter_origin_routes_keys_by_scope() {
 			),
 		));
 		assert_eq!(<statement_storage::StmtStoreSlotsPerPeriod as Get<u32>>::get(), 40);
-		// The coinage deposits are Root only, so the voice is refused.
+		// The coinage settings are Root only, so the voice is refused.
 		assert_noop!(
 			Parameters::set_parameter(
 				technical_maintenance,
@@ -624,9 +629,238 @@ fn dynamic_parameter_origin_routes_keys_by_scope() {
 }
 
 #[test]
+fn coinage_parameters_reach_the_pallet() {
+	use crate::{
+		parameters::{dynamic_params::coinage, RuntimeParameters},
+		xcm_config::RelayLocation,
+		Coinage, Parameters, RuntimeGenesisConfig, UNITS,
+	};
+	use sp_runtime::BuildStorage;
+
+	let set = |parameter| {
+		assert_ok!(Parameters::set_parameter(
+			RuntimeOrigin::root(),
+			RuntimeParameters::Coinage(parameter)
+		));
+	};
+
+	let mut ext = sp_io::TestExternalities::new(
+		RuntimeGenesisConfig::default().build_storage().expect("runtime genesis builds"),
+	);
+	ext.execute_with(|| {
+		// GIVEN the defaults.
+		assert_eq!(Coinage::get_load_deposit(), (RelayLocation::get(), UNITS / 10));
+		assert_eq!(Coinage::get_maximum_age(), 16);
+		assert_eq!(Coinage::get_unload_token_allowance_per_time_period_for_people(), 20 * UNITS);
+		assert_eq!(
+			Coinage::get_unload_token_allowance_per_time_period_for_lite_people(),
+			10 * UNITS
+		);
+		assert_eq!(Coinage::get_max_free_unload_tokens_per_time_period(), 1000);
+
+		// WHEN Root sets each parameter.
+		set(coinage::Parameters::LoadDepositPrice(coinage::LoadDepositPrice, Some(UNITS)));
+		set(coinage::Parameters::MaximumAge(coinage::MaximumAge, Some(32)));
+		set(coinage::Parameters::UnloadTokenAllowancePerTimePeriodForPeople(
+			coinage::UnloadTokenAllowancePerTimePeriodForPeople,
+			Some(40 * UNITS),
+		));
+		set(coinage::Parameters::UnloadTokenAllowancePerTimePeriodForLitePeople(
+			coinage::UnloadTokenAllowancePerTimePeriodForLitePeople,
+			Some(0),
+		));
+		set(coinage::Parameters::MaxFreeUnloadTokensPerTimePeriod(
+			coinage::MaxFreeUnloadTokensPerTimePeriod,
+			Some(5),
+		));
+
+		// THEN coinage reads the new values.
+		assert_eq!(Coinage::get_load_deposit(), (RelayLocation::get(), UNITS));
+		assert_eq!(Coinage::get_maximum_age(), 32);
+		assert_eq!(Coinage::get_unload_token_allowance_per_time_period_for_people(), 40 * UNITS);
+		assert_eq!(Coinage::get_unload_token_allowance_per_time_period_for_lite_people(), 0);
+		assert_eq!(Coinage::get_max_free_unload_tokens_per_time_period(), 5);
+
+		// The maximum age is kept at 2 or more and the load deposit price non-zero.
+		set(coinage::Parameters::MaximumAge(coinage::MaximumAge, Some(0)));
+		set(coinage::Parameters::LoadDepositPrice(coinage::LoadDepositPrice, Some(0)));
+		assert_eq!(Coinage::get_maximum_age(), 2);
+		assert_eq!(Coinage::get_load_deposit().1, 1);
+	});
+}
+
+#[test]
 fn session_key_deposit_works() {
 	system_parachains_test_utils::session_key_deposit_works::<Runtime>(|owner| {
 		let generated = SessionKeys::generate(&owner.encode(), None);
 		(generated.keys, generated.proof.encode())
 	});
+}
+
+#[test]
+fn identity_slashes_accumulate_instead_of_being_burned() {
+	use crate::people::IdentityInfo;
+	use frame_support::traits::{
+		fungible::{Inspect, Mutate},
+		ReservableCurrency,
+	};
+	use parachains_runtimes_test_utils::ExtBuilder;
+
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		// GIVEN the accumulation account funded with its ED, as done out of band before upgrade.
+		let ed: crate::Balance = ExistentialDeposit::get();
+		let accumulation_account = AccumulateForward::accumulation_account();
+		assert_ok!(Balances::mint_into(&accumulation_account, ed));
+		let carol = AccountId::from([3u8; 32]);
+		assert_ok!(Balances::mint_into(&carol, 100 * crate::UNITS));
+		assert_ok!(Identity::set_identity(
+			RuntimeOrigin::signed(carol.clone()),
+			Box::new(IdentityInfo::default())
+		));
+		let deposit = <Balances as ReservableCurrency<_>>::reserved_balance(&carol);
+		assert!(deposit > 0);
+		let accumulated_before = Balances::balance(&accumulation_account);
+		let issuance_before = Balances::total_issuance();
+
+		// WHEN an identity is killed, slashing its deposit.
+		assert_ok!(Identity::kill_identity(RuntimeOrigin::root(), carol.clone().into()));
+
+		// THEN the slash reaches the accumulation account and is not burnt.
+		assert_eq!(Balances::balance(&accumulation_account), accumulated_before + deposit);
+		assert_eq!(Balances::total_issuance(), issuance_before);
+	});
+}
+
+#[test]
+fn dust_accumulates_instead_of_being_burned() {
+	use parachains_runtimes_test_utils::ExtBuilder;
+
+	ExtBuilder::<Runtime>::default().build().execute_with(
+		system_parachains_test_utils::dust_accumulates_instead_of_being_burned::<Runtime>,
+	);
+}
+
+#[test]
+fn forward_period_counts_relay_blocks() {
+	use parachains_runtimes_test_utils::ExtBuilder;
+
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		system_parachains_test_utils::forward_period_counts_relay_blocks::<Runtime>(
+			polkadot_runtime_constants::time::HOURS,
+		)
+	});
+}
+
+mod validator_collators {
+	use super::*;
+	use crate::{
+		xcm_config::XcmConfig, AllPalletsWithoutSystem, MessageQueueServiceWeight,
+		ReportBlocksToAssetHub, ValidatorCollators, XcmpQueue,
+	};
+	use parachains_runtimes_test_utils::ExtBuilder;
+	use polkadot_runtime_constants::system_parachain::{ASSET_HUB_ID, BULLETIN_ID};
+
+	fn asset_hub_origin() -> RuntimeOrigin {
+		pallet_xcm::Origin::Xcm(AssetHubLocation::get()).into()
+	}
+
+	#[test]
+	fn validators_collate_only_after_governance_raises_the_cap() {
+		system_parachains_test_utils::validator_collators::validators_collate_only_after_governance_raises_the_cap::<
+			Runtime,
+			AllPalletsWithoutSystem,
+		>(
+			|owner| {
+				let generated = SessionKeys::generate(&owner.encode(), None);
+				(generated.keys, generated.proof.encode())
+			},
+			|era, validators| {
+				assert_ok!(ValidatorCollators::set_validators(
+					asset_hub_origin(),
+					era,
+					validators.into_iter().collect::<std::collections::BTreeSet<_>>().try_into().unwrap(),
+				));
+			},
+		);
+	}
+
+	#[test]
+	fn only_asset_hub_sets_the_validator_set() {
+		system_parachains_test_utils::validator_collators::only_asset_hub_sets_the_validator_set::<
+			Runtime,
+			LocationToAccountId,
+		>(
+			AssetHubLocation::get(),
+			vec![
+				Location::new(1, Parachain(BULLETIN_ID)),
+				Location::new(
+					1,
+					[
+						Parachain(ASSET_HUB_ID),
+						Plurality { id: BodyId::Technical, part: BodyPart::Voice },
+					],
+				),
+			],
+		);
+	}
+
+	#[test]
+	fn asset_hub_message_sets_the_validator_set_unpaid() {
+		system_parachains_test_utils::validator_collators::asset_hub_message_sets_the_validator_set_unpaid::<
+			Runtime,
+			XcmConfig,
+		>(ExtBuilder::<Runtime>::default().build(), AssetHubLocation::get(), Location::new(
+				1,
+				[
+					Parachain(ASSET_HUB_ID),
+					Plurality { id: BodyId::Technical, part: BodyPart::Voice },
+				],
+			));
+	}
+
+	#[test]
+	fn report_reaches_asset_hub_as_an_unpaid_transact() {
+		system_parachains_test_utils::validator_collators::report_reaches_asset_hub_as_an_unpaid_transact::<
+			Runtime,
+			XcmpQueue,
+		>(AssetHubLocation::get(), ReportBlocksToAssetHub::encoded_call);
+	}
+
+	#[test]
+	fn full_validator_set_fits_the_message_queue() {
+		system_parachains_test_utils::validator_collators::full_validator_set_fits_the_message_queue::<Runtime>(
+			MessageQueueServiceWeight::get(),
+		);
+	}
+
+	#[test]
+	fn kick_threshold_follows_the_cap() {
+		use pallet_validator_collators::CollatorDraw::{All, UpTo};
+		system_parachains_test_utils::validator_collators::kick_threshold_follows_the_cap::<Runtime>(
+			crate::PERIOD,
+			&[(UpTo(1000), 27_000), (UpTo(320), 10_800), (UpTo(500), 16_200), (All, 27_000)],
+		);
+	}
+
+	#[test]
+	fn regular_rotation_keeps_its_period() {
+		system_parachains_test_utils::validator_collators::regular_rotation_keeps_its_period::<
+			Runtime,
+		>(crate::PERIOD, crate::OFFSET);
+	}
+
+	#[test]
+	fn aura_authorities_fit_the_relay_head_data() {
+		system_parachains_test_utils::validator_collators::aura_authorities_fit_the_relay_head_data::<
+			Runtime,
+		>();
+	}
+
+	#[test]
+	fn relay_proof_request_includes_the_validator_collators_randomness_key() {
+		system_parachains_test_utils::validator_collators::relay_proof_request_includes_the_validator_collators_randomness_key::<
+			Runtime,
+			Block,
+		>();
+	}
 }

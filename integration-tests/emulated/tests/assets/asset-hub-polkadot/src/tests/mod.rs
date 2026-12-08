@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+mod accumulate_forward;
 mod aliases;
 mod claim_assets;
 mod exchange_asset;
@@ -28,6 +29,7 @@ mod teleport;
 mod transact;
 mod transfer_assets_validation;
 mod treasury;
+mod validator_collators;
 mod xcm_fee_estimation;
 
 #[macro_export]

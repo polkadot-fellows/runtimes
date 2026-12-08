@@ -19,10 +19,11 @@ jobs:
   check:
     name: Check workspace features
     runs-on: self-hosted
+    timeout-minutes: 75
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0 # Dont clone historic commits.
 
@@ -35,7 +36,7 @@ jobs:
           toolchain: "${{env.RUST_STABLE_VERSION}}"
 
       - name: Install Zepter
-        run: cargo install --locked -q zepter && zepter --version
+        run: cargo install zepter --version $ZEPTER_VERSION --locked -q && zepter --version
 
       - name: Check features
         run: |

@@ -36,6 +36,7 @@ pub fn genesis() -> Storage {
 				.into_iter()
 				.chain([RelayTreasuryPalletAccount::get(), StakingPot::get()])
 				.map(|k| (k, ENDOWMENT))
+				.chain([(people_polkadot_runtime::AccumulateForward::accumulation_account(), ED)])
 				.collect(),
 			dev_accounts: None,
 		},
@@ -45,18 +46,22 @@ pub fn genesis() -> Storage {
 			..Default::default()
 		},
 		collator_selection: people_polkadot_runtime::CollatorSelectionConfig {
-			invulnerables: collators::invulnerables().iter().cloned().map(|(acc, _)| acc).collect(),
+			invulnerables: collators::invulnerables()
+				.iter()
+				.cloned()
+				.map(|(acc, _, _)| acc)
+				.collect(),
 			candidacy_bond: ED * 16,
 			..Default::default()
 		},
 		session: people_polkadot_runtime::SessionConfig {
 			keys: collators::invulnerables()
 				.into_iter()
-				.map(|(acc, aura)| {
+				.map(|(acc, aura, authority_discovery)| {
 					(
-						acc.clone(),                                   // account id
-						acc,                                           // validator id
-						people_polkadot_runtime::SessionKeys { aura }, // session keys
+						acc.clone(), // account id
+						acc,         // validator id
+						people_polkadot_runtime::SessionKeys { aura, authority_discovery },
 					)
 				})
 				.collect(),

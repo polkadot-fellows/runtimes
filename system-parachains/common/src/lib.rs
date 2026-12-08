@@ -23,6 +23,7 @@ extern crate alloc;
 pub mod benchmarking;
 pub mod randomness;
 pub mod referenda_tracks;
+pub mod validator_collators;
 
 /// Extra runtime APIs.
 pub mod apis {

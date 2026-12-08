@@ -36,6 +36,7 @@ use asset_test_utils::{
 	CollatorSessionKey, CollatorSessionKeys, ExtBuilder, GovernanceOrigin, SlotDurations,
 };
 use assets_common::local_and_foreign_assets::ForeignAssetReserveData;
+use authority_discovery_primitives::AuthorityId as AuthorityDiscoveryId;
 use codec::{Decode, Encode};
 use frame_support::{
 	assert_err, assert_ok,
@@ -78,7 +79,12 @@ fn collator_session_key(account: [u8; 32]) -> CollatorSessionKey<Runtime> {
 	CollatorSessionKey::new(
 		AccountId::from(account),
 		AccountId::from(account),
-		SessionKeys { aura: AuraId::from(sp_core::ed25519::Public::from_raw(account)) },
+		SessionKeys {
+			aura: AuraId::from(sp_core::ed25519::Public::from_raw(account)),
+			authority_discovery: AuthorityDiscoveryId::from(sp_core::sr25519::Public::from_raw(
+				account,
+			)),
+		},
 	)
 }
 
@@ -101,7 +107,12 @@ fn test_ed_is_one_hundredth_of_relay() {
 		.with_session_keys(vec![(
 			AccountId::from(ALICE),
 			AccountId::from(ALICE),
-			SessionKeys { aura: AuraId::from(sp_core::ed25519::Public::from_raw(ALICE)) },
+			SessionKeys {
+				aura: AuraId::from(sp_core::ed25519::Public::from_raw(ALICE)),
+				authority_discovery: AuthorityDiscoveryId::from(
+					sp_core::sr25519::Public::from_raw(ALICE),
+				),
+			},
 		)])
 		.build()
 		.execute_with(|| {
@@ -121,7 +132,12 @@ fn test_assets_balances_api_works() {
 		.with_session_keys(vec![(
 			AccountId::from(ALICE),
 			AccountId::from(ALICE),
-			SessionKeys { aura: AuraId::from(sp_core::ed25519::Public::from_raw(ALICE)) },
+			SessionKeys {
+				aura: AuraId::from(sp_core::ed25519::Public::from_raw(ALICE)),
+				authority_discovery: AuthorityDiscoveryId::from(
+					sp_core::sr25519::Public::from_raw(ALICE),
+				),
+			},
 		)])
 		.build()
 		.execute_with(|| {
@@ -831,7 +847,12 @@ fn authorized_aliases_work() {
 		.with_session_keys(vec![(
 			AccountId::from(ALICE),
 			AccountId::from(ALICE),
-			SessionKeys { aura: AuraId::from(sp_core::ed25519::Public::from_raw(ALICE)) },
+			SessionKeys {
+				aura: AuraId::from(sp_core::ed25519::Public::from_raw(ALICE)),
+				authority_discovery: AuthorityDiscoveryId::from(
+					sp_core::sr25519::Public::from_raw(ALICE),
+				),
+			},
 		)])
 		.build()
 		.execute_with(|| {
@@ -976,7 +997,12 @@ fn staking_proxy_can_manage_staking_operator() {
 		.with_session_keys(vec![(
 			AccountId::from(ALICE),
 			AccountId::from(ALICE),
-			SessionKeys { aura: AuraId::from(sp_core::ed25519::Public::from_raw(ALICE)) },
+			SessionKeys {
+				aura: AuraId::from(sp_core::ed25519::Public::from_raw(ALICE)),
+				authority_discovery: AuthorityDiscoveryId::from(
+					sp_core::sr25519::Public::from_raw(ALICE),
+				),
+			},
 		)])
 		.build()
 		.execute_with(|| {
@@ -1163,7 +1189,12 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 		.with_session_keys(vec![(
 			AccountId::from(ALICE),
 			AccountId::from(ALICE),
-			SessionKeys { aura: AuraId::from(sp_core::ed25519::Public::from_raw(ALICE)) },
+			SessionKeys {
+				aura: AuraId::from(sp_core::ed25519::Public::from_raw(ALICE)),
+				authority_discovery: AuthorityDiscoveryId::from(
+					sp_core::sr25519::Public::from_raw(ALICE),
+				),
+			},
 		)])
 		.build()
 		.execute_with(|| {
@@ -1326,93 +1357,6 @@ fn slash_goes_to_dap_buffer_account() {
 			<Balances as Inspect<_>>::balance(&dap_buffer),
 			dap_buffer_before + slash_amount + slash_amount_2
 		);
-	});
-}
-
-#[test]
-fn migrate_bounty_account_assets_moves_dot_usdt_and_usdc() {
-	use asset_hub_polkadot_runtime::{
-		migrations::MigrateBountyAccountAssets, treasury::TreasuryPalletId,
-	};
-	use frame_support::traits::{
-		fungible::Mutate as _, tokens::fungibles::Mutate as _, Get as _, OnRuntimeUpgrade,
-		PalletInfoAccess,
-	};
-	use pallet_multi_asset_bounties::{Bounty, BountyStatus};
-	use polkadot_runtime_common::impls::VersionedLocatableAsset;
-	use sp_core::H256;
-	use sp_runtime::traits::AccountIdConversion;
-
-	const BOUNTY_ID: u32 = 7;
-	const USDT_ASSET_ID: u32 = 1984;
-	const USDC_ASSET_ID: u32 = 1337;
-	const UNRELATED_ASSET_ID: u32 = 99; // NOT used by multi-asset bounties, must NOT move
-	const DOT_AMOUNT: Balance = 100 * UNITS;
-	const USDT_AMOUNT: Balance = 250_000 * 1_000_000; // 6 decimals
-	const USDC_AMOUNT: Balance = 100_000 * 1_000_000; // 6 decimals
-	const UNRELATED_AMOUNT: Balance = 999 * 1_000_000;
-
-	ExtBuilder::<Runtime>::default().build().execute_with(|| {
-		let bounty = Bounty::<
-			AccountId,
-			Balance,
-			VersionedLocatableAsset,
-			H256,
-			xcm::v5::QueryId,
-			parachains_common::pay::VersionedLocatableAccount,
-		> {
-			asset_kind: VersionedLocatableAsset::V5 {
-				location: Location::new(0, []),
-				asset_id: AssetId(Location::new(
-					0,
-					[
-						PalletInstance(<Assets as PalletInfoAccess>::index() as u8),
-						GeneralIndex(USDT_ASSET_ID.into()),
-					],
-				)),
-			},
-			value: USDT_AMOUNT,
-			metadata: H256::zero(),
-			status: BountyStatus::CuratorUnassigned,
-		};
-		pallet_multi_asset_bounties::Bounties::<Runtime>::insert(BOUNTY_ID, bounty);
-
-		let pallet_id = TreasuryPalletId::get();
-		let old: AccountId = pallet_id.into_sub_account_truncating(("mbt", BOUNTY_ID));
-		let new: AccountId = pallet_id.into_sub_account_truncating((
-			pallet_multi_asset_bounties::BountyAccountPrefix::get(),
-			BOUNTY_ID,
-		));
-		assert_ne!(old, new);
-
-		// Native DOT (Balances).
-		Balances::mint_into(&old, DOT_AMOUNT).unwrap();
-		// Trust-backed assets the multi-asset bounties pallet supports.
-		for id in [USDT_ASSET_ID, USDC_ASSET_ID, UNRELATED_ASSET_ID] {
-			assert_ok!(Assets::force_create(
-				RuntimeHelper::root_origin(),
-				id.into(),
-				AccountId::from(SOME_ASSET_ADMIN).into(),
-				true,
-				1,
-			));
-		}
-		Assets::mint_into(USDT_ASSET_ID, &old, USDT_AMOUNT).unwrap();
-		Assets::mint_into(USDC_ASSET_ID, &old, USDC_AMOUNT).unwrap();
-		Assets::mint_into(UNRELATED_ASSET_ID, &old, UNRELATED_AMOUNT).unwrap();
-
-		MigrateBountyAccountAssets::on_runtime_upgrade();
-
-		// DOT (native), USDT and USDC moved.
-		assert_eq!(Balances::free_balance(&old), 0);
-		assert_eq!(Balances::free_balance(&new), DOT_AMOUNT);
-		assert_eq!(Assets::balance(USDT_ASSET_ID, &old), 0);
-		assert_eq!(Assets::balance(USDT_ASSET_ID, &new), USDT_AMOUNT);
-		assert_eq!(Assets::balance(USDC_ASSET_ID, &old), 0);
-		assert_eq!(Assets::balance(USDC_ASSET_ID, &new), USDC_AMOUNT);
-		// An asset not used by the multi-asset bounties pallet stays at the old account.
-		assert_eq!(Assets::balance(UNRELATED_ASSET_ID, &old), UNRELATED_AMOUNT);
-		assert_eq!(Assets::balance(UNRELATED_ASSET_ID, &new), 0);
 	});
 }
 
@@ -1630,4 +1574,813 @@ fn session_key_deposit_works() {
 		let generated = SessionKeys::generate(&owner.encode(), None);
 		(generated.keys, generated.proof.encode())
 	});
+}
+
+/// The addresses that emitted an ERC-20 `Transfer` log in the current block.
+fn erc20_transfer_log_emitters() -> Vec<sp_core::H160> {
+	let transfer = sp_core::H256(sp_io::hashing::keccak_256(b"Transfer(address,address,uint256)"));
+	asset_hub_polkadot_runtime::System::events()
+		.into_iter()
+		.filter_map(|record| match record.event {
+			RuntimeEvent::Revive(pallet_revive::Event::ContractEmitted {
+				contract,
+				topics,
+				..
+			}) if topics.first() == Some(&transfer) => Some(contract),
+			_ => None,
+		})
+		.collect()
+}
+
+/// The address of the `ERC20` precompile with the given `prefix` for the asset with `index`.
+fn erc20_precompile_address(index: u32, prefix: u16) -> sp_core::H160 {
+	let mut address = [0u8; 20];
+	address[..4].copy_from_slice(&index.to_be_bytes());
+	address[16..18].copy_from_slice(&prefix.to_be_bytes());
+	sp_core::H160(address)
+}
+
+/// Every `pallet-assets` instance mirrors its balance changes as ERC-20 `Transfer` logs, emitted
+/// from the address of the instance's `ERC20` precompile.
+///
+/// The `ERC20` precompile itself emits no `Transfer` log for a nonzero transfer. It relies on
+/// `Erc20TransferLogsCallback` being the `CallbackHandle` of the instance, with the address prefix
+/// of the instance's precompile.
+///
+/// A missing callback leaves the list of emitters empty, and a callback with another prefix fails
+/// the address check. The expected prefixes are literals because changing a prefix moves the
+/// address of every live token. The test does not call the precompiles, so it does not catch a
+/// precompile registered with the wrong prefix or instance.
+#[test]
+fn asset_balance_changes_are_mirrored_as_erc20_transfer_logs() {
+	use asset_hub_polkadot_runtime::{PoolAssets, System};
+
+	ExtBuilder::<Runtime>::default()
+		.with_collators(collator_session_keys().collators())
+		.with_session_keys(collator_session_keys().session_keys())
+		.build()
+		.execute_with(|| {
+			let owner = AccountId::from(ALICE);
+			let recipient = AccountId::from(SOME_ASSET_ADMIN);
+			let root = RuntimeHelper::root_origin;
+			let signed = || RuntimeHelper::origin_of(owner.clone());
+
+			// Trust-backed assets: A mint and a transfer are each mirrored once.
+			let trust_backed_id: AssetIdForTrustBackedAssets = 11;
+			assert_ok!(Assets::force_create(
+				root(),
+				trust_backed_id.into(),
+				owner.clone().into(),
+				true,
+				1
+			));
+			System::reset_events();
+			assert_ok!(Assets::mint(signed(), trust_backed_id.into(), owner.clone().into(), 1_000));
+			assert_ok!(Assets::transfer(
+				signed(),
+				trust_backed_id.into(),
+				recipient.clone().into(),
+				100
+			));
+			assert_eq!(
+				erc20_transfer_log_emitters(),
+				vec![erc20_precompile_address(trust_backed_id, 0x0120); 2]
+			);
+
+			// Pool assets.
+			let pool_id = 12;
+			assert_ok!(PoolAssets::force_create(root(), pool_id, owner.clone().into(), true, 1));
+			System::reset_events();
+			assert_ok!(PoolAssets::mint(signed(), pool_id, owner.clone().into(), 1_000));
+			assert_ok!(PoolAssets::transfer(signed(), pool_id, recipient.clone().into(), 100));
+			assert_eq!(
+				erc20_transfer_log_emitters(),
+				vec![erc20_precompile_address(pool_id, 0x0320); 2]
+			);
+
+			// Foreign assets: The index is not the asset ID but is assigned on creation. Create
+			// another asset first so that the one under test does not get index zero.
+			let other_foreign_id = Location::new(1, [Parachain(2000)]);
+			let foreign_id = Location::new(1, [Parachain(2001)]);
+			for id in [&other_foreign_id, &foreign_id] {
+				assert_ok!(ForeignAssets::force_create(
+					root(),
+					id.clone(),
+					owner.clone().into(),
+					true,
+					1
+				));
+			}
+			let foreign_index =
+				pallet_assets_precompiles::pallet::Pallet::<Runtime>::asset_index_of(&foreign_id)
+					.expect("creating a foreign asset assigns it an index");
+			System::reset_events();
+			assert_ok!(ForeignAssets::mint(
+				signed(),
+				foreign_id.clone(),
+				owner.clone().into(),
+				1_000
+			));
+			assert_ok!(ForeignAssets::transfer(
+				signed(),
+				foreign_id,
+				recipient.clone().into(),
+				100
+			));
+			assert_eq!(
+				erc20_transfer_log_emitters(),
+				vec![erc20_precompile_address(foreign_index, 0x0220); 2]
+			);
+		});
+}
+
+mod validator_collators {
+	use super::*;
+	use asset_hub_polkadot_runtime::{
+		staking::{
+			self, AnnounceValidatorSet, EnsureReportingSiblings, ValidatorSetToSystemChains,
+		},
+		AllPalletsWithoutSystem, ParachainInfo, StakingPointsConverter, ValidatorCollatorChains,
+		ValidatorCollators,
+	};
+	use codec::DecodeLimit;
+	use cumulus_primitives_core::{XcmpMessageFormat, XcmpMessageSource};
+	use frame_support::{
+		hypothetically,
+		traits::{EnsureOrigin, Get, Hooks},
+	};
+	use pallet_staking_async::OnEraStart;
+	use polkadot_runtime_constants::system_parachain::{BULLETIN_ID, PEOPLE_ID};
+	use sp_staking::ServiceKind;
+	use xcm::{VersionedXcm, MAX_XCM_DECODE_DEPTH};
+
+	fn events() -> Vec<RuntimeEvent> {
+		frame_system::Pallet::<Runtime>::events().into_iter().map(|r| r.event).collect()
+	}
+
+	fn enable_validator_collation() {
+		use asset_hub_polkadot_runtime::dynamic_params::validator_collation;
+		assert_ok!(asset_hub_polkadot_runtime::Parameters::set_parameter(
+			RuntimeOrigin::root(),
+			asset_hub_polkadot_runtime::RuntimeParameters::ValidatorCollation(
+				validator_collation::Parameters::Enabled(validator_collation::Enabled, Some(true)),
+			),
+		));
+	}
+
+	mod governance {
+		use super::*;
+
+		#[test]
+		fn validators_collate_only_after_governance_raises_the_cap() {
+			system_parachains_test_utils::validator_collators::validators_collate_only_after_governance_raises_the_cap::<
+				Runtime,
+				AllPalletsWithoutSystem,
+			>(
+				|owner| {
+					let generated = SessionKeys::generate(&owner.encode(), None);
+					(generated.keys, generated.proof.encode())
+				},
+				|era, validators| {
+					enable_validator_collation();
+					AnnounceValidatorSet::on_era_start(era, &validators)
+				},
+			);
+		}
+
+		#[test]
+		fn no_genesis_preset_gives_points_per_service() {
+			use asset_hub_polkadot_runtime::{genesis_config_presets, RuntimeGenesisConfig};
+			// GIVEN the default genesis and every preset
+			// THEN no source earns points
+			sp_io::TestExternalities::new_empty().execute_with(|| {
+				assert!(RuntimeGenesisConfig::default()
+					.staking_points_converter
+					.points_per_service
+					.is_empty());
+				for id in genesis_config_presets::preset_names() {
+					let preset: serde_json::Value = serde_json::from_slice(
+						&genesis_config_presets::get_preset(&id).expect("listed presets exist"),
+					)
+					.expect("presets are JSON");
+					assert!(
+						preset.get("stakingPointsConverter").is_none(),
+						"preset {id:?} configures the points converter"
+					);
+				}
+			});
+			// AND only these chains collate
+			assert_eq!(ValidatorCollatorChains::get(), vec![PEOPLE_ID.into(), BULLETIN_ID.into()]);
+		}
+
+		#[test]
+		fn only_the_collator_selection_origin_switches_validator_collation() {
+			use asset_hub_polkadot_runtime::{
+				dynamic_params::validator_collation::Enabled, governance::pallet_custom_origins,
+				DynamicParameterOrigin, RuntimeParametersKey,
+			};
+			use frame_support::traits::EnsureOriginWithArg;
+			let key = RuntimeParametersKey::ValidatorCollation(Enabled.into());
+			// GIVEN the switch's key
+			// WHEN root or the StakingAdmin sets it THEN it is accepted
+			for origin in
+				[RuntimeOrigin::root(), pallet_custom_origins::Origin::StakingAdmin.into()]
+			{
+				assert!(DynamicParameterOrigin::try_origin(origin, &key).is_ok());
+			}
+			// WHEN another origin sets it THEN it is rejected
+			for origin in [
+				RuntimeOrigin::signed(AccountId::from(ALICE)),
+				pallet_custom_origins::Origin::WhitelistedCaller.into(),
+				pallet_custom_origins::Origin::GeneralAdmin.into(),
+			] {
+				assert!(DynamicParameterOrigin::try_origin(origin, &key).is_err());
+			}
+		}
+
+		#[test]
+		fn only_root_and_the_staking_admin_set_the_cap_and_the_points() {
+			use asset_hub_polkadot_runtime::governance::pallet_custom_origins;
+			use frame_support::assert_noop;
+			use pallet_staking_async_points_converter::PointsPerService;
+			use pallet_validator_collators::{CollatorDraw, MaxCollators};
+			use sp_runtime::DispatchError::BadOrigin;
+			ExtBuilder::<Runtime>::default().build().execute_with(|| {
+				let own = ParachainInfo::parachain_id();
+				// GIVEN the default cap and points
+				assert_eq!(MaxCollators::<Runtime>::get(), CollatorDraw::None);
+				assert_eq!(PointsPerService::<Runtime>::get(own, ServiceKind::Collation), 0);
+
+				// WHEN a signed account, GeneralAdmin or WhitelistedCaller sets them
+				// THEN both are rejected
+				for origin in [
+					RuntimeOrigin::signed(AccountId::from(ALICE)),
+					pallet_custom_origins::Origin::GeneralAdmin.into(),
+					pallet_custom_origins::Origin::WhitelistedCaller.into(),
+				] {
+					assert_noop!(
+						ValidatorCollators::set_max_collators(
+							origin.clone(),
+							CollatorDraw::UpTo(1)
+						),
+						BadOrigin
+					);
+					assert_noop!(
+						StakingPointsConverter::set_points_per_service(
+							origin,
+							own,
+							ServiceKind::Collation,
+							1
+						),
+						BadOrigin
+					);
+				}
+
+				// WHEN Root or the StakingAdmin sets them THEN both take effect
+				for (value, origin) in [
+					(1, RuntimeOrigin::root()),
+					(2, pallet_custom_origins::Origin::StakingAdmin.into()),
+				] {
+					assert_ok!(ValidatorCollators::set_max_collators(
+						origin.clone(),
+						CollatorDraw::UpTo(value)
+					));
+					assert_ok!(StakingPointsConverter::set_points_per_service(
+						origin,
+						own,
+						ServiceKind::Collation,
+						value
+					));
+					assert_eq!(MaxCollators::<Runtime>::get(), CollatorDraw::UpTo(value));
+					assert_eq!(
+						PointsPerService::<Runtime>::get(own, ServiceKind::Collation),
+						value
+					);
+				}
+			});
+		}
+
+		#[test]
+		fn no_origin_sets_the_validator_set_of_asset_hub() {
+			// Only the era-start hook stores the set, no origin chooses who collates.
+			ExtBuilder::<Runtime>::default().build().execute_with(|| {
+				// GIVEN a set of one validator
+				let validators = [AccountId::from(ALICE)]
+					.into_iter()
+					.collect::<std::collections::BTreeSet<_>>()
+					.try_into()
+					.unwrap();
+				// WHEN Root calls `set_validators` with it
+				// THEN it is rejected and no set is stored
+				frame_support::assert_noop!(
+					ValidatorCollators::set_validators(RuntimeOrigin::root(), 1, validators),
+					sp_runtime::DispatchError::BadOrigin
+				);
+			});
+		}
+	}
+
+	mod announcement {
+		use super::*;
+
+		fn open_channels_to_collating_chains() {
+			use cumulus_pallet_parachain_system::{
+				relay_state_snapshot::MessagingStateSnapshot, RelevantMessagingState,
+			};
+			use cumulus_primitives_core::relay_chain::AbridgedHrmpChannel;
+
+			let channel = AbridgedHrmpChannel {
+				max_capacity: 1000,
+				max_total_size: 1_000_000,
+				max_message_size: 100_000,
+				msg_count: 0,
+				total_size: 0,
+				mqc_head: None,
+			};
+			let mut egress_channels: Vec<_> = ValidatorCollatorChains::get()
+				.into_iter()
+				.map(|id| (id, channel.clone()))
+				.collect();
+			egress_channels.sort_by_key(|(id, _)| *id);
+			RelevantMessagingState::<Runtime>::put(MessagingStateSnapshot {
+				dmq_mqc_head: Default::default(),
+				relay_dispatch_queue_remaining_capacity: Default::default(),
+				ingress_channels: Vec::new(),
+				egress_channels,
+			});
+		}
+
+		/// Starts era 1 through a relay chain session report, which calls the era-start hook.
+		fn start_era_one_through_staking(validators: Vec<AccountId>) {
+			pallet_staking_async::ActiveEra::<Runtime>::put(pallet_staking_async::ActiveEraInfo {
+				index: 0,
+				start: Some(0),
+			});
+			pallet_staking_async::CurrentEra::<Runtime>::put(1);
+			pallet_staking_async::ForceEra::<Runtime>::put(
+				pallet_staking_async::Forcing::ForceNone,
+			);
+			pallet_staking_async::NextEraValidators::<Runtime>::put((
+				1,
+				frame_support::BoundedVec::truncate_from(validators),
+			));
+			frame_system::Pallet::<Runtime>::reset_events();
+			assert_ok!(asset_hub_polkadot_runtime::StakingRcClient::relay_session_report(
+				RuntimeOrigin::root(),
+				pallet_staking_async_rc_client::SessionReport {
+					end_index: 0,
+					validator_points: vec![],
+					activation_timestamp: Some((1_000, 1)),
+					leftover: false,
+				},
+			));
+			assert_eq!(pallet_staking_async::ActiveEra::<Runtime>::get().map(|a| a.index), Some(1));
+		}
+
+		fn announcements() -> Vec<RuntimeEvent> {
+			events()
+				.into_iter()
+				.filter(|event| matches!(event, RuntimeEvent::ValidatorSetAnnouncer(_)))
+				.collect()
+		}
+
+		#[test]
+		fn era_start_sends_the_set_to_each_collating_chain() {
+			let alice = AccountId::from(ALICE);
+			let bob = AccountId::from(BOB);
+			ExtBuilder::<Runtime>::default()
+				.with_safe_xcm_version(xcm::latest::VERSION)
+				.build()
+				.execute_with(|| {
+					// GIVEN open channels to the collating chains
+					open_channels_to_collating_chains();
+
+					// WHEN validator collation is on and era 1 starts with Alice and Bob
+					enable_validator_collation();
+					AnnounceValidatorSet::on_era_start(1, &[alice.clone(), bob.clone()]);
+
+					// THEN the set is stored and sent to each collating chain
+					let events = events();
+					assert!(events.contains(&RuntimeEvent::ValidatorCollators(
+						pallet_validator_collators::Event::ValidatorSetReceived {
+							era: 1,
+							count: 2
+						}
+					)));
+					let mut destinations = ValidatorCollatorChains::get();
+					for destination in &destinations {
+						assert!(
+							events.contains(&RuntimeEvent::ValidatorSetAnnouncer(
+								pallet_validator_set_announcer::Event::AnnouncementSent {
+									destination: *destination,
+									era: 1,
+								},
+							)),
+							"no announcement to {destination:?}",
+						);
+					}
+
+					// AND each gets an unpaid `Transact` of `set_validators`
+					let expected_call =
+						ValidatorSetToSystemChains::encoded_call(1, &[alice.clone(), bob.clone()]);
+					let mut messages = XcmpQueue::take_outbound_messages(usize::MAX, &[]);
+					messages.sort_by_key(|(destination, _)| *destination);
+					destinations.sort();
+					assert_eq!(
+						messages.iter().map(|(destination, _)| *destination).collect::<Vec<_>>(),
+						destinations
+					);
+					for (_, page) in messages {
+						let mut data = &page[..];
+						assert_eq!(
+							XcmpMessageFormat::decode(&mut data),
+							Ok(XcmpMessageFormat::ConcatenatedVersionedXcm)
+						);
+						let xcm: Xcm<()> = VersionedXcm::<()>::decode_with_depth_limit(
+							MAX_XCM_DECODE_DEPTH,
+							&mut data,
+						)
+						.unwrap()
+						.try_into()
+						.unwrap();
+						assert!(matches!(
+							xcm.0.as_slice(),
+							[
+								UnpaidExecution { weight_limit: Unlimited, check_origin: None },
+								Transact { origin_kind: OriginKind::Xcm, call, .. },
+								SetTopic(_),
+							] if call.encoded() == expected_call.as_slice()
+						));
+					}
+				});
+		}
+
+		#[test]
+		fn staking_era_start_stores_and_sends_nothing_while_collation_is_off() {
+			let alice = AccountId::from(ALICE);
+			let bob = AccountId::from(BOB);
+			ExtBuilder::<Runtime>::default()
+				.with_safe_xcm_version(xcm::latest::VERSION)
+				.build()
+				.execute_with(|| {
+					// GIVEN validator collation off and open channels
+					open_channels_to_collating_chains();
+
+					// WHEN staking starts era 1 with Alice and Bob
+					start_era_one_through_staking(vec![alice, bob]);
+
+					// THEN no set is stored and nothing is sent
+					assert!(!pallet_validator_collators::ExternalValidatorSet::<Runtime>::exists());
+					assert_eq!(
+						pallet_validator_collators::PendingRotation::<Runtime>::get(),
+						pallet_validator_collators::RotationState::Idle
+					);
+					assert_eq!(announcements(), vec![]);
+					assert_eq!(XcmpQueue::take_outbound_messages(usize::MAX, &[]), vec![]);
+				});
+		}
+
+		#[test]
+		fn staking_era_start_announces_the_elected_set_once_collation_is_on() {
+			let alice = AccountId::from(ALICE);
+			let bob = AccountId::from(BOB);
+			ExtBuilder::<Runtime>::default()
+				.with_safe_xcm_version(xcm::latest::VERSION)
+				.build()
+				.execute_with(|| {
+					// GIVEN open channels and a cap set while no set is stored
+					open_channels_to_collating_chains();
+					assert_ok!(ValidatorCollators::set_max_collators(
+						RuntimeOrigin::root(),
+						pallet_validator_collators::CollatorDraw::UpTo(2),
+					));
+					assert_eq!(
+						pallet_validator_collators::PendingRotation::<Runtime>::get(),
+						pallet_validator_collators::RotationState::Idle
+					);
+					// AND validator collation on
+					enable_validator_collation();
+
+					// WHEN staking starts era 1 with Alice and Bob
+					start_era_one_through_staking(vec![alice, bob]);
+
+					// THEN the set is stored and sent to each collating chain
+					assert_eq!(
+						pallet_validator_collators::ExternalValidatorSet::<Runtime>::get()
+							.map(|set| (set.era, set.validators.len())),
+						Some((1, 2))
+					);
+					assert_eq!(
+						pallet_validator_collators::PendingRotation::<Runtime>::get(),
+						pallet_validator_collators::RotationState::AwaitingQueue
+					);
+					let announcements = announcements();
+					for destination in ValidatorCollatorChains::get() {
+						assert!(
+							announcements.contains(&RuntimeEvent::ValidatorSetAnnouncer(
+								pallet_validator_set_announcer::Event::AnnouncementSent {
+									destination,
+									era: 1,
+								},
+							)),
+							"no announcement to {destination:?}",
+						);
+					}
+				});
+		}
+
+		#[test]
+		fn era_start_weight_follows_the_switch() {
+			use asset_hub_polkadot_runtime::ValidatorSetAnnouncer;
+			ExtBuilder::<Runtime>::default().build().execute_with(|| {
+				let read = <Runtime as frame_system::Config>::DbWeight::get().reads(1);
+				let hook_weight = |n| <AnnounceValidatorSet as OnEraStart<AccountId>>::weight(n);
+				for n in [0, 320, 1000] {
+					// GIVEN validator collation is off
+					// WHEN staking weighs the era-start hook
+					// THEN it charges only the read of the switch
+					assert_eq!(hook_weight(n), read);
+				}
+
+				// GIVEN governance turned validator collation on
+				enable_validator_collation();
+				for n in [0, 320, 1000] {
+					// THEN it also charges announcing `n` validators
+					assert_eq!(
+						hook_weight(n),
+						read.saturating_add(ValidatorSetAnnouncer::announce_weight(n))
+					);
+				}
+			});
+		}
+	}
+
+	mod points {
+		use super::*;
+
+		fn activate_era_one_with(who: &AccountId) {
+			pallet_staking_async::ActiveEra::<Runtime>::put(pallet_staking_async::ActiveEraInfo {
+				index: 1,
+				start: Some(0),
+			});
+			pallet_staking_async::session_rotation::Eras::<Runtime>::upsert_exposure(
+				1,
+				who,
+				pallet_staking_async::Exposure { total: 1, own: 1, others: vec![] },
+			);
+		}
+
+		fn collation_points(era: u32) -> Vec<(AccountId, u32)> {
+			pallet_staking_async::ErasRewardPointsByService::<Runtime>::get(
+				era,
+				ServiceKind::Collation,
+			)
+			.individual
+			.into_iter()
+			.collect()
+		}
+
+		#[test]
+		fn own_blocks_earn_points_only_after_governance_sets_them() {
+			ExtBuilder::<Runtime>::default().build().execute_with(|| {
+				let alice = AccountId::from(ALICE);
+				let own = ParachainInfo::parachain_id();
+				let report = || {
+					for _ in 0..3 {
+						<ValidatorCollators as pallet_authorship::EventHandler<_, _>>::note_author(
+							alice.clone(),
+						);
+					}
+					let period = pallet_validator_collators::ReportPeriod::<Runtime>::get();
+					frame_system::Pallet::<Runtime>::reset_events();
+					ValidatorCollators::on_poll(
+						period,
+						&mut frame_support::weights::WeightMeter::new(),
+					);
+				};
+				// GIVEN era 1 is active with Alice exposed and the stored set of Alice
+				activate_era_one_with(&alice);
+				assert_ok!(ValidatorCollators::receive_validator_set(1, [alice.clone()]));
+
+				// WHEN Alice's blocks are reported under the default points
+				report();
+				// THEN they earn no points
+				assert!(events().contains(&RuntimeEvent::StakingPointsConverter(
+					pallet_staking_async_points_converter::Event::BlocksIgnored {
+						source: own,
+						blocks: 3
+					}
+				)));
+				assert_eq!(collation_points(1), vec![]);
+
+				// WHEN governance sets 5 points per block and Alice's blocks are reported
+				assert_ok!(StakingPointsConverter::set_points_per_service(
+					RuntimeOrigin::root(),
+					own,
+					ServiceKind::Collation,
+					5
+				));
+				report();
+				// THEN they are credited locally, with no message sent
+				assert!(events().contains(&RuntimeEvent::StakingPointsConverter(
+					pallet_staking_async_points_converter::Event::BlocksCredited {
+						source: own,
+						blocks: 3
+					}
+				)));
+				assert_eq!(collation_points(1), vec![(alice, 15)]);
+			});
+		}
+
+		#[test]
+		fn only_listed_chains_report_blocks_and_only_as_themselves() {
+			type EnsureReportingSibling = EnsureReportingSiblings<ValidatorCollatorChains>;
+			let sibling = |id: u32| {
+				RuntimeOrigin::from(cumulus_pallet_xcm::Origin::SiblingParachain(id.into()))
+			};
+			let chains = ValidatorCollatorChains::get();
+			// GIVEN a collating chain as a sibling parachain origin
+			// WHEN it reports THEN it is accepted under its own id
+			for id in &chains {
+				assert_eq!(
+					EnsureReportingSibling::try_origin(sibling((*id).into())).ok(),
+					Some(*id)
+				);
+			}
+			// GIVEN any other origin
+			let account_of = |location| LocationToAccountId::convert_location(&location).unwrap();
+			let others = [1000, 1001, 1005, 2000]
+				.into_iter()
+				.filter(|id| !chains.contains(&(*id).into()))
+				.map(sibling);
+			let as_collating_chains = chains.iter().flat_map(|id| {
+				let location = Location::new(1, Parachain((*id).into()));
+				[
+					RuntimeOrigin::from(pallet_xcm::Origin::Xcm(location.clone())),
+					RuntimeOrigin::signed(account_of(location)),
+				]
+			});
+			for origin in others.chain(as_collating_chains).chain([
+				RuntimeOrigin::from(cumulus_pallet_xcm::Origin::Relay),
+				RuntimeOrigin::root(),
+			]) {
+				// WHEN it reports THEN it is rejected
+				assert!(EnsureReportingSibling::try_origin(origin).is_err());
+			}
+		}
+
+		#[test]
+		fn report_messages_execute_unpaid_and_earn_points_only_once_set() {
+			ExtBuilder::<Runtime>::default().build().execute_with(|| {
+				let alice = AccountId::from(ALICE);
+				let report = || {
+					RuntimeCall::StakingPointsConverter(
+						pallet_staking_async_points_converter::Call::report_authored_blocks {
+							blocks: vec![(alice.clone(), 3)],
+						},
+					)
+				};
+				// GIVEN era 1 is active with Alice exposed
+				activate_era_one_with(&alice);
+
+				let chains: Vec<u32> =
+					ValidatorCollatorChains::get().into_iter().map(Into::into).collect();
+				for &id in &chains {
+					// WHEN a non-system sibling or an account sends the report message
+					// THEN the barrier rejects it
+					for origin in [
+						Location::new(1, Parachain(2000)),
+						Location::new(1, [Parachain(id), AccountId32 { network: None, id: ALICE }]),
+					] {
+						assert_eq!(
+							RuntimeHelper::execute_as_origin(
+								(origin, OriginKind::Native),
+								report(),
+								None
+							)
+							.ensure_complete()
+							.map_err(|error| error.error),
+							Err(XcmError::Barrier)
+						);
+					}
+
+					// WHEN the chain sends it
+					// THEN it executes and earns nothing under the default points
+					frame_system::Pallet::<Runtime>::reset_events();
+					assert_ok!(RuntimeHelper::execute_as_origin(
+						(Location::new(1, Parachain(id)), OriginKind::Native),
+						report(),
+						None,
+					)
+					.ensure_complete());
+					assert!(events().contains(&RuntimeEvent::StakingPointsConverter(
+						pallet_staking_async_points_converter::Event::BlocksIgnored {
+							source: id.into(),
+							blocks: 3
+						}
+					)));
+				}
+				assert_eq!(collation_points(1), vec![]);
+
+				for &id in &chains {
+					hypothetically!({
+						// WHEN governance sets 5 points per block and the chain reports again
+						assert_ok!(StakingPointsConverter::set_points_per_service(
+							RuntimeOrigin::root(),
+							id.into(),
+							ServiceKind::Collation,
+							5
+						));
+						assert_ok!(RuntimeHelper::execute_as_origin(
+							(Location::new(1, Parachain(id)), OriginKind::Native),
+							report(),
+							None,
+						)
+						.ensure_complete());
+						// THEN Alice's blocks are credited
+						assert_eq!(collation_points(1), vec![(alice.clone(), 15)]);
+					});
+				}
+			});
+		}
+
+		#[test]
+		fn full_report_fits_the_message_queue() {
+			ExtBuilder::<Runtime>::default().build().execute_with(|| {
+				// GIVEN the largest report a chain sends, all credited
+				let entries = <staking::MaxValidatorSet as Get<u32>>::get();
+				let message = StakingPointsConverter::report_authored_blocks_weight(entries);
+				// WHEN Asset Hub processes it
+				// THEN it fits the service weight
+				let service_weight =
+					asset_hub_polkadot_runtime::dynamic_params::message_queue::MaxOnInitWeight::get()
+						.expect("the message queue has a service weight");
+				assert!(
+					service_weight.all_gte(message),
+					"a full report of {entries} entries weighs {message:?}",
+				);
+			});
+		}
+	}
+
+	mod configuration {
+		use super::*;
+
+		#[test]
+		fn kick_threshold_follows_the_cap() {
+			use pallet_validator_collators::CollatorDraw::{All, UpTo};
+			system_parachains_test_utils::validator_collators::kick_threshold_follows_the_cap::<
+				Runtime,
+			>(
+				asset_hub_polkadot_runtime::Period::get(),
+				&[(UpTo(1000), 28_800), (UpTo(320), 10_800), (UpTo(500), 18_000), (All, 28_800)],
+			);
+		}
+
+		#[test]
+		fn regular_rotation_keeps_its_period() {
+			system_parachains_test_utils::validator_collators::regular_rotation_keeps_its_period::<
+				Runtime,
+			>(
+				asset_hub_polkadot_runtime::Period::get(), asset_hub_polkadot_runtime::Offset::get()
+			);
+		}
+
+		#[test]
+		fn aura_authorities_fit_the_relay_head_data() {
+			system_parachains_test_utils::validator_collators::aura_authorities_fit_the_relay_head_data::<
+				Runtime,
+			>();
+		}
+
+		#[test]
+		fn relay_proof_request_includes_the_validator_collators_randomness_key() {
+			use cumulus_primitives_core::{
+				relay_chain::well_known_keys::ONE_EPOCH_AGO_RANDOMNESS,
+				runtime_decl_for_key_to_include_in_relay_proof::KeyToIncludeInRelayProofV1,
+				RelayStorageKey,
+			};
+			// WHEN a collator asks which relay chain keys to prove
+			let keys = Runtime::keys_to_prove().keys;
+			// THEN the randomness key is requested
+			assert!(keys.contains(&RelayStorageKey::Top(ONE_EPOCH_AGO_RANDOMNESS.to_vec())));
+		}
+
+		// `fast-runtime` shortens the era, not the expected era duration.
+		#[cfg(not(feature = "fast-runtime"))]
+		#[test]
+		fn expected_era_duration_matches_the_staking_era() {
+			use system_parachains_constants::polkadot::staking::EXPECTED_ERA_DURATION_MILLIS;
+			// GIVEN the era length of Asset Hub's staking
+			let era = staking::SessionsPerEra::get() as u64 *
+				staking::RelaySessionDuration::get() as u64 *
+				RELAY_CHAIN_SLOT_DURATION_MILLIS as u64;
+			// THEN the expected era duration of system chains matches it
+			assert_eq!(
+				EXPECTED_ERA_DURATION_MILLIS, era,
+				"update `system_parachains_constants::polkadot::staking::EXPECTED_ERA_DURATION_MILLIS` \
+				to the era length of {era} ms",
+			);
+		}
+	}
 }

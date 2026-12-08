@@ -31,7 +31,7 @@ jobs:
       snapshot-date: ${{ steps.snapshot-date.outputs.today }}
     name: Extract tasks from matrix
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: snapshot-date
         run: echo "today=$(/bin/date -u '+%Y%m%d')" >> "$GITHUB_OUTPUT"
       - id: runtime
@@ -50,6 +50,7 @@ jobs:
   prepare-snapshots:
     needs: [runtime-matrix]
     runs-on: self-hosted
+    timeout-minutes: 240
     permissions:
       actions: write
       contents: read
@@ -59,7 +60,7 @@ jobs:
         runtime: ${{ fromJSON(needs.runtime-matrix.outputs.runtime) }}
     steps:
       - name: Checkout sources
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Remove any stale snapshot from self-hosted runner
         run: rm -f snapshot.raw
@@ -67,7 +68,7 @@ jobs:
       - name: Check if snapshot exists in cache
         id: cache-restore
         if: github.event_name != 'schedule'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           lookup-only: true
           path: snapshot.raw
@@ -108,7 +109,7 @@ jobs:
 
       - name: Save snapshot to cache
         if: steps.cache-restore.outputs.cache-matched-key == '' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: snapshot.raw
           key: try-runtime-snapshot-${{ matrix.runtime.name }}-${{ needs.runtime-matrix.outputs.snapshot-date }}
@@ -118,7 +119,7 @@ jobs:
           steps.cache-restore.outputs.cache-matched-key == '' &&
           github.event_name != 'schedule' &&
           github.event_name != 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: try-runtime-snapshot-${{ matrix.runtime.name }}
           path: snapshot.raw
@@ -174,6 +175,7 @@ jobs:
   check-migrations:
     needs: [runtime-matrix, prepare-snapshots]
     runs-on: self-hosted
+    timeout-minutes: 75
     if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     strategy:
       fail-fast: false
@@ -181,7 +183,7 @@ jobs:
         runtime: ${{ fromJSON(needs.runtime-matrix.outputs.runtime) }}
     steps:
       - name: Checkout sources
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Remove any stale snapshot from self-hosted runner
         run: rm -f snapshot.raw
@@ -257,7 +259,7 @@ jobs:
 
       - name: Restore snapshot from cache
         id: cache-restore
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: snapshot.raw
           key: try-runtime-snapshot-${{ matrix.runtime.name }}-
@@ -265,7 +267,7 @@ jobs:
 
       - name: Download snapshot artifact
         if: steps.cache-restore.outputs.cache-matched-key == ''
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: try-runtime-snapshot-${{ matrix.runtime.name }}
 
@@ -315,6 +317,7 @@ jobs:
   # If you add more jobs, remember to add them to the "needs" array.
   confirmMigrationsPassed:
     runs-on: self-hosted
+    timeout-minutes: 15
     name: All migrations passed
     if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     needs: [check-migrations]

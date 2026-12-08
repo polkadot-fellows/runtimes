@@ -19,9 +19,8 @@
 use bulletin_polkadot_runtime::{
 	storage::{StorageCallInspector, StoragePriorityBoost, ValidateBulletinCalls},
 	xcm_config::{GovernanceLocation, LocationToAccountId, PeopleLocation},
-	AccumulateForward, Balances, Block, Executive, ExistentialDeposit, HopPromotion, Runtime,
-	RuntimeCall, RuntimeOrigin, SessionKeys, System, TransactionStorage, TxExtension,
-	UncheckedExtrinsic,
+	Balances, Block, Executive, HopPromotion, Runtime, RuntimeCall, RuntimeOrigin, SessionKeys,
+	System, TransactionStorage, TxExtension, UncheckedExtrinsic,
 };
 use bulletin_transaction_storage_primitives::cids::{
 	calculate_cid, CidConfig, HashingAlgorithm, RAW_CODEC,
@@ -30,11 +29,7 @@ use codec::Encode;
 use frame_support::{
 	assert_err, assert_noop, assert_ok,
 	dispatch::GetDispatchInfo,
-	traits::{
-		fungible::{Inspect, Mutate},
-		tokens::Preservation,
-		Contains, Get, Hooks,
-	},
+	traits::{fungible::Mutate, Contains, Get, Hooks},
 };
 use pallet_bulletin_data_renewal::{Call as RenewalCall, WeightInfo as _};
 use pallet_bulletin_transaction_storage::{
@@ -43,7 +38,7 @@ use pallet_bulletin_transaction_storage::{
 	Call as TxStorageCall, Config as TxStorageConfig, Origin as TxStorageOrigin, Quota,
 	TransactionRef, DEFAULT_MAX_TRANSACTION_SIZE, MAX_WRAPPER_DEPTH,
 };
-use parachains_common::{AccountId, Balance, BlockNumber, Signature};
+use parachains_common::{AccountId, BlockNumber, Signature};
 use parachains_runtimes_test_utils::GovernanceOrigin;
 use sp_core::{crypto::Ss58Codec, Pair};
 use sp_io::TestExternalities;
@@ -61,7 +56,6 @@ use xcm::latest::prelude::*;
 use xcm_runtime_apis::conversions::LocationToAccountHelper;
 
 const ALICE: [u8; 32] = [1u8; 32];
-const BOB: [u8; 32] = [2u8; 32];
 
 /// Build test externalities, letting the caller adjust the transaction-storage genesis.
 fn new_test_ext_with(
@@ -2218,35 +2212,113 @@ fn session_key_deposit_works() {
 	});
 }
 
-/// Dust accumulates for the forward to the DAP on Asset Hub instead of being burned here, where
-/// the burn would not show in the network total that Asset Hub tracks.
 #[test]
 fn dust_accumulates_instead_of_being_burned() {
+	new_test_ext().execute_with(
+		system_parachains_test_utils::dust_accumulates_instead_of_being_burned::<Runtime>,
+	);
+}
+
+#[test]
+fn forward_period_counts_relay_blocks() {
 	new_test_ext().execute_with(|| {
-		let ed: Balance = ExistentialDeposit::get();
-		let accumulation_account = AccumulateForward::accumulation_account();
-		// Funded out of band before the upgrade; without the ED, dust is rejected.
-		assert_ok!(Balances::mint_into(&accumulation_account, ed));
-
-		let alice = AccountId::from(ALICE);
-		let bob = AccountId::from(BOB);
-		assert_ok!(Balances::mint_into(&alice, ed));
-		assert_ok!(Balances::mint_into(&bob, ed));
-
-		let issuance_before = Balances::total_issuance();
-		let accumulated_before = Balances::balance(&accumulation_account);
-
-		// Reap Alice, leaving dust behind.
-		let dust = ed / 2;
-		assert_ok!(<Balances as Mutate<_>>::transfer(
-			&alice,
-			&bob,
-			ed - dust,
-			Preservation::Expendable,
-		));
-
-		assert_eq!(Balances::balance(&alice), 0);
-		assert_eq!(Balances::balance(&accumulation_account), accumulated_before + dust);
-		assert_eq!(Balances::total_issuance(), issuance_before, "the dust is not burned");
+		system_parachains_test_utils::forward_period_counts_relay_blocks::<Runtime>(
+			polkadot_runtime_constants::time::HOURS,
+		)
 	});
+}
+
+mod validator_collators {
+	use super::*;
+	use bulletin_polkadot_runtime::{
+		xcm_config::{AssetHubLocation, XcmConfig},
+		AllPalletsWithoutSystem, MessageQueueServiceWeight, ReportBlocksToAssetHub,
+		ValidatorCollators, XcmpQueue,
+	};
+
+	fn asset_hub_origin() -> RuntimeOrigin {
+		pallet_xcm::Origin::Xcm(AssetHubLocation::get()).into()
+	}
+
+	#[test]
+	fn validators_collate_only_after_governance_raises_the_cap() {
+		system_parachains_test_utils::validator_collators::validators_collate_only_after_governance_raises_the_cap::<
+			Runtime,
+			AllPalletsWithoutSystem,
+		>(
+			|owner| {
+				let generated = SessionKeys::generate(&owner.encode(), None);
+				(generated.keys, generated.proof.encode())
+			},
+			|era, validators| {
+				assert_ok!(ValidatorCollators::set_validators(
+					asset_hub_origin(),
+					era,
+					validators.into_iter().collect::<std::collections::BTreeSet<_>>().try_into().unwrap(),
+				));
+			},
+		);
+	}
+
+	#[test]
+	fn only_asset_hub_sets_the_validator_set() {
+		system_parachains_test_utils::validator_collators::only_asset_hub_sets_the_validator_set::<
+			Runtime,
+			LocationToAccountId,
+		>(AssetHubLocation::get(), vec![PeopleLocation::get()]);
+	}
+
+	#[test]
+	fn asset_hub_message_sets_the_validator_set_unpaid() {
+		system_parachains_test_utils::validator_collators::asset_hub_message_sets_the_validator_set_unpaid::<
+			Runtime,
+			XcmConfig,
+		>(new_test_ext(), AssetHubLocation::get(), PeopleLocation::get());
+	}
+
+	#[test]
+	fn report_reaches_asset_hub_as_an_unpaid_transact() {
+		system_parachains_test_utils::validator_collators::report_reaches_asset_hub_as_an_unpaid_transact::<
+			Runtime,
+			XcmpQueue,
+		>(AssetHubLocation::get(), ReportBlocksToAssetHub::encoded_call);
+	}
+
+	#[test]
+	fn full_validator_set_fits_the_message_queue() {
+		system_parachains_test_utils::validator_collators::full_validator_set_fits_the_message_queue::<Runtime>(
+			MessageQueueServiceWeight::get(),
+		);
+	}
+
+	#[test]
+	fn kick_threshold_follows_the_cap() {
+		use pallet_validator_collators::CollatorDraw::{All, UpTo};
+		system_parachains_test_utils::validator_collators::kick_threshold_follows_the_cap::<Runtime>(
+			bulletin_polkadot_runtime::PERIOD,
+			&[(UpTo(1000), 10_800), (UpTo(320), 3_600), (UpTo(500), 7_200), (All, 10_800)],
+		);
+	}
+
+	#[test]
+	fn regular_rotation_keeps_its_period() {
+		system_parachains_test_utils::validator_collators::regular_rotation_keeps_its_period::<
+			Runtime,
+		>(bulletin_polkadot_runtime::PERIOD, bulletin_polkadot_runtime::OFFSET);
+	}
+
+	#[test]
+	fn aura_authorities_fit_the_relay_head_data() {
+		system_parachains_test_utils::validator_collators::aura_authorities_fit_the_relay_head_data::<
+			Runtime,
+		>();
+	}
+
+	#[test]
+	fn relay_proof_request_includes_the_validator_collators_randomness_key() {
+		system_parachains_test_utils::validator_collators::relay_proof_request_includes_the_validator_collators_randomness_key::<
+			Runtime,
+			Block,
+		>();
+	}
 }

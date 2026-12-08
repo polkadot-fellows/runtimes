@@ -15,7 +15,7 @@
 // limitations under the License.
 
 use crate::*;
-use integration_tests_helpers::{
+use emulated_integration_tests_common::{
 	test_parachain_is_trusted_teleporter, test_parachain_is_trusted_teleporter_for_relay,
 	test_relay_is_trusted_teleporter,
 };
@@ -108,12 +108,4 @@ fn teleport_via_limited_teleport_assets_from_and_to_other_system_parachains_work
 		(native_asset, amount),
 		limited_teleport_assets
 	);
-}
-
-#[test]
-fn accumulate_forward_bulletin_transfers_native_to_asset_hub() {
-	emulated_integration_tests_common::dap_helpers::test_accumulate_forward_transfers_to_asset_hub::<
-		BulletinPolkadot,
-		AssetHubPolkadot,
-	>();
 }
