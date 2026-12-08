@@ -403,9 +403,10 @@ fn only_root_sets_the_durations() {
 		}
 		assert_ok!(Parameters::set_parameter(root(), param));
 
+		// A level with no duration is turned off: its origin is refused.
 		assert_noop!(
 			KillSwitch::pause(track(FAST_LEVEL), transfers()),
-			Error::<Runtime>::NotPausable
+			DispatchError::BadOrigin
 		);
 		assert_ok!(KillSwitch::pause(track(WIDE_LEVEL), transfers()));
 	});

@@ -506,12 +506,13 @@ fn unpause_needs_a_high_enough_level() {
 #[test]
 fn zero_duration_turns_a_level_off() {
 	new_test_ext().execute_with(|| {
+		// That's the runtime's call, the mock refuses the origin then.
 		FastLength::set(0);
-		assert_noop!(KillSwitch::pause(fast(), transfer()), Error::<Test>::NotPausable);
+		assert_noop!(KillSwitch::pause(fast(), transfer()), DispatchError::BadOrigin);
 
 		// Not for raising either.
 		assert_ok!(KillSwitch::pause(bot(), transfer()));
-		assert_noop!(KillSwitch::pause(fast(), transfer()), Error::<Test>::NotPausable);
+		assert_noop!(KillSwitch::pause(fast(), transfer()), DispatchError::BadOrigin);
 		// The others still work.
 		assert_ok!(KillSwitch::pause(wide(), transfer()));
 	});
@@ -575,11 +576,11 @@ fn fails_to_pause_single_call() {
 		// Doesn't exist.
 		assert_noop!(
 			KillSwitch::pause(fellows(), call("no_such_call")),
-			Error::<Test>::NotPausable
+			Error::<Test>::InvalidCall
 		);
 		assert_noop!(
 			KillSwitch::pause(fellows(), Target::Call(full_name("NoSuchPallet", "transfer"))),
-			Error::<Test>::NotPausable
+			Error::<Test>::InvalidCall
 		);
 		// Exists, but tx-pause never pauses it.
 		assert_noop!(
@@ -616,28 +617,58 @@ fn expires_when_relay_block_skips() {
 }
 
 #[test]
-fn every_group_can_be_paused_at_once() {
+fn one_limit_for_groups_and_calls() {
 	new_test_ext().execute_with(|| {
-		// Single calls take every slot they can get first.
-		assert_ok!(KillSwitch::pause(fellows(), call("transfer_allow_death")));
+		for g in <Test as Config>::Groups::all() {
+			assert_ok!(KillSwitch::pause(bot(), group(g)));
+		}
+		assert_ok!(KillSwitch::pause(fellows(), call("upgrade_accounts")));
 		assert_ok!(KillSwitch::pause(fellows(), call("burn")));
+		assert_eq!(Expiries::<Test>::get().len() as u32, MAX_ACTIVE_PAUSES);
+
+		// The list is full.
 		assert_noop!(
 			KillSwitch::pause(fellows(), call("force_transfer")),
 			Error::<Test>::TooManyPauses
 		);
 		// Root's pauses never end, so they don't need a slot.
 		assert_ok!(KillSwitch::pause(root(), call("force_transfer")));
-
-		for g in <Test as Config>::Groups::all() {
-			assert_ok!(KillSwitch::pause(bot(), group(g)));
-		}
-		assert_eq!(Expiries::<Test>::get().len() as u32, MAX_ACTIVE_PAUSES);
-
 		// A full list doesn't stop a pause from being raised.
 		assert_ok!(KillSwitch::pause(fast(), transfer()));
+		assert_ok!(KillSwitch::pause(fellows(), call("burn")));
+
+		// Root taking one over frees its slot.
 		assert_ok!(KillSwitch::pause(root(), call("burn")));
 		assert_eq!(Expiries::<Test>::get().len() as u32, MAX_ACTIVE_PAUSES - 1);
+		assert_ok!(KillSwitch::pause(fellows(), call("transfer_all")));
 		assert_ok!(KillSwitch::do_try_state());
+	});
+}
+
+#[test]
+fn finds_its_expiry_among_pauses_ending_together() {
+	new_test_ext().execute_with(|| {
+		for target in [transfer(), burn(), group(Group::ForceTransfer)] {
+			assert_ok!(KillSwitch::pause(bot(), target));
+		}
+		let end = 1 + BOT_DURATION;
+		assert_eq!(queue(), vec![(end, 0), (end, 1), (end, 2)]);
+
+		assert_ok!(KillSwitch::unpause(fellows(), burn()));
+		assert_eq!(queue(), vec![(end, 0), (end, 2)]);
+		// Raising one moves it out of the run and leaves the others in order.
+		assert_ok!(KillSwitch::pause(fast(), transfer()));
+		assert_eq!(queue(), vec![(end, 2), (1 + FAST_DURATION, 0)]);
+		assert_ok!(KillSwitch::do_try_state());
+	});
+}
+
+#[test]
+fn groups_of_finds_every_group_with_the_call() {
+	new_test_ext().execute_with(|| {
+		let groups_of = |call| <Test as Config>::Groups::groups_of(&full_name("Balances", call));
+		assert_eq!(groups_of("transfer_allow_death"), vec![Group::Transfer, Group::Money]);
+		assert!(groups_of("upgrade_accounts").is_empty());
 	});
 }
 
