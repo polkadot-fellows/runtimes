@@ -3699,6 +3699,7 @@ dependencies = [
  "pallet-asset-rate",
  "pallet-assets",
  "pallet-balances",
+ "pallet-kill-switch",
  "pallet-message-queue",
  "pallet-scheduler",
  "pallet-treasury",
