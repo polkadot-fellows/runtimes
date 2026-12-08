@@ -16,6 +16,7 @@ These groups:
 | `Swaps`          | asset conversion swaps and liquidity changes, Snowbridge tips     |
 | `AssetTransfers` | transfers of local and foreign assets and LP tokens, new XCM aliases |
 | `XcmTransfers`   | outgoing XCM transfers, new XCM aliases                           |
+| `Staking`        | staking and pool payouts, bonding, unbonding and withdrawals      |
 
 `Swaps`, `AssetTransfers` and `XcmTransfers` also pause local XCM `execute`, since it can do
 the same things. Pause `PsmMint` first: it stops new supply and leaves holders a way out.
@@ -28,6 +29,12 @@ full admin is Root and its emergency admin is the ProsperityEmergency track, and
 USDT (as of December 2026). Each PSM picks its own admins though, and asset owners can create
 PSMs without permission, so for those governance has no breaker and the kill switch is the only
 lever. Check who a PSM's emergency admin is before relying on it.
+
+`Staking` only delays things: unbonding takes 28 days anyway and rewards stay claimable for 84
+eras. But a pause of N days loses the unclaimed rewards of every era that was older than 84 − N
+eras when it started, so keep it short. Slashes still apply during a `Staking` pause, and
+`apply_slash` can never be paused: staking applies slashes in its era hook anyway, and unapplied
+slashes block every staker's withdrawals.
 
 DOT isn't in any group. Pausing DOT transfers would all but freeze the chain, so it's a decision
 for the Fellowship or Root, call by call. During an `XcmTransfers` pause DOT can't leave over XCM,
