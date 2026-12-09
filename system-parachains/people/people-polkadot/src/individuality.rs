@@ -93,9 +93,10 @@ use crate::parameters::dynamic_params;
 /// functionality supplied by `pallet-assets-holder`.
 pub type AssetsWithHolder = CombineAssetsWithHolder<Assets, AssetsHolder>;
 
-/// The asset that score payouts are denominated in, held here as a reserve-backed asset whose id
-/// is its location.
-pub type ScoreAssetLocation = dynamic_params::external_asset::AssetLocation;
+/// The asset that score payouts are denominated in: DOT, by its location as a `pallet-assets` id.
+///
+/// The score pot is not funded, so Root cannot schedule payouts and they stay disabled.
+pub type ScoreAssetLocation = xcm_config::RelayLocation;
 
 /// The score payout asset as a single fungible.
 pub type ScoreFungibleAsset = ItemOf<AssetsWithHolder, ScoreAssetLocation, AccountId>;

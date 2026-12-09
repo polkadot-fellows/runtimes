@@ -682,40 +682,6 @@ fn bulletin_destination_is_governable_but_must_remain_a_sibling_parachain() {
 	});
 }
 
-/// Score payouts carry no hardcoded asset: governance picks it, and until then there is none.
-#[test]
-fn score_payout_asset_is_set_by_governance() {
-	use crate::{
-		parameters::{dynamic_params::external_asset, RuntimeParameters},
-		Parameters, RuntimeGenesisConfig,
-	};
-	use frame_support::traits::Get;
-	use sp_runtime::BuildStorage;
-
-	type PayoutAsset = <Runtime as indiv_pallet_score::Config>::CurrencyLocationInfo;
-
-	let mut ext = sp_io::TestExternalities::new(
-		RuntimeGenesisConfig::default().build_storage().expect("runtime genesis builds"),
-	);
-	ext.execute_with(|| {
-		// GIVEN no asset has been chosen yet.
-		assert_eq!(PayoutAsset::get(), Location::here());
-
-		// WHEN Root points it at an Asset Hub asset.
-		let asset = Location::new(1, [Parachain(1000), PalletInstance(50), GeneralIndex(4242)]);
-		assert_ok!(Parameters::set_parameter(
-			RuntimeOrigin::root(),
-			RuntimeParameters::ExternalAsset(external_asset::Parameters::AssetLocation(
-				external_asset::AssetLocation,
-				Some(asset.clone()),
-			)),
-		));
-
-		// THEN score pays out in that asset.
-		assert_eq!(PayoutAsset::get(), asset);
-	});
-}
-
 /// The people-airdrops pallet reads its prize source from the governance parameter.
 #[test]
 fn people_airdrops_prize_source_is_set_by_governance() {
@@ -1021,8 +987,8 @@ fn dynamic_parameter_origin_routes_keys_by_scope() {
 	use crate::{
 		parameters::{
 			dynamic_params::{
-				bulletin_storage, coinage, external_asset, game, lite_personhood,
-				origin_restriction, people_airdrops, statement_storage,
+				bulletin_storage, coinage, game, lite_personhood, origin_restriction,
+				people_airdrops, statement_storage,
 			},
 			DynamicParameterOrigin, RuntimeParameters, RuntimeParametersKey,
 		},
@@ -1074,7 +1040,6 @@ fn dynamic_parameter_origin_routes_keys_by_scope() {
 		BulletinStorage(bulletin_storage::BulletinTransactionStoragePalletIndex.into()),
 		Coinage(coinage::LoadDepositPrice.into()),
 		Coinage(coinage::InstanceCreationDeposit.into()),
-		ExternalAsset(external_asset::AssetLocation.into()),
 		PeopleAirdrops(people_airdrops::PrizeSource.into()),
 		Game(game::AirdropSource.into()),
 		Coinage(coinage::MaximumAge.into()),

@@ -153,17 +153,6 @@ pub mod dynamic_params {
 		pub static MaxFreeUnloadTokensPerTimePeriod: u32 = 1000;
 	}
 
-	/// The external asset that score payouts are denominated in.
-	#[dynamic_pallet_params]
-	#[codec(index = 5)]
-	pub mod external_asset {
-		/// Unset by default: no asset has id `Here`, so score payouts fail until governance
-		/// points this at a registered asset. Changing it while the score pot holds funds strands
-		/// those funds in the previous asset.
-		#[codec(index = 0)]
-		pub static AssetLocation: Location = Location::here();
-	}
-
 	/// People airdrop draw funding.
 	#[dynamic_pallet_params]
 	#[codec(index = 6)]
@@ -315,8 +304,7 @@ impl EnsureOriginWithArg<RuntimeOrigin, RuntimeParametersKey> for DynamicParamet
 	) -> Result<Self::Success, RuntimeOrigin> {
 		use dynamic_params::{
 			bulletin_storage::ParametersKey as BulletinStorageKey,
-			coinage::ParametersKey as CoinageKey,
-			external_asset::ParametersKey as ExternalAssetKey, game::ParametersKey as GameKey,
+			coinage::ParametersKey as CoinageKey, game::ParametersKey as GameKey,
 			lite_personhood::ParametersKey as LitePersonhoodKey,
 			origin_restriction::ParametersKey as OriginRestrictionKey,
 			people_airdrops::ParametersKey as PeopleAirdropsKey,
@@ -374,7 +362,6 @@ impl EnsureOriginWithArg<RuntimeOrigin, RuntimeParametersKey> for DynamicParamet
 				CoinageKey::UnloadTokenAllowancePerTimePeriodForLitePeople(_) |
 				CoinageKey::MaxFreeUnloadTokensPerTimePeriod(_),
 			) |
-			RuntimeParametersKey::ExternalAsset(ExternalAssetKey::AssetLocation(_)) |
 			RuntimeParametersKey::PeopleAirdrops(PeopleAirdropsKey::PrizeSource(_)) |
 			RuntimeParametersKey::Game(GameKey::AirdropSource(_)) =>
 				frame_system::ensure_root(origin.clone()),
