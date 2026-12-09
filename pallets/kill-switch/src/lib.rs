@@ -394,6 +394,10 @@ pub mod pallet {
 					Ordering::Less => false,
 				};
 				ensure!(takes_over, Error::<T>::AlreadyPaused);
+				// A pause that ran out puts its level on cooldown, even before the hook got to it,
+				// so it can't renew it then. A higher level still takes over.
+				let ran_out = pause.until.is_some_and(|until| until <= now);
+				ensure!(!(ran_out && right.level == pause.level), Error::<T>::CoolingDown);
 				// Never earlier than it already ends, and open ended stays open ended.
 				let until = match (pause.until, until) {
 					(Some(current), Some(new)) => Some(current.max(new)),

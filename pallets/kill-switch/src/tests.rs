@@ -498,6 +498,33 @@ fn fellowship_can_renew_its_own_pause() {
 }
 
 #[test]
+fn fellowship_cant_renew_a_pause_that_ran_out() {
+	new_test_ext().execute_with(|| {
+		assert_ok!(KillSwitch::pause(fellows(), transfer()));
+		// The pause is due, but the hook hasn't ended it yet.
+		RelayBlock::set(1 + FELLOWS_DURATION);
+		assert!(Pauses::<Test>::get(transfer()).is_some());
+
+		// Too late to renew, it counts as ran out.
+		assert_noop!(KillSwitch::pause(fellows(), transfer()), Error::<Test>::CoolingDown);
+		// A higher level can still take it over.
+		assert_ok!(KillSwitch::pause(root(), transfer()));
+		assert_eq!(pause_of(transfer()), Some((ROOT_LEVEL, None)));
+		assert_ok!(KillSwitch::do_try_state());
+	});
+}
+
+#[test]
+fn fellowship_renews_up_to_the_last_block() {
+	new_test_ext().execute_with(|| {
+		assert_ok!(KillSwitch::pause(fellows(), transfer()));
+		RelayBlock::set(FELLOWS_DURATION);
+		assert_ok!(KillSwitch::pause(fellows(), transfer()));
+		assert_eq!(pause_of(transfer()), Some((FELLOWS_LEVEL, Some(2 * FELLOWS_DURATION))));
+	});
+}
+
+#[test]
 fn only_renewable_levels_renew() {
 	new_test_ext().execute_with(|| {
 		for (origin, target) in
