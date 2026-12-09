@@ -28,7 +28,7 @@ use bridge_hub_polkadot_runtime::{
 	TxExtension, UncheckedExtrinsic,
 };
 use bridge_hub_test_utils::{GovernanceOrigin, XcmReceivedFrom};
-use codec::{Decode, Encode};
+use codec::Encode;
 use cumulus_primitives_core::{ParaId, XcmError::FailedToTransactAsset};
 use frame_support::{parameter_types, traits::Contains};
 use hex_literal::hex;
@@ -75,11 +75,8 @@ fn fund_accumulation_account() {
 	}
 }
 
-/// Sends a token transfer to Ethereum from Asset Hub and checks it is queued, as the
-/// `snowbridge_runtime_test_common` tests do, then runs `then`.
-///
-/// Those tests build their own externalities with no way to fund the accumulation account, so
-/// this composes the same public steps with the account funded.
+/// Queues a token transfer to Ethereum like the `snowbridge_runtime_test_common` tests, which
+/// can't fund the accumulation account, then runs `then`.
 fn transfer_token_to_ethereum_is_queued(then: impl FnOnce()) {
 	const RUNTIME_PARA_ID: u32 = 1013;
 	const ASSET_HUB_PARA_ID: u32 = 1000;
@@ -110,7 +107,7 @@ fn transfer_token_to_ethereum_is_queued(then: impl FnOnce()) {
 					H160::random(),
 					DefaultBridgeHubEthereumBaseFee::get(),
 				);
-			assert!(outcome.ensure_complete().is_ok(), "{outcome:?}");
+			assert!(matches!(outcome, Outcome::Complete { .. }), "{outcome:?}");
 			assert!(frame_system::Pallet::<Runtime>::events().into_iter().any(|record| matches!(
 				record.event,
 				RuntimeEvent::EthereumOutboundQueue(

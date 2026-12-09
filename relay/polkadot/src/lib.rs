@@ -548,9 +548,8 @@ type DealWithFeesAccumulate = pallet_accumulate_and_forward::DealWithFeesSplit<
 
 /// Splits XCM execution fees the same way as transaction fees.
 ///
-/// TODO: remove once `DealWithFeesSplit` handles a single payment upstream and use
-/// `DealWithFeesAccumulate` as the trader's handler. The XCM trader hands its fee over with
-/// `on_unbalanced`, which `DealWithFeesSplit` leaves to the trait default that drops the funds.
+/// TODO: remove once `DealWithFeesSplit` handles single payments upstream; its default
+/// `on_unbalanced` burns the XCM trader's fee.
 pub struct DealWithXcmFeesAccumulate;
 
 impl
@@ -1993,9 +1992,8 @@ pub mod migrations {
 		#[cfg(feature = "try-runtime")]
 		fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
 			use frame_support::traits::fungible::Inspect;
-			// `on_initialize` still pays approved proposals and bounties from the pot every spend
-			// period, so draining it is only safe if nothing is waiting to be paid. Treasury and
-			// bounty calls are filtered since AHM, so nothing new can be approved.
+			// `on_initialize` still pays approvals from the pot, so none may be pending. Treasury
+			// and bounty calls are filtered since AHM.
 			frame_support::ensure!(
 				pallet_treasury::Approvals::<Runtime>::get().is_empty(),
 				"the legacy treasury has approved proposals waiting to be paid"

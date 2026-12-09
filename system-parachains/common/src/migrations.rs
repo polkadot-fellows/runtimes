@@ -29,12 +29,8 @@ use sp_runtime::traits::Zero;
 
 const LOG_TARGET: &str = "runtime::drain-account";
 
-/// Moves the reducible balance of `Source` to `Destination`, keeping the ED so the account is not
-/// reaped.
-///
-/// Used to sweep accounts that no longer receive funds, such as the legacy treasury accounts that
-/// collected XCM delivery fees before they went to the DAP. Idempotent: a no-op once `Source` is
-/// at the ED.
+/// Moves all but the ED of `Source` to `Destination`, e.g. to sweep the legacy treasury accounts
+/// to the DAP. Idempotent.
 pub struct DrainAccount<Runtime, Currency, Source, Destination>(
 	PhantomData<(Runtime, Currency, Source, Destination)>,
 );

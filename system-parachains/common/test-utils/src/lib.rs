@@ -293,10 +293,8 @@ where
 	assert_eq!(Balances::<Runtime>::total_issuance(), issuance_before + fee + tip);
 }
 
-/// The XCM trader of `XcmConfig` sends the execution fee it collects to the accumulation account.
-///
-/// Drives the trader the way the executor does: it buys weight with exactly the quoted fee, then
-/// is dropped, which hands the fee to its `OnUnbalanced` through `on_unbalanced`.
+/// The XCM trader of `XcmConfig` sends execution fees to the accumulation account. Drives it like
+/// the executor: buys weight with the quoted fee, then drops it.
 pub fn xcm_execution_fees_go_to_the_accumulation_account<Runtime, XcmConfig>(
 	fee_asset: xcm::latest::Location,
 ) where
