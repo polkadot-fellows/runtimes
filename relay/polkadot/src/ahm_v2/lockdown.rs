@@ -271,6 +271,7 @@ mod tests {
 		("Rc2Migrator", "set_manager"),
 		("Rc2Migrator", "set_limits"),
 		("Rc2Migrator", "set_max_ti_correction"),
+		("Rc2Migrator", "vote_manager_multisig"),
 	];
 
 	/// Calls the test below cannot build. It builds each call from zero bytes, and these take an
