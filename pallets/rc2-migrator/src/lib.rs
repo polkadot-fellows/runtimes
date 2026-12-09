@@ -1029,10 +1029,11 @@ pub mod pallet {
 						},
 					};
 					// TODO(ahm-v2): benchmark the HRMP stage rather than counting its operations.
-					// Two reads per record, a request, or a channel and its close request; the
-					// limits and the configuration; and each message sent.
+					// Four reads per record: the request or channel, its close request and the
+					// lifecycle of both paras; the limits and the configuration; and each
+					// message sent.
 					T::DbWeight::get()
-						.reads(u64::from(records).saturating_mul(2).saturating_add(2))
+						.reads(u64::from(records).saturating_mul(4).saturating_add(2))
 						.saturating_add(
 							T::DbWeight::get().reads_writes(3, 3).saturating_mul(messages),
 						)

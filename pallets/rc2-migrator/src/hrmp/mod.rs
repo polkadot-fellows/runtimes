@@ -29,6 +29,7 @@ use polkadot_parachain_primitives::primitives::{HrmpChannelId, IsSystem};
 use runtime_parachains::{
 	configuration, hrmp,
 	hrmp::deposits::{ChannelDepositProvider, DepositChangeRequest, DepositChangeResponse},
+	paras,
 };
 use scale_info::TypeInfo;
 use sp_runtime::DispatchError;
@@ -51,7 +52,7 @@ pub enum HrmpKey {
 pub struct BlockHrmpChannels {
 	/// The records whose deposits the Coretime chain is to hold.
 	pub channels: Vec<PortableHrmpChannelRecord>,
-	/// The records read, a request, or a channel and its close request, for the block's weight.
+	/// The open requests and channels read, for the block's weight.
 	pub records: u32,
 	/// Where the next block continues from; `None` once every record has been visited.
 	pub last_key: Option<HrmpKey>,
@@ -84,7 +85,11 @@ impl<T: Config> HrmpMigrator<T> {
 			.map(|(id, request)| {
 				let recipient =
 					if Self::recipient_reserved(&id, &request) { recipient_deposit } else { 0 };
-				let record = Self::record(&id, request.sender_deposit, recipient);
+				let record = if Self::is_closing(&id) {
+					None
+				} else {
+					Self::record(&id, request.sender_deposit, recipient)
+				};
 				(HrmpKey::Request(id), record)
 			})
 			.chain(channels.map(|(id, channel)| {
@@ -121,10 +126,14 @@ impl<T: Config> HrmpMigrator<T> {
 		request.confirmed && !system
 	}
 
-	/// Whether `id` closes at the next session boundary, after the migration. Its deposits are
-	/// refunded by the accounts stage.
+	/// Whether the channel or open request `id` ends at a coming session boundary, giving its
+	/// deposits back: the channel has a pending close request, or one of the paras is being
+	/// offboarded, which closes its channels and removes its open requests. The accounts stage
+	/// refunds the deposits, so that they are given back whichever comes first.
 	pub fn is_closing(id: &HrmpChannelId) -> bool {
-		hrmp::HrmpCloseChannelRequests::<T>::contains_key(id)
+		hrmp::HrmpCloseChannelRequests::<T>::contains_key(id) ||
+			paras::Pallet::<T>::is_offboarding(id.sender) ||
+			paras::Pallet::<T>::is_offboarding(id.recipient)
 	}
 
 	/// The record of `id`'s deposits, unless neither side pays anything.

@@ -34,7 +34,7 @@ use frame_support::{
 };
 use migrator_types::{sibling_account, ChannelId, DepositKey, DepositSide};
 use pallet_rc2_migrator::{accounts::AccountsMigrator, hrmp::HrmpMigrator, ExpectedReserves};
-use runtime_parachains::{configuration, hrmp};
+use runtime_parachains::{configuration, hrmp, paras};
 use sp_runtime::{traits::AccountIdConversion, AccountId32};
 use std::collections::BTreeMap;
 
@@ -63,8 +63,8 @@ impl ParaDeposits {
 #[derive(Clone, Debug)]
 pub struct RcHrmpPre {
 	/// What each side of each channel and open request pays, by the Relay Chain's records. A side
-	/// that pays nothing has no entry, nor has a channel about to close: the accounts stage
-	/// refunds its deposits.
+	/// that pays nothing has no entry, nor has a channel or open request that is about to end:
+	/// the accounts stage refunds its deposits.
 	pub deposits: BTreeMap<DepositKey, u128>,
 	/// The same per para that pays, its sides together.
 	pub paras: BTreeMap<u32, u128>,
@@ -93,6 +93,15 @@ fn deposit_key(id: &HrmpChannelId, side: DepositSide) -> DepositKey {
 	DepositKey { channel, side }
 }
 
+/// Whether `hrmp` gives the deposits of the channel or open request `id` back at a coming
+/// session: the channel has a pending close request, or one of the paras is being offboarded,
+/// which closes its channels and removes its open requests. The accounts stage refunds them.
+fn given_back(id: &HrmpChannelId) -> bool {
+	hrmp::HrmpCloseChannelRequests::<Rc>::contains_key(id) ||
+		paras::Pallet::<Rc>::is_offboarding(id.sender) ||
+		paras::Pallet::<Rc>::is_offboarding(id.recipient)
+}
+
 /// What each side pays by the Relay Chain's records, read from the records themselves rather
 /// than through the stage.
 fn recorded_deposits() -> (BTreeMap<DepositKey, u128>, u32) {
@@ -104,17 +113,19 @@ fn recorded_deposits() -> (BTreeMap<DepositKey, u128>, u32) {
 	let recipient_deposit = configuration::ActiveConfig::<Rc>::get().hrmp_recipient_deposit;
 	for (id, request) in hrmp::HrmpOpenChannelRequests::<Rc>::iter() {
 		records += 1;
+		if given_back(&id) {
+			continue;
+		}
 		sides.push((deposit_key(&id, DepositSide::Sender), request.sender_deposit));
 		if HrmpMigrator::<Rc>::recipient_reserved(&id, &request) {
 			sides.push((deposit_key(&id, DepositSide::Recipient), recipient_deposit));
 		}
 	}
 
-	// A channel records both. One about to close gives them back, and the accounts stage
-	// refunds them.
+	// A channel records both.
 	for (id, channel) in hrmp::HrmpChannels::<Rc>::iter() {
 		records += 1;
-		if hrmp::HrmpCloseChannelRequests::<Rc>::contains_key(&id) {
+		if given_back(&id) {
 			continue;
 		}
 		sides.push((deposit_key(&id, DepositSide::Sender), channel.sender_deposit));

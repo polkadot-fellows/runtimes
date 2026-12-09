@@ -631,6 +631,28 @@ pub fn open_channel(sender: u32, recipient: u32, sender_deposit: u128, recipient
 	);
 }
 
+/// Register `para` and schedule its offboarding, as `Registrar::deregister` leaves it until the
+/// session it is offboarded at, two sessions later.
+pub fn start_offboarding(para: u32) {
+	use frame_support::traits::BuildGenesisConfig;
+
+	// A para is only live from genesis or after two sessions; the mock runs no session.
+	paras::GenesisConfig::<Test> {
+		paras: vec![(
+			para.into(),
+			paras::ParaGenesisArgs {
+				genesis_head: vec![1].into(),
+				validation_code: vec![1].into(),
+				para_kind: paras::ParaKind::Parathread,
+			},
+		)],
+		..Default::default()
+	}
+	.build();
+	runtime_parachains::schedule_para_cleanup::<Test>(para.into()).expect("the para is live");
+	assert!(paras::Pallet::<Test>::is_offboarding(para.into()));
+}
+
 /// A pending request to close a channel, as `hrmp_close_channel` leaves it until the next
 /// session.
 pub fn request_close(sender: u32, recipient: u32) {

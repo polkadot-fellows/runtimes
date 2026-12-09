@@ -8,7 +8,8 @@ The `HrmpOngoing` blocks walk the open requests, then the channels, from a curso
 |------|------|
 | Open request (`HrmpOpenChannelRequests`) | The sender's recorded deposit, and once confirmed the recipient's: the configured value, unless a system para is involved. |
 | Open channel (`HrmpChannels`) | Each side's recorded deposit; a system para's is zero. |
-| Channel with a pending close request, or where neither side pays | Nothing: the accounts stage refunded the former's deposits. |
+| Channel with a pending close request, or channel or open request of a para being offboarded | Nothing: the accounts stage refunded its deposits. |
+| Channel or open request where neither side pays | Nothing. |
 
 The amounts are the ones the accounts stage indexed the reserves with, so the `HrmpDeposit` holds cover them.
 

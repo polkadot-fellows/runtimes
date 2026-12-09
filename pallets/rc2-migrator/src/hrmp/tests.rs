@@ -320,6 +320,67 @@ fn the_accounts_stage_holds_what_the_hrmp_stage_sends() {
 	});
 }
 
+/// A para that `Registrar::deregister` is offboarding.
+const LEAVING: u32 = 2020;
+
+/// A para being offboarded gives back the deposits of its channels and open requests at the
+/// session it leaves at, its own and the other side's. So they are refunded rather than sent.
+#[test]
+fn what_an_offboarding_para_gives_back_is_refunded_and_not_sent() {
+	new_test_ext().execute_with(|| {
+		// GIVEN a channel that stays, and a para being offboarded with a channel in each
+		// direction, an open request it made and one it confirmed.
+		open_channel(SENDER, RECIPIENT, SENDER_DEPOSIT, RECIPIENT_DEPOSIT);
+		open_channel(SENDER, LEAVING, SENDER_DEPOSIT, RECIPIENT_DEPOSIT);
+		open_channel(LEAVING, RECIPIENT, SENDER_DEPOSIT, RECIPIENT_DEPOSIT);
+		open_request(LEAVING, SENDER, REQUEST_DEPOSIT);
+		open_request(RECIPIENT, LEAVING, REQUEST_DEPOSIT);
+		accept_request(RECIPIENT, LEAVING);
+		start_offboarding(LEAVING);
+
+		// THEN the HRMP stage sends the channel that stays only.
+		assert_eq!(
+			all_deposits(),
+			vec![record(SENDER, RECIPIENT, SENDER_DEPOSIT, RECIPIENT_DEPOSIT)]
+		);
+
+		// AND the accounts stage holds what is sent for each para, and refunds the rest: the
+		// deposits of the para that leaves, and those the others paid for their channels and
+		// requests with it.
+		crate::accounts::AccountsMigrator::<Test>::init();
+		let expected = |para| ExpectedReserves::<Test>::get(child_sov(para));
+		assert_eq!(
+			(expected(SENDER).hrmp, expected(SENDER).refund),
+			(SENDER_DEPOSIT, SENDER_DEPOSIT)
+		);
+		assert_eq!(
+			(expected(RECIPIENT).hrmp, expected(RECIPIENT).refund),
+			(RECIPIENT_DEPOSIT, RECIPIENT_DEPOSIT + REQUEST_DEPOSIT)
+		);
+		assert_eq!(
+			(expected(LEAVING).hrmp, expected(LEAVING).refund),
+			(0, RECIPIENT_DEPOSIT + SENDER_DEPOSIT + REQUEST_DEPOSIT + HRMP_RECIPIENT_DEPOSIT)
+		);
+	});
+}
+
+/// The HRMP stage reads an open request of an offboarding para without sending it, and goes on.
+#[test]
+fn hrmp_stage_skips_the_requests_of_an_offboarding_para() {
+	new_test_ext().execute_with(|| {
+		// GIVEN an open request of a para being offboarded, and one that stays.
+		open_request(LEAVING, SENDER, REQUEST_DEPOSIT);
+		open_request(SENDER, RECIPIENT, REQUEST_DEPOSIT);
+		start_offboarding(LEAVING);
+
+		// WHEN the stage runs. THEN only the request that stays is sent, and the stage ends.
+		RcMigrationStage::<Test>::put(Stage::HrmpInit);
+		run_blocks(2);
+		assert_stage(Stage::HrmpDone);
+		assert_eq!(sent_deposits(), vec![vec![record(SENDER, RECIPIENT, REQUEST_DEPOSIT, 0)]]);
+	});
+}
+
 /// The deposit provider the `hrmp` pallet is configured with.
 type DepositProvider = <Test as hrmp::Config>::DepositProvider;
 

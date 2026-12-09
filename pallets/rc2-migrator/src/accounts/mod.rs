@@ -166,8 +166,9 @@ impl<T: Config> AccountsMigrator<T> {
 			records += 1;
 		}
 
-		// HRMP channel deposits, reserved on both sovereigns. A channel about to close returns
-		// them, so they are refunded.
+		// HRMP channel deposits, reserved on both sovereigns. A channel about to close, on
+		// request or because one of its paras is being offboarded, returns them, so they are
+		// refunded.
 		for (id, channel) in hrmp::HrmpChannels::<T>::iter() {
 			let kind = if HrmpMigrator::<T>::is_closing(&id) {
 				DepositKind::Refund
@@ -185,20 +186,18 @@ impl<T: Config> AccountsMigrator<T> {
 
 		// HRMP open-request deposits. The recipient's is reserved on acceptance at the active
 		// configuration's value and only recorded once the channel opens; zero when either side
-		// is a system chain.
+		// is a system chain. A request of a para being offboarded is removed with it and returns
+		// them, so they are refunded.
 		let recipient_deposit = configuration::ActiveConfig::<T>::get().hrmp_recipient_deposit;
 		for (id, request) in hrmp::HrmpOpenChannelRequests::<T>::iter() {
-			Self::add_expected(
-				id.sender.into_account_truncating(),
-				DepositKind::Hrmp,
-				request.sender_deposit,
-			);
+			let kind = if HrmpMigrator::<T>::is_closing(&id) {
+				DepositKind::Refund
+			} else {
+				DepositKind::Hrmp
+			};
+			Self::add_expected(id.sender.into_account_truncating(), kind, request.sender_deposit);
 			if HrmpMigrator::<T>::recipient_reserved(&id, &request) {
-				Self::add_expected(
-					id.recipient.into_account_truncating(),
-					DepositKind::Hrmp,
-					recipient_deposit,
-				);
+				Self::add_expected(id.recipient.into_account_truncating(), kind, recipient_deposit);
 			}
 			records += 1;
 		}
