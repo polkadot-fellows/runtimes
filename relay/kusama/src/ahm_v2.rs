@@ -42,6 +42,12 @@ use sp_runtime::traits::AccountIdConversion;
 parameter_types! {
 	pub const AhParaId: u32 = ASSET_HUB_ID;
 	pub const CtFreeBuffer: u128 = UNITS;
+	// TODO(ahm-v2): the members, once named. Empty means only root and the manager can act.
+	pub MigrationMultisigMembers: Vec<AccountId> = Vec::new();
+	pub const MigrationMultisigThreshold: u32 = 3;
+	pub const MigrationMultisigMaxVotesPerRound: u32 = 5;
+	/// Differs from Polkadot's, so a vote signed for one network is not valid on the other.
+	pub const MigrationMultisigStartRound: u32 = 200;
 	/// The treasury on Asset Hub.
 	pub SweepBeneficiary: AccountId = TreasuryPalletId::get().into_account_truncating();
 }
@@ -75,6 +81,10 @@ impl pallet_rc2_migrator::Config for Runtime {
 	type TimeProvider = Timestamp;
 	type CtOrigin = EnsureXcm<Equals<Broker>>;
 	type AdminOrigin = EnsureRoot<AccountId>;
+	type MultisigMembers = MigrationMultisigMembers;
+	type MultisigThreshold = MigrationMultisigThreshold;
+	type MultisigMaxVotesPerRound = MigrationMultisigMaxVotesPerRound;
+	type MultisigStartRound = MigrationMultisigStartRound;
 	type PreMigrationCalls = frame_support::traits::Everything;
 	type IntraMigrationCalls = lockdown::CallsEnabledDuringMigration;
 	type PostMigrationCalls = lockdown::CallsEnabledAfterMigration;
