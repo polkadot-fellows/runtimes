@@ -22,6 +22,7 @@ use asset_hub_kusama_runtime::{
 };
 use asset_test_utils::ExtBuilder;
 use assets_common::AssetIdForTrustBackedAssetsConvert;
+use authority_discovery_primitives::AuthorityId as AuthorityDiscoveryId;
 use frame_support::{
 	assert_ok,
 	traits::{
@@ -54,7 +55,12 @@ fn test_buy_and_refund_weight_with_native() {
 		.with_session_keys(vec![(
 			AccountId::from(ALICE),
 			AccountId::from(ALICE),
-			SessionKeys { aura: AuraId::from(sp_core::sr25519::Public::from_raw(ALICE)) },
+			SessionKeys {
+				aura: AuraId::from(sp_core::sr25519::Public::from_raw(ALICE)),
+				authority_discovery: AuthorityDiscoveryId::from(
+					sp_core::sr25519::Public::from_raw(ALICE),
+				),
+			},
 		)])
 		.build()
 		.execute_with(|| {
@@ -118,7 +124,12 @@ fn test_buy_and_refund_weight_with_swap_local_asset_xcm_trader() {
 		.with_session_keys(vec![(
 			AccountId::from(ALICE),
 			AccountId::from(ALICE),
-			SessionKeys { aura: AuraId::from(sp_core::sr25519::Public::from_raw(ALICE)) },
+			SessionKeys {
+				aura: AuraId::from(sp_core::sr25519::Public::from_raw(ALICE)),
+				authority_discovery: AuthorityDiscoveryId::from(
+					sp_core::sr25519::Public::from_raw(ALICE),
+				),
+			},
 		)])
 		.build()
 		.execute_with(|| {
@@ -224,7 +235,12 @@ fn test_buy_and_refund_weight_with_swap_foreign_asset_xcm_trader() {
 		.with_session_keys(vec![(
 			AccountId::from(ALICE),
 			AccountId::from(ALICE),
-			SessionKeys { aura: AuraId::from(sp_core::sr25519::Public::from_raw(ALICE)) },
+			SessionKeys {
+				aura: AuraId::from(sp_core::sr25519::Public::from_raw(ALICE)),
+				authority_discovery: AuthorityDiscoveryId::from(
+					sp_core::sr25519::Public::from_raw(ALICE),
+				),
+			},
 		)])
 		.build()
 		.execute_with(|| {

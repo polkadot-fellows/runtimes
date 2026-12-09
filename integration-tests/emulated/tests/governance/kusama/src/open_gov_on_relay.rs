@@ -66,7 +66,7 @@ fn relaychain_can_authorize_upgrade_for_itself() {
 	});
 
 	// Err - when dispatch wrong origin
-	assert_err!(
+	assert_err_ignore_postinfo!(
 		dispatch_whitelisted_call_with_preimage::<Kusama>(
 			authorize_upgrade.clone(),
 			invalid_origin
@@ -161,7 +161,7 @@ fn relaychain_can_authorize_upgrade_for_system_chains() {
 	});
 
 	// Err - when dispatch wrong origin
-	assert_err!(
+	assert_err_ignore_postinfo!(
 		dispatch_whitelisted_call_with_preimage::<Kusama>(
 			authorize_upgrade.clone(),
 			invalid_origin

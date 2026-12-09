@@ -21,3 +21,4 @@ mod governance;
 mod individuality;
 mod storage;
 mod teleport;
+mod validator_collators;

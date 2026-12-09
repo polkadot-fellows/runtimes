@@ -10,6 +10,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - Asset Hub Polkadot: add the `dotns_maintenance` OpenGov track for the maintenance of dotNS operational values ([#1350](https://github.com/polkadot-fellows/runtimes/pull/1350)).
 
+## [2.7.1] 06.12.2026
+
+### Added
+
+- Asset Hub, People and Bulletin Polkadot: validators can collate on these chains and earn era points for it. Collation stays off until governance sets the collator caps and the points per block and turns on the `ValidatorCollation` switch on Asset Hub. Collator selection's kick threshold stays one session until then, and grows with the collator cap. Aura's `MaxAuthorities` drops from 100_000 to 600, so a header carrying the authorities fits the relay chain's head data limit ([#1395](https://github.com/polkadot-fellows/runtimes/pull/1395)).
+- Asset Hub Polkadot and Kusama, People Polkadot and Kusama, Bulletin Polkadot: enable collator authority discovery. Adds `pallet-authority-discovery`, the `AuthorityDiscoveryApi` runtime API and an `authority_discovery` session key. A migration gives every collator a placeholder key derived from its Aura key (`blake2_256(aura)`). **After the upgrade, every collator on these chains must call `session.set_keys` with its authority-discovery key.** Until then the collator keeps its current connectivity but is not part of the authority-discovery mesh. A collator that still has the placeholder in `session.nextKeys(<account>)` has not rotated yet. Aura's `MaxAuthorities` also drops from 100_000 to 600 on Asset Hub Kusama and People Kusama ([#1403](https://github.com/polkadot-fellows/runtimes/pull/1403), [SDK #12489](https://github.com/paritytech/polkadot-sdk/pull/12489)).
+
+### Changed
+
+- Asset Hub Polkadot and Kusama: the deposit for setting validator session keys through `StakingRcClient::set_keys` rises from about 60.1 to 80.1 DOT and from about 2.0 to 2.67 KSM, because it is derived from Asset Hub's own session keys, which gain the authority-discovery key. A validator that sets keys again after the upgrade has the difference held, and the call fails if the account cannot cover it ([#1403](https://github.com/polkadot-fellows/runtimes/pull/1403)).
+- All runtimes: seven `polkadot-sdk` crates are taken from a patched `stable2611` branch.
+
+### Fixed
+
+- Polkadot & Kusama: a migration removes the downward message queues and queue heads that were left behind for paras that no longer exist, because DMP accepted messages for paras without a head before [paritytech/polkadot-sdk#6604](https://github.com/paritytech/polkadot-sdk/pull/6604). Paras that have a head again by the time of the upgrade are skipped ([#1302](https://github.com/polkadot-fellows/runtimes/pull/1302), [#513](https://github.com/polkadot-fellows/runtimes/issues/513)).
+
 ## [2.7.0] 30.11.2026
 
 ### Changed

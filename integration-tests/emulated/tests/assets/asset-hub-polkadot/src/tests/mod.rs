@@ -29,6 +29,7 @@ mod teleport;
 mod transact;
 mod transfer_assets_validation;
 mod treasury;
+mod validator_collators;
 mod xcm_fee_estimation;
 
 #[macro_export]
