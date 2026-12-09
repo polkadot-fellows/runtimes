@@ -265,14 +265,17 @@ parameter_types! {
 }
 
 parameter_types! {
+	pub const MinUsernameLength: u32 = 6;
 	pub const PersonAuthDuration: u32 = 2 * 24 * 60 * 60; // 2 days
 	pub const MinPersonAuthUpdateInterval: u32 = 24 * 60 * 60; // 1 day
+	pub const MaxReservationQueueLength: u32 = 10;
 }
 
 impl indiv_pallet_resources::Config for Runtime {
 	type WeightInfo = weights::indiv_pallet_resources::WeightInfo<Runtime>;
 	type Suffix = NetworkSuffix;
 	type MemberService = Members;
+	type MinUsernameLength = MinUsernameLength;
 	type PersonAuthDuration = PersonAuthDuration;
 	type AccountsApiAllowance = crate::parameters::AccountsApiAllowance;
 	type StmtStoreSlotsPerPeriod = crate::parameters::StmtStoreSlotsPerPeriod;
@@ -292,6 +295,8 @@ impl indiv_pallet_resources::Config for Runtime {
 	type OnStmtStoreSlotCleared = ClearStmtStoreHolderUsage;
 	type LitePersonStatementLimit = crate::parameters::LitePersonStatementLimit;
 	type PersonStatementLimit = crate::parameters::PersonStatementLimit;
+	type MaxReservationQueueLength = MaxReservationQueueLength;
+	type ManagerOrigin = RootOrTechnicalMaintenance;
 	type LongTermStoragePeriodDuration = ConstU32<{ 14 * 24 * 60 * 60 }>; // 2 weeks
 																	   // Long-term storage grace window, kept smaller than the storage period.
 	type LongTermStorageGraceWindow = ConstU32<{ 60 * 60 }>; // 1 hour

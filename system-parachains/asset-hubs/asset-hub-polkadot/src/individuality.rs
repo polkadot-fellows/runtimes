@@ -394,6 +394,8 @@ impl indiv_pallet_scarcity::Config for Runtime {
 	// The accounts `pallet-revive` holds a contract for may hold any number of instances, so a
 	// game contract can keep several players' stakes.
 	type ContractAccounts = ScarcityContractAccounts;
+	#[cfg(feature = "runtime-benchmarks")]
+	type BenchmarkHelper = benchmark_utils::ScarcityBenchmarkHelper;
 }
 
 /// Answers Scarcity's `ContractAccounts` from `pallet-revive`: an account is a contract while code
@@ -1145,6 +1147,16 @@ pub mod benchmark_utils {
 
 		fn set_time(seconds: u64) {
 			pallet_timestamp::Now::<Runtime>::put(seconds.saturating_mul(1_000));
+		}
+	}
+
+	/// Sets the clock that Scarcity's benchmarks read through `UnixTime`.
+	pub struct ScarcityBenchmarkHelper;
+	impl indiv_pallet_scarcity::BenchmarkHelper for ScarcityBenchmarkHelper {
+		fn set_unix_time(secs: u64) {
+			// `pallet_timestamp` holds the clock in milliseconds, and its `set` is an inherent, so
+			// this writes the value straight to storage.
+			pallet_timestamp::Now::<Runtime>::put(secs.saturating_mul(1_000));
 		}
 	}
 

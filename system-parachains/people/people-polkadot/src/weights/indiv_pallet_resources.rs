@@ -52,44 +52,86 @@ use core::marker::PhantomData;
 pub struct WeightInfo<T>(PhantomData<T>);
 impl<T: frame_system::Config> indiv_pallet_resources::WeightInfo for WeightInfo<T> {
 	/// Storage: `Resources::Consumers` (r:1 w:1)
-	/// Proof: `Resources::Consumers` (`max_values`: None, `max_size`: Some(163), added: 2638, mode: `MaxEncodedLen`)
+	/// Proof: `Resources::Consumers` (`max_values`: None, `max_size`: Some(222), added: 2697, mode: `MaxEncodedLen`)
+	/// Storage: `Resources::UsernameOwnerOf` (r:2 w:1)
+	/// Proof: `Resources::UsernameOwnerOf` (`max_values`: None, `max_size`: Some(81), added: 2556, mode: `MaxEncodedLen`)
+	/// Storage: `Resources::ReservationOf` (r:1 w:1)
+	/// Proof: `Resources::ReservationOf` (`max_values`: None, `max_size`: Some(81), added: 2556, mode: `MaxEncodedLen`)
+	/// Storage: `Resources::UsernameReservationQueue` (r:1 w:1)
+	/// Proof: `Resources::UsernameReservationQueue` (`max_values`: None, `max_size`: Some(450), added: 2925, mode: `MaxEncodedLen`)
+	/// Storage: `Timestamp::Now` (r:1 w:0)
+	/// Proof: `Timestamp::Now` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `MaxEncodedLen`)
+	/// Storage: `System::Account` (r:1 w:1)
+	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `MaxEncodedLen`)
 	/// Storage: `Parameters::Parameters` (r:1 w:0)
 	/// Proof: `Parameters::Parameters` (`max_values`: None, `max_size`: Some(622), added: 3097, mode: `MaxEncodedLen`)
 	/// Storage: UNKNOWN KEY `0x3a73746174656d656e745f616c6c6f77616e63653a22e18c5ed5846cada3ffa7` (r:1 w:1)
 	/// Proof: UNKNOWN KEY `0x3a73746174656d656e745f616c6c6f77616e63653a22e18c5ed5846cada3ffa7` (r:1 w:1)
-	/// Storage: `System::Account` (r:1 w:1)
-	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `MaxEncodedLen`)
 	fn register_lite_person() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `7`
-		//  Estimated: `4087`
-		// Minimum execution time: 13_403_000 picoseconds.
-		Weight::from_parts(14_809_000, 0)
-			.saturating_add(Weight::from_parts(0, 4087))
-			.saturating_add(T::DbWeight::get().reads(4))
-			.saturating_add(T::DbWeight::get().writes(3))
+		//  Measured:  `720`
+		//  Estimated: `6102`
+		// Minimum execution time: 36_341_000 picoseconds.
+		Weight::from_parts(39_500_000, 0)
+			.saturating_add(Weight::from_parts(0, 6102))
+			.saturating_add(T::DbWeight::get().reads(9))
+			.saturating_add(T::DbWeight::get().writes(6))
 	}
 	/// Storage: `NetworkSuffix::NetworkSuffix` (r:1 w:0)
 	/// Proof: `NetworkSuffix::NetworkSuffix` (`max_values`: Some(1), `max_size`: Some(17), added: 512, mode: `MaxEncodedLen`)
 	/// Storage: `Resources::AccountOfAlias` (r:1 w:1)
 	/// Proof: `Resources::AccountOfAlias` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `MaxEncodedLen`)
+	/// Storage: `Resources::UsernameOwnerOf` (r:1 w:1)
+	/// Proof: `Resources::UsernameOwnerOf` (`max_values`: None, `max_size`: Some(81), added: 2556, mode: `MaxEncodedLen`)
+	/// Storage: `Resources::UsernameReservationQueue` (r:2 w:1)
+	/// Proof: `Resources::UsernameReservationQueue` (`max_values`: None, `max_size`: Some(450), added: 2925, mode: `MaxEncodedLen`)
+	/// Storage: `Resources::ReservationOf` (r:1 w:1)
+	/// Proof: `Resources::ReservationOf` (`max_values`: None, `max_size`: Some(81), added: 2556, mode: `MaxEncodedLen`)
 	/// Storage: `Resources::Consumers` (r:1 w:1)
-	/// Proof: `Resources::Consumers` (`max_values`: None, `max_size`: Some(163), added: 2638, mode: `MaxEncodedLen`)
+	/// Proof: `Resources::Consumers` (`max_values`: None, `max_size`: Some(222), added: 2697, mode: `MaxEncodedLen`)
 	/// Storage: `Timestamp::Now` (r:1 w:0)
 	/// Proof: `Timestamp::Now` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `MaxEncodedLen`)
-	/// Storage: `Parameters::Parameters` (r:1 w:0)
+	/// Storage: `Parameters::Parameters` (r:2 w:0)
 	/// Proof: `Parameters::Parameters` (`max_values`: None, `max_size`: Some(622), added: 3097, mode: `MaxEncodedLen`)
 	/// Storage: UNKNOWN KEY `0x3a73746174656d656e745f616c6c6f77616e63653a8a88e3dd7409f195fd52db` (r:1 w:1)
 	/// Proof: UNKNOWN KEY `0x3a73746174656d656e745f616c6c6f77616e63653a8a88e3dd7409f195fd52db` (r:1 w:1)
-	fn register_person() -> Weight {
+	fn register_person_standalone() -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `307`
-		//  Estimated: `4087`
-		// Minimum execution time: 55_632_000 picoseconds.
-		Weight::from_parts(57_877_000, 0)
-			.saturating_add(Weight::from_parts(0, 4087))
-			.saturating_add(T::DbWeight::get().reads(6))
-			.saturating_add(T::DbWeight::get().writes(3))
+		//  Measured:  `1147`
+		//  Estimated: `7184`
+		// Minimum execution time: 85_670_000 picoseconds.
+		Weight::from_parts(89_781_000, 0)
+			.saturating_add(Weight::from_parts(0, 7184))
+			.saturating_add(T::DbWeight::get().reads(11))
+			.saturating_add(T::DbWeight::get().writes(6))
+	}
+	/// Storage: `NetworkSuffix::NetworkSuffix` (r:1 w:0)
+	/// Proof: `NetworkSuffix::NetworkSuffix` (`max_values`: Some(1), `max_size`: Some(17), added: 512, mode: `MaxEncodedLen`)
+	/// Storage: `Resources::AccountOfAlias` (r:1 w:1)
+	/// Proof: `Resources::AccountOfAlias` (`max_values`: None, `max_size`: Some(80), added: 2555, mode: `MaxEncodedLen`)
+	/// Storage: `Resources::UsernameReservationQueue` (r:1 w:1)
+	/// Proof: `Resources::UsernameReservationQueue` (`max_values`: None, `max_size`: Some(450), added: 2925, mode: `MaxEncodedLen`)
+	/// Storage: `Resources::Consumers` (r:1 w:1)
+	/// Proof: `Resources::Consumers` (`max_values`: None, `max_size`: Some(222), added: 2697, mode: `MaxEncodedLen`)
+	/// Storage: `Timestamp::Now` (r:1 w:0)
+	/// Proof: `Timestamp::Now` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `MaxEncodedLen`)
+	/// Storage: `Parameters::Parameters` (r:2 w:0)
+	/// Proof: `Parameters::Parameters` (`max_values`: None, `max_size`: Some(622), added: 3097, mode: `MaxEncodedLen`)
+	/// Storage: UNKNOWN KEY `0x3a73746174656d656e745f616c6c6f77616e63653a8a88e3dd7409f195fd52db` (r:1 w:1)
+	/// Proof: UNKNOWN KEY `0x3a73746174656d656e745f616c6c6f77616e63653a8a88e3dd7409f195fd52db` (r:1 w:1)
+	/// Storage: `Resources::UsernameOwnerOf` (r:0 w:1)
+	/// Proof: `Resources::UsernameOwnerOf` (`max_values`: None, `max_size`: Some(81), added: 2556, mode: `MaxEncodedLen`)
+	/// Storage: `Resources::ReservationOf` (r:0 w:10)
+	/// Proof: `Resources::ReservationOf` (`max_values`: None, `max_size`: Some(81), added: 2556, mode: `MaxEncodedLen`)
+	fn register_person_reservation() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `839`
+		//  Estimated: `7184`
+		// Minimum execution time: 87_280_000 picoseconds.
+		Weight::from_parts(91_870_000, 0)
+			.saturating_add(Weight::from_parts(0, 7184))
+			.saturating_add(T::DbWeight::get().reads(8))
+			.saturating_add(T::DbWeight::get().writes(15))
 	}
 	/// Storage: `NetworkSuffix::NetworkSuffix` (r:1 w:0)
 	/// Proof: `NetworkSuffix::NetworkSuffix` (`max_values`: Some(1), `max_size`: Some(17), added: 512, mode: `MaxEncodedLen`)
@@ -113,6 +155,35 @@ impl<T: frame_system::Config> indiv_pallet_resources::WeightInfo for WeightInfo<
 			.saturating_add(T::DbWeight::get().reads(6))
 			.saturating_add(T::DbWeight::get().writes(2))
 	}
+	/// Storage: `Resources::UsernameReservationQueue` (r:1 w:0)
+	/// Proof: `Resources::UsernameReservationQueue` (`max_values`: None, `max_size`: Some(450), added: 2925, mode: `MaxEncodedLen`)
+	/// Storage: `Timestamp::Now` (r:1 w:0)
+	/// Proof: `Timestamp::Now` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `MaxEncodedLen`)
+	/// Storage: `Resources::UsernameReservationDuration` (r:1 w:0)
+	/// Proof: `Resources::UsernameReservationDuration` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `MaxEncodedLen`)
+	fn validate_reservation_expiry() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `598`
+		//  Estimated: `3915`
+		// Minimum execution time: 8_650_000 picoseconds.
+		Weight::from_parts(9_360_000, 0)
+			.saturating_add(Weight::from_parts(0, 3915))
+			.saturating_add(T::DbWeight::get().reads(3))
+	}
+	/// Storage: `Resources::UsernameReservationQueue` (r:1 w:1)
+	/// Proof: `Resources::UsernameReservationQueue` (`max_values`: None, `max_size`: Some(450), added: 2925, mode: `MaxEncodedLen`)
+	/// Storage: `Resources::ReservationOf` (r:0 w:1)
+	/// Proof: `Resources::ReservationOf` (`max_values`: None, `max_size`: Some(81), added: 2556, mode: `MaxEncodedLen`)
+	fn remove_expired_username_reservation() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `524`
+		//  Estimated: `3915`
+		// Minimum execution time: 12_971_000 picoseconds.
+		Weight::from_parts(14_150_000, 0)
+			.saturating_add(Weight::from_parts(0, 3915))
+			.saturating_add(T::DbWeight::get().reads(1))
+			.saturating_add(T::DbWeight::get().writes(2))
+	}
 	/// Storage: `Resources::Consumers` (r:1 w:1)
 	/// Proof: `Resources::Consumers` (`max_values`: None, `max_size`: Some(163), added: 2638, mode: `MaxEncodedLen`)
 	fn update_identifier_key() -> Weight {
@@ -123,6 +194,17 @@ impl<T: frame_system::Config> indiv_pallet_resources::WeightInfo for WeightInfo<
 		Weight::from_parts(9_131_000, 0)
 			.saturating_add(Weight::from_parts(0, 3628))
 			.saturating_add(T::DbWeight::get().reads(1))
+			.saturating_add(T::DbWeight::get().writes(1))
+	}
+	/// Storage: `Resources::UsernameReservationDuration` (r:0 w:1)
+	/// Proof: `Resources::UsernameReservationDuration` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `MaxEncodedLen`)
+	fn set_username_reservation_duration() -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 3_651_000 picoseconds.
+		Weight::from_parts(4_180_000, 0)
+			.saturating_add(Weight::from_parts(0, 0))
 			.saturating_add(T::DbWeight::get().writes(1))
 	}
 	/// Storage: `Resources::Consumers` (r:1 w:1)
@@ -470,20 +552,6 @@ impl<T: frame_system::Config> indiv_pallet_resources::WeightInfo for WeightInfo<
 		Weight::from_parts(11_861_000, 0)
 			.saturating_add(Weight::from_parts(0, 6126))
 			.saturating_add(T::DbWeight::get().reads(4))
-			.saturating_add(T::DbWeight::get().writes(1))
-	}
-	/// Storage: UNKNOWN KEY `0x2111e0df19de9563b58301e5f7e007434e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
-	/// Proof: UNKNOWN KEY `0x2111e0df19de9563b58301e5f7e007434e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
-	/// Storage: UNKNOWN KEY `0x2111e0df19de9563b58301e5f7e007437ce70743c8809c2f1070935979d0d58a` (r:1 w:1)
-	/// Proof: UNKNOWN KEY `0x2111e0df19de9563b58301e5f7e007437ce70743c8809c2f1070935979d0d58a` (r:1 w:1)
-	fn migrate_username_entry_step() -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `148`
-		//  Estimated: `3613`
-		// Minimum execution time: 4_549_000 picoseconds.
-		Weight::from_parts(5_041_000, 0)
-			.saturating_add(Weight::from_parts(0, 3613))
-			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(1))
 	}
 	/// Storage: UNKNOWN KEY `0x2111e0df19de9563b58301e5f7e007434e7b9012096b41c4eb3aaf947f6ea429` (r:1 w:0)
