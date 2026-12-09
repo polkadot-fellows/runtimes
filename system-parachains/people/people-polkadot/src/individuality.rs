@@ -65,7 +65,10 @@ use polkadot_runtime_constants::system_parachain::ASSET_HUB_ID;
 use scale_info::TypeInfo;
 #[cfg(feature = "runtime-benchmarks")]
 use sp_runtime::MultiSignature;
-use sp_runtime::{traits::ConstI8, DispatchError, DispatchResult};
+use sp_runtime::{
+	traits::{AccountIdConversion, ConstI8},
+	DispatchError, DispatchResult,
+};
 use sp_statement_store::StatementAllowance;
 use system_parachains_constants::polkadot::{
 	consensus::elastic_scaling::{DAYS as PARA_DAYS, MINUTES as PARA_MINUTES},
@@ -703,6 +706,7 @@ parameter_types! {
 	/// first, and a person earns 6 credits a game from 13 games on.
 	pub DefaultTenureThresholds: BoundedVec<indiv_pallet_game::GamesAttended, MaxTenureThresholds> =
 		BoundedVec::truncate_from(vec![0, 1, 2, 4, 8, 13]);
+	pub GameAirdropSource: AccountId = PalletId(*b"pop/gads").into_account_truncating();
 }
 
 impl indiv_pallet_game::Config for Runtime {
@@ -745,7 +749,7 @@ impl indiv_pallet_game::Config for Runtime {
 	type AirdropAssetId = <Runtime as pallet_assets::Config>::AssetId;
 	type AirdropAssetBalance = Balance;
 	type Airdrop = Airdrop;
-	type AirdropSource = crate::parameters::GameAirdropSource;
+	type AirdropSource = GameAirdropSource;
 	#[cfg(feature = "runtime-benchmarks")]
 	type BenchmarkHelper = benchmark_utils::GamePalletBenchmarkHelper;
 }
