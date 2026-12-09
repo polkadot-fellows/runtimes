@@ -223,15 +223,20 @@ fn every_level_raises_the_pause_once() {
 }
 
 #[test]
-fn tracks_only_pause_groups() {
+fn tracks_can_pause_single_calls() {
 	test_ext().execute_with(|| {
-		let call = single_call("Balances", "transfer_allow_death");
-		for level in [BOT_LEVEL, FAST_LEVEL, WIDE_LEVEL] {
-			assert_noop!(KillSwitch::pause(track(level), call.clone()), DispatchError::BadOrigin);
-		}
-		assert_ok!(KillSwitch::pause(fellowship(), call));
+		// As targeted as possible: just the one call.
+		assert_ok!(KillSwitch::pause(track(BOT_LEVEL), single_call("Balances", "transfer_allow_death")));
 		assert!(is_filtered(balance_transfer()));
 		assert!(!is_filtered(asset_transfer()));
+
+		// But not a call whose group the Fellowship just lifted.
+		assert_ok!(KillSwitch::pause(track(FAST_LEVEL), transfers()));
+		assert_ok!(KillSwitch::unpause(fellowship(), transfers()));
+		assert_noop!(
+			KillSwitch::pause(track(BOT_LEVEL), single_call("Assets", "transfer")),
+			Error::<Runtime>::CoolingDown
+		);
 	});
 }
 

@@ -43,7 +43,8 @@ and `execute` is paused by three groups, but local DOT transfers keep working.
 A group only covers the calls in it. Liquidity calls can send assets to another account, so to
 stop all movement through the pools, pause `Swaps` and `AssetTransfers` together.
 
-The Fellowship and Root can also pause a single call on its own.
+Every level can also pause a single call on its own, which is the most targeted pause. A call
+counts the cooldowns of the groups it's in, so a group on cooldown can't be paused call by call.
 
 Some calls can never be paused: governance, the kill switch itself, XCM `send`, and calls that
 other system chains drive over XCM. The full list is `never_pausable_pallets()` in
@@ -65,13 +66,13 @@ Whitelisted Caller track, which takes about 2 days even under pressure (see belo
 
 Only governance can pause. Each origin is a level with its own limit:
 
-| Level | Who                                            | Pauses for | Can pause | Can lift          |
-| ----- | ---------------------------------------------- | ---------- | --------- | ----------------- |
-| 1     | the Fellowship's bots on Collectives           | 1 hour     | groups    | no                |
-| 2     | Fellowship fast track, about 15% of rank 3+    | 12 hours   | groups    | no                |
-| 3     | Fellowship fast track, about 45% of rank 3+    | 2 days     | groups    | no                |
-| 4     | the Fellowship (its voice from Collectives)    | 7 days     | anything  | up to level 4     |
-| 255   | Root                                           | until lifted | anything | anything        |
+| Level | Who                                            | Pauses for | Can lift          |
+| ----- | ---------------------------------------------- | ---------- | ----------------- |
+| 1     | the Fellowship's bots on Collectives           | 1 hour     | no                |
+| 2     | Fellowship fast track, about 15% of rank 3+    | 12 hours   | no                |
+| 3     | Fellowship fast track, about 45% of rank 3+    | 2 days     | no                |
+| 4     | the Fellowship (its voice from Collectives)    | 7 days     | up to level 4     |
+| 255   | Root                                           | until lifted | anything        |
 
 - **Raising.** A pause can only be taken over by a higher level, which moves its end to that
   level's limit from now, never earlier. So every level acts on a pause at most once, and nobody
