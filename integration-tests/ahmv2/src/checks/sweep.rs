@@ -37,6 +37,8 @@ pub struct RcSweepPre {
 	pub beneficiary: AccountId32,
 	/// What the accounts stage sends from Asset Hub's own sovereign here to the same beneficiary.
 	pub ah_sovereign_share: u128,
+	/// The dust Sweep Dust sends to the same beneficiary.
+	pub dust: u128,
 }
 
 fn total<T>(who: &AccountId32) -> u128
@@ -99,6 +101,7 @@ impl RcMigrationCheck for SweepChecker {
 			pots,
 			beneficiary: <Rc as pallet_rc2_migrator::Config>::SweepBeneficiary::get(),
 			ah_sovereign_share: ah_sovereign_share(),
+			dust: crate::checks::dust::expected_dust().to_beneficiary,
 		}
 	}
 
@@ -163,15 +166,17 @@ impl ParaMigrationCheck<AssetHubPara> for SweepChecker {
 		swept: &Self::RcPostPayload,
 		ah_pre: Self::PrePayload,
 	) {
-		// The beneficiary gains exactly the pots and Asset Hub's sovereign's share.
+		// The beneficiary gains exactly the pots, the dust sent to it, and Asset Hub's sovereign's
+		// share.
 		let arrived = total::<Ah>(&rc_pre.beneficiary)
 			.checked_sub(ah_pre)
 			.expect("the beneficiary did not shrink");
 		assert_eq!(
 			arrived,
-			swept + rc_pre.ah_sovereign_share,
-			"the beneficiary got something other than the {swept} swept and the {} from Asset \
-			 Hub's sovereign",
+			swept + rc_pre.dust + rc_pre.ah_sovereign_share,
+			"the beneficiary got something other than the {swept} swept, {} of dust and the {} \
+			 from Asset Hub's sovereign",
+			rc_pre.dust,
 			rc_pre.ah_sovereign_share
 		);
 
