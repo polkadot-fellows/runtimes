@@ -591,8 +591,9 @@ impl pallet_referenda::TracksInfo<Balance, BlockNumber> for TracksInfo {
 				id: tracks::KILL_SWITCH_BOTS,
 				info: pallet_referenda::TrackInfo {
 					name: s("kill switch bots"),
-					// Bots of different Fellows may open the same proposal at once, so leave room.
-					max_deciding: 30,
+					// Bots of different Fellows may open the same proposal at once, and a leaked bot
+					// key could open junk ones, so leave room for as many as can be queued.
+					max_deciding: 100,
 					decision_deposit: KILL_SWITCH_DECISION_DEPOSIT,
 					prepare_period: 0,
 					decision_period: HOURS,

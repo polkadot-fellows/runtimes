@@ -355,10 +355,26 @@ pub enum ProxyType {
 	/// Secretary proxy. Allows calls related to the Secretary collective
 	Secretary,
 	/// Can only vote on, open and place the decision deposit for Fellowship referenda of one
-	/// track. Meant for the kill switch bots: a Fellow points one at their bot, and a leaked bot
-	/// key can then only vote on that track.
+	/// track, and only open ones that send to Asset Hub. Meant for the kill switch bots: a Fellow
+	/// points one at their bot, so a leaked bot key can only act on that track, with that Fellow's
+	/// vote and deposits.
 	#[codec(index = 8)]
 	Track(fellowship::tracks::TrackId),
+}
+
+/// Whether a referendum proposal is a `PolkadotXcm::send` to Asset Hub, the only thing a kill
+/// switch track proposal needs. Only inline proposals count, so this doesn't need the preimage.
+fn sends_to_asset_hub(
+	proposal: &pallet_referenda::BoundedCallOf<Runtime, fellowship::FellowshipReferendaInstance>,
+) -> bool {
+	use codec::DecodeLimit;
+	let frame_support::traits::Bounded::Inline(bytes) = proposal else { return false };
+	// An inline call is at most 128 bytes, so this is cheap.
+	match RuntimeCall::decode_all_with_depth_limit(8, &mut &bytes[..]) {
+		Ok(RuntimeCall::PolkadotXcm(pallet_xcm::Call::send { dest, .. })) =>
+			Location::try_from(*dest) == Ok(xcm_config::AssetHubLocation::get()),
+		_ => false,
+	}
 }
 
 /// The track of an ongoing Fellowship referendum.
@@ -444,10 +460,12 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				) => fellowship_track_of(*poll) == Some(*track),
 				RuntimeCall::FellowshipReferenda(pallet_referenda::Call::submit {
 					proposal_origin,
+					proposal,
 					..
 				}) => {
 					use pallet_referenda::TracksInfo as _;
-					fellowship::tracks::TracksInfo::track_for(proposal_origin) == Ok(*track)
+					fellowship::tracks::TracksInfo::track_for(proposal_origin) == Ok(*track) &&
+						sends_to_asset_hub(proposal)
 				},
 				_ => false,
 			},
