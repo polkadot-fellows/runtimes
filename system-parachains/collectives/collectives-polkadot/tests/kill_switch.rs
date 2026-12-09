@@ -23,7 +23,7 @@ use collectives_polkadot_runtime::{
 		tracks::{constants as tracks, MinRankOfClass, TrackId, TracksInfo},
 		FellowshipCollectiveInstance, FellowshipReferendaInstance,
 	},
-	xcm_config::KillSwitchTracksToLocation,
+	xcm_config::{AssetHubLocation, KillSwitchTracksToLocation},
 	BuildStorage, OriginCaller, ProxyType, Runtime, RuntimeCall, RuntimeOrigin,
 };
 use frame_support::traits::{schedule::DispatchTime, Bounded, InstanceFilter};
@@ -83,13 +83,26 @@ fn place_decision_deposit(index: u32) -> RuntimeCall {
 	RuntimeCall::FellowshipReferenda(pallet_referenda::Call::place_decision_deposit { index })
 }
 
-fn submit(origin: Origin) -> RuntimeCall {
-	let remark = RuntimeCall::System(frame_system::Call::remark { remark: vec![] });
+/// A `PolkadotXcm::send` of an empty message to `dest`, small enough to go inline.
+fn send_to(dest: Location) -> RuntimeCall {
+	RuntimeCall::PolkadotXcm(pallet_xcm::Call::send {
+		dest: Box::new(VersionedLocation::from(dest)),
+		message: Box::new(VersionedXcm::from(Xcm::<()>(vec![ClearOrigin]))),
+	})
+}
+
+/// Opens a referendum on `origin`'s track with `call` as the proposal.
+fn submit_call(origin: Origin, call: RuntimeCall) -> RuntimeCall {
 	RuntimeCall::FellowshipReferenda(pallet_referenda::Call::submit {
 		proposal_origin: Box::new(pallets_origin(origin)),
-		proposal: Bounded::Inline(remark.encode().try_into().unwrap()),
+		proposal: Bounded::Inline(call.encode().try_into().unwrap()),
 		enactment_moment: DispatchTime::After(0),
 	})
+}
+
+/// Opens a referendum on `origin`'s track that sends to Asset Hub, like a pause.
+fn submit(origin: Origin) -> RuntimeCall {
+	submit_call(origin, send_to(AssetHubLocation::get()))
 }
 
 #[test]
@@ -141,6 +154,18 @@ fn track_proxy_only_acts_on_its_track() {
 		assert!(!bots.filter(&vote(2)));
 		assert!(!bots.filter(&submit(Origin::Fellows)));
 		assert!(!bots.filter(&submit(Origin::KillSwitchFast)));
+
+		// Only proposals that send to Asset Hub, so a leaked key can't open anything else.
+		let remark = RuntimeCall::System(frame_system::Call::remark { remark: vec![] });
+		assert!(!bots.filter(&submit_call(Origin::KillSwitchBots, remark)));
+		let relay = Location::parent();
+		assert!(!bots.filter(&submit_call(Origin::KillSwitchBots, send_to(relay))));
+		let hashed = RuntimeCall::FellowshipReferenda(pallet_referenda::Call::submit {
+			proposal_origin: Box::new(pallets_origin(Origin::KillSwitchBots)),
+			proposal: Bounded::Lookup { hash: Default::default(), len: 0 },
+			enactment_moment: DispatchTime::After(0),
+		});
+		assert!(!bots.filter(&hashed));
 
 		// Nothing else.
 		let remark = RuntimeCall::System(frame_system::Call::remark { remark: vec![] });
