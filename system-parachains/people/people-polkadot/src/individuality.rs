@@ -386,8 +386,10 @@ impl frame_support::traits::EnsureOrigin<RuntimeOrigin> for EnsureSiblingParacha
 }
 
 parameter_types! {
-	/// Weight charged locally for the `request_replay` call a subscriber dispatches on us.
-	pub ConstantWeight: Weight = Weight::from_parts(10_000, 0);
+	/// Cost of one ring root in a `process_ring_updates` batch on Asset Hub Polkadot, which
+	/// `request_replay` charges per requested index. Re-derive it when the weights of
+	/// `indiv_pallet_members_subscriber` on Asset Hub Polkadot change.
+	pub MembersReplayRemoteWeight: Weight = Weight::from_parts(1_200_000_000, 3_500);
 }
 
 /// Pallet index of `MembersSubscriber` in Asset Hub Polkadot's `construct_runtime!`.
@@ -433,7 +435,7 @@ impl indiv_pallet_members_notifier::Config for Runtime {
 	type MaxCollections = ConstU32<100>;
 	type UpdateTriggerBlocks = ConstU32<1>;
 	type UpdateTriggerThreshold = ConstU32<1>;
-	type RequestReplayRemoteWeight = ConstantWeight;
+	type RequestReplayRemoteWeight = MembersReplayRemoteWeight;
 	type OffchainWorkerInterval = ConstU32<1>;
 	type StuckBatchTimeout = ConstU32<100>;
 	type ReplayCooldownSeconds = ConstU64<60>;
