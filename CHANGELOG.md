@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Asset Hub Polkadot: add `pallet-kill-switch` and `pallet-tx-pause`. Governance can pause the PSM, swaps, asset transfers, XCM transfers, staking or a single call in steps: the Fellowship's bots for an hour, two Fellowship fast tracks for 12 hours and 2 days, the Fellowship for 7 days, and Root until it's lifted. Each step can only take a pause over from a lower one, except that the Fellowship can renew its own. A pause that runs out can't be started again by the same steps for 7 days, and one that is lifted can't be started again by the steps below whoever lifted it. Every step can pause a group or a single call. The bots and fast tracks need new tracks on Collectives, so until those land only the Fellowship and Root can pause. A pause blocks extrinsics and XCM `Transact`, not contracts, incoming XCM or swaps for fees yet ([#1344](https://github.com/polkadot-fellows/runtimes/pull/1344)).
+
 ### Changed
 
 - Asset Hub, People and Bulletin Polkadot: validator collation is turned on at the upgrade. A migration sets the collator cap to 20 on the three chains, the era points per authored block to 490 (Asset Hub), 440 (People) and 1,600 (Bulletin), and the `ValidatorCollation` switch on Asset Hub. A cap, nonzero points value or switch already set by governance is kept. Collation points are era points, so they also split `staker_rewards` between validators and their nominators ([#1410](https://github.com/polkadot-fellows/runtimes/pull/1410)).
