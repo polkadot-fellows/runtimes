@@ -255,11 +255,11 @@ fn governance_authorize_upgrade_works() {
 
 /// The transaction extension pipeline is versioned: version 0 is the pipeline that predates the
 /// Individuality deployment and must stay frozen so already-built signers keep working, version 1
-/// carries the Individuality origin modifiers shipped in 2.5.0, and version 2 adds the Game and
-/// Score origin modifiers on top of version 1.
+/// carries the Individuality origin modifiers shipped in 2.5.0, and version 2 adds the Score and
+/// Honour origin modifiers on top of version 1.
 ///
 /// This pins the identifiers of version 0 in order, that version 1 is version 0 plus the
-/// Individuality extensions, and that version 2 is version 1 plus the Game and Score extensions.
+/// Individuality extensions, and that version 2 is version 1 plus the Score and Honour extensions.
 /// Any reordering of a released version breaks live signers, so a new pipeline must be added as a
 /// new version rather than by amending an existing one.
 #[test]
@@ -321,8 +321,9 @@ fn transaction_extension_versions_are_stable() {
 		assert!(v1.contains(&id), "version 1 must carry `{id}`");
 	}
 
-	// Version 2 is version 1 plus the Score origin modifier, without the unit extension.
-	let v2_additions = ["ScoreAsParticipant"];
+	// Version 2 is version 1 plus the Score and Honour origin modifiers, without the unit
+	// extension.
+	let v2_additions = ["ScoreAsParticipant", "HonourAuth"];
 	let v2_without_new: Vec<&str> =
 		v2.iter().copied().filter(|id| !v2_additions.contains(id)).collect();
 	let v1_without_unit: Vec<&str> =
@@ -1191,20 +1192,23 @@ fn session_key_deposit_works() {
 	});
 }
 
-/// The version-2 pipeline, with `ScoreAsParticipant` turning the signer into a participant.
+/// The extension version byte a general (v5) transaction selects for `TxExtensionV2`.
 #[cfg(not(feature = "runtime-benchmarks"))]
-fn score_participant_tx_extension(nonce: u32) -> crate::TxExtensionV2 {
+const TX_EXT_V2_VERSION: u8 = 2;
+
+/// The version-2 pipeline with no origin modifier in use.
+#[cfg(not(feature = "runtime-benchmarks"))]
+fn tx_extension_v2(nonce: u32) -> crate::TxExtensionV2 {
 	cumulus_pallet_weight_reclaim::StorageWeightReclaim::new((
 		(
 			pallet_verify_signature::VerifySignature::<Runtime>::new_disabled(),
 			indiv_pallet_people::extension::AsPerson::<Runtime>::new(None),
-			indiv_pallet_score::ScoreAsParticipant::<Runtime>::new(Some(
-				indiv_pallet_score::ScoreAsParticipantData { nonce },
-			)),
+			indiv_pallet_score::ScoreAsParticipant::<Runtime>::new(None),
 			indiv_pallet_people_lite::extension::PeopleLiteAuth::<Runtime>::new(None),
 			indiv_pallet_members::extension::AsMember::<Runtime>::new(None),
 			indiv_pallet_coinage::extension::AsCoinage::<Runtime>::new(None),
 			indiv_pallet_resources::extension::AsResources::<Runtime>::new(None),
+			indiv_pallet_honour::extension::VoterAuth::<Runtime>::new(None),
 			frame_system::AuthorizeCall::<Runtime>::new(),
 		),
 		indiv_pallet_origin_restriction::RestrictOrigin::<Runtime>::new(true),
@@ -1218,6 +1222,16 @@ fn score_participant_tx_extension(nonce: u32) -> crate::TxExtensionV2 {
 		pallet_asset_tx_payment::ChargeAssetTxPayment::<Runtime>::from(0, None),
 		frame_metadata_hash_extension::CheckMetadataHash::<Runtime>::new(false),
 	))
+}
+
+/// The version-2 pipeline, with `ScoreAsParticipant` turning the signer into a participant.
+#[cfg(not(feature = "runtime-benchmarks"))]
+fn score_participant_tx_extension(nonce: u32) -> crate::TxExtensionV2 {
+	let mut tx_ext = tx_extension_v2(nonce);
+	tx_ext.0 .0 .2 = indiv_pallet_score::ScoreAsParticipant::<Runtime>::new(Some(
+		indiv_pallet_score::ScoreAsParticipantData { nonce },
+	));
+	tx_ext
 }
 
 #[cfg(not(feature = "runtime-benchmarks"))]
@@ -1235,8 +1249,6 @@ fn score_participant_origin_is_restricted() {
 	};
 	use system_parachains_constants::polkadot::currency::UNITS;
 
-	// The extension version byte a general (v5) transaction selects for `TxExtensionV2`.
-	const TX_EXT_V2_VERSION: u8 = 2;
 	const RATE_LIMITED: TransactionValidityError =
 		TransactionValidityError::Invalid(InvalidTransaction::Payment);
 
@@ -1310,6 +1322,252 @@ fn score_participant_origin_is_restricted() {
 			// THEN only a call taking the participant origin passes the pipeline again.
 			assert_eq!(dispatch(2, remark()), Err(RATE_LIMITED));
 			assert!(dispatch(2, cash_out()).is_ok());
+		});
+}
+
+#[cfg(not(feature = "runtime-benchmarks"))]
+type RingCrypto = indiv_support::crypto::BandersnatchVrfVerifiable;
+#[cfg(not(feature = "runtime-benchmarks"))]
+type RingSecret = <RingCrypto as indiv_support::crypto::GenerateVerifiable>::Secret;
+
+/// Stores a people ring that holds one person in the member service, at ring index 0 and revision
+/// 0, and returns the secret of that person.
+#[cfg(not(feature = "runtime-benchmarks"))]
+fn seed_people_ring_with_one_person() -> RingSecret {
+	use crate::individuality::{
+		MembersFlexibleRingExponent, PeopleCollectionOwner, SelfInclusionDelayValue,
+	};
+	use indiv_pallet_members::types::{CollectionInfo, CollectionOwner, RingRoot};
+	use indiv_support::{
+		crypto::{BandersnatchSuite, GenerateVerifiable},
+		genesis::ring_verifier_builder_params,
+		traits::{RingMode, PEOPLE_IDENTIFIER},
+	};
+	use verifiable::ring::RingDomainSize;
+
+	let ring_exponent = MembersFlexibleRingExponent::get();
+	let domain: RingDomainSize = ring_exponent
+		.try_into()
+		.expect("people ring exponent maps to a ring domain size");
+	let chunks = ring_verifier_builder_params::<BandersnatchSuite>(domain);
+
+	let secret = RingCrypto::new_secret([7u8; 32]);
+	let member = RingCrypto::member_from_secret(&secret);
+	let mut intermediate = RingCrypto::start_members(domain);
+	RingCrypto::push_members(&mut intermediate, core::iter::once(member), |range| {
+		Ok(chunks[range].to_vec())
+	})
+	.expect("the ring takes one member");
+
+	indiv_pallet_members::Collections::<Runtime>::insert(
+		PEOPLE_IDENTIFIER,
+		CollectionInfo {
+			owner: CollectionOwner::External(PeopleCollectionOwner::get()),
+			mode: RingMode::Flexible,
+			ring_size: ring_exponent,
+			self_inclusion_delay: Some(SelfInclusionDelayValue::get()),
+		},
+	);
+	indiv_pallet_members::Root::<Runtime>::insert(
+		PEOPLE_IDENTIFIER,
+		0u32,
+		RingRoot {
+			root: RingCrypto::finish_members(intermediate.clone()),
+			revision: 0,
+			intermediate,
+		},
+	);
+
+	secret
+}
+
+/// The version-2 pipeline, with `VoterAuth` carrying a proof by the person of
+/// [`seed_people_ring_with_one_person`] for `call` in `contexts`.
+#[cfg(not(feature = "runtime-benchmarks"))]
+fn honour_voter_tx_extension(
+	secret: &RingSecret,
+	call: &RuntimeCall,
+	contexts: &[indiv_support::traits::Context],
+) -> crate::TxExtensionV2 {
+	use crate::individuality::MembersFlexibleRingExponent;
+	use indiv_pallet_honour::extension::{VoterAuth, VoterAuthData};
+	use indiv_support::crypto::GenerateVerifiable;
+	use sp_runtime::traits::TransactionExtension;
+	use verifiable::ring::RingDomainSize;
+
+	let mut tx_ext = tx_extension_v2(0);
+
+	// The proof signs the inherited implication of `VoterAuth`: the extension version, the call
+	// and the extensions that follow `VoterAuth` in the pipeline.
+	let following = (
+		(tx_ext.0 .0 .8.clone(),), // AuthorizeCall
+		tx_ext.0 .1.clone(),       // RestrictOrigin
+		tx_ext.0 .2.clone(),       // CheckNonZeroSender
+		tx_ext.0 .3.clone(),       // CheckSpecVersion
+		tx_ext.0 .4.clone(),       // CheckTxVersion
+		tx_ext.0 .5.clone(),       // CheckGenesis
+		tx_ext.0 .6.clone(),       // CheckEra
+		tx_ext.0 .7.clone(),       // CheckNonce
+		tx_ext.0 .8.clone(),       // CheckWeight
+		tx_ext.0 .9.clone(),       // ChargeAssetTxPayment
+		tx_ext.0 .10.clone(),      // CheckMetadataHash
+	);
+	let following_implicit = TransactionExtension::<RuntimeCall>::implicit(&following)
+		.expect("the implicit data of the pipeline is available");
+	let message = ((TX_EXT_V2_VERSION, call), &following, &following_implicit)
+		.using_encoded(sp_io::hashing::blake2_256);
+
+	let domain: RingDomainSize = MembersFlexibleRingExponent::get()
+		.try_into()
+		.expect("people ring exponent maps to a ring domain size");
+	let member = RingCrypto::member_from_secret(secret);
+	let commitment = RingCrypto::open(domain, &member, core::iter::once(member))
+		.expect("the person is in the ring");
+	let contexts = contexts.iter().map(|context| &context[..]).collect::<Vec<_>>();
+	let (proof, _) = RingCrypto::create_multi_context(commitment, secret, &contexts, &message)
+		.expect("the person can prove the contexts");
+
+	tx_ext.0 .0 .7 = VoterAuth::new(Some(VoterAuthData { proof, ring_index: 0, revision: 0 }));
+	tx_ext
+}
+
+/// A person votes in the honour system with a general transaction of the version-2 pipeline. The
+/// transaction has no account and pays no fee, and the freeze of the point is its only rate limit.
+#[cfg(not(feature = "runtime-benchmarks"))]
+#[test]
+fn a_person_votes_in_the_honour_system_through_tx_extension_v2() {
+	use crate::{
+		individuality::{HonourCallMortality, HonourPointFreezeDuration},
+		Honour,
+	};
+	use frame_support::dispatch::GetDispatchInfo;
+	use indiv_pallet_honour::{
+		context, inspect::Score, Call, Direction, PointId, Seconds, SubjectId, VoteData,
+		SUBJECT_DEFAULT_SCORE,
+	};
+	use sp_runtime::{
+		traits::DispatchTransaction,
+		transaction_validity::{InvalidTransaction, TransactionValidityError},
+	};
+
+	const SUBJECT: SubjectId = [42u8; 32];
+	const POINT: PointId = 0;
+	const START: Seconds = 1_700_000_000;
+	const FROZEN: TransactionValidityError =
+		TransactionValidityError::Invalid(InvalidTransaction::Future);
+	const EXPIRED: TransactionValidityError =
+		TransactionValidityError::Invalid(InvalidTransaction::Stale);
+
+	let set_time = |now: Seconds| pallet_timestamp::Now::<Runtime>::put(now * 1_000);
+	let dispatch = |tx_ext: crate::TxExtensionV2, call: RuntimeCall| {
+		let info = call.get_dispatch_info();
+		let len = call.encoded_size();
+		tx_ext.dispatch_transaction(RuntimeOrigin::none(), call, &info, len, TX_EXT_V2_VERSION)
+	};
+	let clear = |call_valid_from: Seconds| {
+		RuntimeCall::Honour(Call::clear { point: POINT, call_valid_from })
+	};
+
+	parachains_runtimes_test_utils::ExtBuilder::<Runtime>::default()
+		.build()
+		.execute_with(|| {
+			// GIVEN a person in the people ring.
+			let person = seed_people_ring_with_one_person();
+			set_time(START);
+			assert_eq!(Honour::read(&SUBJECT), SUBJECT_DEFAULT_SCORE);
+
+			// WHEN the person bestows a point on a subject.
+			let vote =
+				VoteData { subject: SUBJECT, point: POINT, direction: Direction::Honourable };
+			let bestow =
+				RuntimeCall::Honour(Call::bestow { vote: vote.clone(), call_valid_from: START });
+			let tx_ext = honour_voter_tx_extension(&person, &bestow, &vote.get_contexts());
+
+			// THEN the call dispatches and the honour of the subject goes up.
+			assert!(matches!(dispatch(tx_ext, bestow.clone()), Ok(Ok(_))));
+			assert_eq!(Honour::read(&SUBJECT), SUBJECT_DEFAULT_SCORE + 1);
+
+			// WHEN the person uses the point again before its freeze ends.
+			// THEN the pipeline rejects the transaction.
+			let freeze_end = START + HonourPointFreezeDuration::get();
+			set_time(freeze_end - 1);
+			let call = clear(freeze_end - 1);
+			let tx_ext = honour_voter_tx_extension(&person, &call, &[context::point(POINT)]);
+			assert_eq!(dispatch(tx_ext, call), Err(FROZEN));
+			assert_eq!(Honour::read(&SUBJECT), SUBJECT_DEFAULT_SCORE + 1);
+
+			// WHEN the freeze ends, but the mortality of the next transaction ends before a block
+			// includes it.
+			// THEN the pipeline rejects the transaction.
+			let call = clear(freeze_end);
+			let tx_ext = honour_voter_tx_extension(&person, &call, &[context::point(POINT)]);
+			set_time(freeze_end + HonourCallMortality::get());
+			assert_eq!(dispatch(tx_ext.clone(), call.clone()), Err(EXPIRED));
+			assert_eq!(Honour::read(&SUBJECT), SUBJECT_DEFAULT_SCORE + 1);
+
+			// WHEN a block includes it in the last second of its mortality.
+			// THEN the person clears the point, which withdraws the vote.
+			set_time(freeze_end + HonourCallMortality::get() - 1);
+			assert!(matches!(dispatch(tx_ext, call), Ok(Ok(_))));
+			assert_eq!(Honour::read(&SUBJECT), SUBJECT_DEFAULT_SCORE);
+		});
+}
+
+/// Only the `VoterAuth` extension creates the origins of the honour calls, and only from a proof
+/// of personhood.
+#[cfg(not(feature = "runtime-benchmarks"))]
+#[test]
+fn honour_calls_need_a_proof_of_personhood() {
+	use crate::Balances;
+	use frame_support::{dispatch::GetDispatchInfo, traits::fungible::Mutate};
+	use indiv_pallet_honour::{
+		extension::{VoterAuth, VoterAuthData},
+		Call, Direction, Seconds, VoteData,
+	};
+	use sp_runtime::{
+		traits::{BadOrigin, DispatchTransaction},
+		transaction_validity::{InvalidTransaction, TransactionValidityError},
+	};
+	use system_parachains_constants::polkadot::currency::UNITS;
+
+	const NOW: Seconds = 1_700_000_000;
+
+	let bestow = RuntimeCall::Honour(Call::bestow {
+		vote: VoteData { subject: [42u8; 32], point: 0, direction: Direction::Honourable },
+		call_valid_from: NOW,
+	});
+	let dispatch = |tx_ext: crate::TxExtensionV2, origin: RuntimeOrigin| {
+		let info = bestow.get_dispatch_info();
+		let len = bestow.encoded_size();
+		tx_ext.dispatch_transaction(origin, bestow.clone(), &info, len, TX_EXT_V2_VERSION)
+	};
+
+	parachains_runtimes_test_utils::ExtBuilder::<Runtime>::default()
+		.build()
+		.execute_with(|| {
+			let _person = seed_people_ring_with_one_person();
+			pallet_timestamp::Now::<Runtime>::put(NOW * 1_000);
+			let alice = AccountId::from(ALICE);
+			assert_ok!(<Balances as Mutate<_>>::mint_into(&alice, UNITS));
+
+			// WHEN an account signs an honour call.
+			// THEN the account pays the fee and the call fails.
+			let result = dispatch(tx_extension_v2(0), RuntimeOrigin::signed(alice.clone()));
+			assert!(matches!(result, Ok(Err(error)) if error.error == BadOrigin.into()));
+			assert!(Balances::free_balance(&alice) < UNITS);
+
+			// WHEN a transaction has a proof that no person of the ring made.
+			// THEN the pipeline rejects the transaction.
+			let mut tx_ext = tx_extension_v2(0);
+			tx_ext.0 .0 .7 = VoterAuth::new(Some(VoterAuthData {
+				proof: Default::default(),
+				ring_index: 0,
+				revision: 0,
+			}));
+			assert_eq!(
+				dispatch(tx_ext, RuntimeOrigin::none()),
+				Err(TransactionValidityError::Invalid(InvalidTransaction::BadProof))
+			);
 		});
 }
 

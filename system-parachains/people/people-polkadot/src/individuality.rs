@@ -928,6 +928,24 @@ impl indiv_pallet_people_airdrops::Config for Runtime {
 	type BenchmarkHelper = benchmark_utils::PeopleAirdropsBenchmarkHelper;
 }
 
+parameter_types! {
+	/// Time a point stays frozen after its voter bestows or clears it.
+	pub const HonourPointFreezeDuration: indiv_pallet_honour::Seconds = 48 * 60 * 60;
+	/// Time an honour transaction stays valid after its `call_valid_from`. The pallet requires it
+	/// to be at most [`HonourPointFreezeDuration`].
+	pub const HonourCallMortality: indiv_pallet_honour::Seconds = 5 * 60;
+}
+
+impl indiv_pallet_honour::Config for Runtime {
+	type WeightInfo = weights::indiv_pallet_honour::WeightInfo<Runtime>;
+	type MemberService = Members;
+	type Clock = RuntimeClock;
+	type PointFreezeDuration = HonourPointFreezeDuration;
+	type CallMortality = HonourCallMortality;
+	#[cfg(feature = "runtime-benchmarks")]
+	type BenchmarkHelper = benchmark_utils::HonourBenchmarkHelper;
+}
+
 /// Grants an account a data allowance on the Bulletin Chain, which is where long-term person data
 /// lives.
 pub struct BulletinDataStore;
@@ -1677,6 +1695,56 @@ pub mod benchmark_utils {
 					.expect("benchmark: lite proof must be creatable");
 
 			indiv_pallet_people::MembershipProof { proof, ring: ring_index, revision: 0 }
+		}
+	}
+
+	pub struct HonourBenchmarkHelper;
+	impl indiv_pallet_honour::benchmarking::BenchmarkHelper<Runtime> for HonourBenchmarkHelper {
+		fn set_time(now: indiv_pallet_honour::Seconds) {
+			pallet_timestamp::Now::<Runtime>::put(now.saturating_mul(1_000));
+		}
+
+		fn seed_and_create_proof(
+			contexts: &[Context],
+			message: &[u8],
+		) -> indiv_pallet_honour::RingProofOf<Runtime> {
+			// Build a people ring with one member in the member service. This is the targeted
+			// setup of the proof benchmarks of `indiv_pallet_people`, which costs less than the
+			// full `process_maintenance` sweep on every benchmark repeat.
+			indiv_pallet_people::Pallet::<Runtime>::initialize_people_collection();
+			let ring_exponent = <Runtime as indiv_pallet_people::Config>::RingExponent::get();
+			Members::initialize_chunks(ring_exponent);
+
+			let secret = BandersnatchVrfVerifiable::new_secret(sp_crypto_hashing::twox_256(
+				b"honour-bench-voter",
+			));
+			let member = BandersnatchVrfVerifiable::member_from_secret(&secret);
+
+			let ring_index: RingIndex = 0;
+			Members::add_members(indiv_pallet_people::PEOPLE_MEMBER_IDENTIFIER, vec![member])
+				.expect("benchmark: ring member must be added");
+			Members::onboard_all_and_build_ring(
+				indiv_pallet_people::PEOPLE_MEMBER_IDENTIFIER,
+				ring_index,
+			)
+			.expect("benchmark: people ring must be built");
+
+			// Open a commitment against the members of the ring that the member service built.
+			let ring_members =
+				Members::ring_members(indiv_pallet_people::PEOPLE_MEMBER_IDENTIFIER, ring_index);
+			let domain: RingDomainSize = ring_exponent
+				.try_into()
+				.expect("people ring exponent maps to a ring domain size");
+			let commitment =
+				BandersnatchVrfVerifiable::open(domain, &member, ring_members.into_iter())
+					.expect("benchmark: commitment must open");
+
+			let contexts = contexts.iter().map(|context| &context[..]).collect::<Vec<_>>();
+			let (proof, _) = BandersnatchVrfVerifiable::create_multi_context(
+				commitment, &secret, &contexts, message,
+			)
+			.expect("benchmark: proof must be creatable");
+			proof
 		}
 	}
 

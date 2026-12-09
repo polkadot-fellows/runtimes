@@ -7535,7 +7535,7 @@ dependencies = [
  "hyper 1.6.0",
  "libc",
  "pin-project-lite",
- "socket2 0.5.9",
+ "socket2 0.6.5",
  "tokio",
  "tower-service",
  "tracing",
@@ -8013,6 +8013,24 @@ dependencies = [
  "sp-statement-store",
  "sp-trie 48.0.0",
  "staging-xcm",
+ "verifiable",
+]
+
+[[package]]
+name = "indiv-pallet-honour"
+version = "0.1.0"
+source = "git+https://github.com/paritytech/individuality-community?rev=05f1ddabc3#05f1ddabc34b544e50f3d5753974243b6885866d"
+dependencies = [
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-support",
+ "log",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-core 44.0.0",
+ "sp-crypto-hashing",
+ "sp-runtime 50.0.0",
  "verifiable",
 ]
 
@@ -13779,6 +13797,7 @@ dependencies = [
  "indiv-pallet-coinage",
  "indiv-pallet-dummy-dim",
  "indiv-pallet-game",
+ "indiv-pallet-honour",
  "indiv-pallet-members",
  "indiv-pallet-members-notifier",
  "indiv-pallet-network-suffix",
@@ -15139,7 +15158,7 @@ dependencies = [
  "quinn-udp 0.5.4",
  "rustc-hash 2.1.1",
  "rustls 0.23.31",
- "socket2 0.5.9",
+ "socket2 0.6.5",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -15189,7 +15208,7 @@ checksum = "47091c86514c2e11452cb228dee77037334b99d92a23e4c69aa5982261f39247"
 dependencies = [
  "cfg_aliases",
  "libc",
- "socket2 0.5.9",
+ "socket2 0.6.5",
  "tracing",
  "windows-sys 0.61.2",
 ]

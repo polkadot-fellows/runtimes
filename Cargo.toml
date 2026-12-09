@@ -97,6 +97,7 @@ indiv-pallet-chunks-manager = { git = "https://github.com/paritytech/individuali
 indiv-pallet-coinage = { git = "https://github.com/paritytech/individuality-community", rev = "05f1ddabc3", default-features = false, version = "*" }
 indiv-pallet-dotns-gateway = { git = "https://github.com/paritytech/individuality-community", rev = "05f1ddabc3", default-features = false, version = "*" }
 indiv-pallet-dummy-dim = { git = "https://github.com/paritytech/individuality-community", rev = "05f1ddabc3", default-features = false, version = "*" }
+indiv-pallet-honour = { git = "https://github.com/paritytech/individuality-community", rev = "05f1ddabc3", default-features = false, version = "*" }
 indiv-pallet-members = { git = "https://github.com/paritytech/individuality-community", rev = "05f1ddabc3", default-features = false, version = "*" }
 indiv-pallet-members-notifier = { git = "https://github.com/paritytech/individuality-community", rev = "05f1ddabc3", default-features = false, version = "*" }
 indiv-pallet-members-subscriber = { git = "https://github.com/paritytech/individuality-community", rev = "05f1ddabc3", default-features = false, version = "*" }
