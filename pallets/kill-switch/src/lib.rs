@@ -161,17 +161,8 @@ pub trait PauseGroups<Group, CallName> {
 	/// The calls pausing `group` pauses. Empty if `group` isn't one of [`Self::all`].
 	fn calls(group: &Group) -> alloc::vec::Vec<CallName>;
 
-	/// The groups that pause `call`. Goes through every group by default, a runtime can look it
-	/// up directly instead.
-	fn groups_of(call: &CallName) -> alloc::vec::Vec<Group>
-	where
-		CallName: PartialEq,
-	{
-		Self::all()
-			.into_iter()
-			.filter(|group| Self::calls(group).contains(call))
-			.collect()
-	}
+	/// The groups that pause `call`.
+	fn groups_of(call: &CallName) -> alloc::vec::Vec<Group>;
 }
 
 /// An active pause.
@@ -446,9 +437,6 @@ pub mod pallet {
 
 		/// End the cooldown of `target` early, so the levels below can pause it again. The
 		/// origin's level has to be higher than the cooldown's.
-		///
-		/// Meant for a false positive: once the Fellowship has looked at it, it can let the bots
-		/// and fast tracks react to the next real incident on the same target.
 		#[pallet::call_index(2)]
 		#[pallet::weight(T::WeightInfo::clear_cooldown())]
 		pub fn clear_cooldown(origin: OriginFor<T>, target: TargetOf<T>) -> DispatchResult {

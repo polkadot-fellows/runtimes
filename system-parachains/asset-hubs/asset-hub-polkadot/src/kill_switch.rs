@@ -18,19 +18,20 @@
 //! Governance can pause one of the [`KillSwitchGroup`]s, or a single call, in steps. Each step is
 //! a level with its own origin and its own limit on how long it pauses for:
 //!
-//! | Level | Origin | Pauses for | Can pause |
-//! | --- | --- | --- | --- |
-//! | 1 | the Fellowship's bots on Collectives | `BotPauseDuration`, 1 hour | groups |
-//! | 2 | Fellowship fast track, about 15% of rank 3+ | `FastPauseDuration`, 12 hours | groups |
-//! | 3 | Fellowship fast track, about 45% of rank 3+ | `WidePauseDuration`, 2 days | groups |
-//! | 4 | the Fellowship's voice | `FellowshipPauseDuration`, 7 days | anything |
-//! | 255 | Root | until it's lifted | anything |
+//! | Level | Origin | Pauses for |
+//! | --- | --- | --- |
+//! | 1 | the Fellowship's bots on Collectives | `BotPauseDuration`, 1 hour |
+//! | 2 | Fellowship fast track, about 15% of rank 3+ | `FastPauseDuration`, 12 hours |
+//! | 3 | Fellowship fast track, about 45% of rank 3+ | `WidePauseDuration`, 2 days |
+//! | 4 | the Fellowship's voice | `FellowshipPauseDuration`, 7 days |
+//! | 255 | Root | until it's lifted |
 //!
 //! A pause can only be raised by a higher level, so every step acts on a pause once. The
 //! Fellowship can also renew its own pause, to keep it going for a fix that takes longer than a
 //! week. When a pause runs out, levels up to the highest it reached can't pause the same target
 //! again for `Cooldown`, 7 days. When a pause is lifted, the levels below whoever lifted it can't
-//! either. The fast tracks only pause groups, so a group on cooldown can't be paused call by call.
+//! either. A single call counts the cooldowns of the groups it's in, so a group on cooldown can't
+//! be paused call by call.
 //!
 //! The Fellowship's voice and Root can lift a pause up to their level. The bots and the fast
 //! tracks can't lift anything. Nothing but the kill switch can pause or unpause through tx-pause.
@@ -270,7 +271,7 @@ impl KillSwitchGroup {
 /// The Fellowship's voice from Collectives.
 type FellowshipVoice = EnsureXcm<IsFellowshipVoice<FellowshipLocation>>;
 
-/// Who can pause what, see the table at the top.
+/// Who can pause, at which level and for how long, see the table at the top.
 pub struct KillSwitchPauseOrigin;
 impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>>
 	for KillSwitchPauseOrigin
@@ -279,7 +280,7 @@ impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameO
 
 	fn try_origin(
 		o: RuntimeOrigin,
-		target: &Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>,
+		_: &Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>,
 	) -> Result<Self::Success, RuntimeOrigin> {
 		use dynamic_params::kill_switch::*;
 
@@ -298,10 +299,6 @@ impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameO
 				// longer than a week.
 				(FELLOWSHIP_LEVEL, FellowshipPauseDuration::get(), true)
 			} else {
-				// The tracks only pause groups.
-				if matches!(target, Target::Call(_)) {
-					return Err(o);
-				}
 				let location =
 					<EnsureXcm<KillSwitchTracks> as EnsureOrigin<_>>::try_origin(o.clone())?;
 				let Some(level) = KillSwitchTracks::level(&location) else { return Err(o) };
@@ -366,6 +363,10 @@ impl pallet_kill_switch::PauseGroups<KillSwitchGroup, RuntimeCallNameOf<Runtime>
 	fn all() -> Vec<KillSwitchGroup> {
 		use KillSwitchGroup::*;
 		vec![PsmMint, PsmRedeem, Swaps, AssetTransfers, XcmTransfers, Staking]
+	}
+
+	fn groups_of(call: &RuntimeCallNameOf<Runtime>) -> Vec<KillSwitchGroup> {
+		Self::all().into_iter().filter(|group| Self::calls(group).contains(call)).collect()
 	}
 
 	fn calls(group: &KillSwitchGroup) -> Vec<RuntimeCallNameOf<Runtime>> {

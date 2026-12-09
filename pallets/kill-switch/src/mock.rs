@@ -114,6 +114,10 @@ impl PauseGroups<Group, RuntimeCallNameOf<Test>> for Groups {
 		vec![Transfer, ForceTransfer, TransferAll, Burn, ForceUnreserve, Money, SetBalance]
 	}
 
+	fn groups_of(call: &RuntimeCallNameOf<Test>) -> Vec<Group> {
+		Self::all().into_iter().filter(|group| Self::calls(group).contains(call)).collect()
+	}
+
 	fn calls(group: &Group) -> Vec<RuntimeCallNameOf<Test>> {
 		let balances =
 			|calls: &[&str]| calls.iter().map(|call| full_name("Balances", call)).collect();
