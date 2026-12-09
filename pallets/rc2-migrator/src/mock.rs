@@ -372,6 +372,12 @@ parameter_types! {
 
 	/// The mock wall clock, in milliseconds. Advanced by [`run_blocks`].
 	pub static MockNow: u64 = BLOCK_TIME_MS;
+
+	/// Members of the manager multisig. Empty until a test sets them.
+	pub static MultisigMembers: Vec<AccountId> = vec![];
+	pub const MultisigThreshold: u32 = 2;
+	pub const MultisigMaxVotesPerRound: u32 = 3;
+	pub const MultisigStartRound: u32 = 7;
 }
 
 /// Stands in for `pallet_timestamp`.
@@ -431,6 +437,10 @@ impl pallet_rc2_migrator::Config for Test {
 	type TimeProvider = MockTime;
 	type CtOrigin = EnsureSignedBy<CoretimeAccount, AccountId>;
 	type AdminOrigin = EnsureSignedBy<AdminAccount, AccountId>;
+	type MultisigMembers = MultisigMembers;
+	type MultisigThreshold = MultisigThreshold;
+	type MultisigMaxVotesPerRound = MultisigMaxVotesPerRound;
+	type MultisigStartRound = MultisigStartRound;
 	type PreMigrationCalls = TaggedRemark<PRE_MIGRATION>;
 	type IntraMigrationCalls = TaggedRemark<INTRA_MIGRATION>;
 	type PostMigrationCalls = TaggedRemark<POST_MIGRATION>;
@@ -443,12 +453,13 @@ pub const PRE_MIGRATION: u8 = 0;
 pub const INTRA_MIGRATION: u8 = 1;
 pub const POST_MIGRATION: u8 = 2;
 
-/// Allows only a remark of the single byte `TAG`, so a test can tell which call set was consulted.
+/// Allows only a remark of the single byte `TAG`, so a test can tell which call set was consulted,
+/// and the migrator's own calls, which the runtimes allow in every call set.
 pub struct TaggedRemark<const TAG: u8>;
 
 impl<const TAG: u8> Contains<RuntimeCall> for TaggedRemark<TAG> {
 	fn contains(call: &RuntimeCall) -> bool {
-		*call == tagged_remark(TAG)
+		*call == tagged_remark(TAG) || matches!(call, RuntimeCall::Rc2Migrator(..))
 	}
 }
 
@@ -461,6 +472,7 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
 	SentXcm::set(vec![]);
 	SendFails::set(false);
 	MockNow::set(BLOCK_TIME_MS);
+	MultisigMembers::set(vec![]);
 
 	let storage = frame_system::GenesisConfig::<Test>::default().build_storage().unwrap();
 	let mut ext = sp_io::TestExternalities::new(storage);

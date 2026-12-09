@@ -42,12 +42,14 @@ mod tests;
 pub mod xcm_config;
 
 pub mod accounts;
+pub mod multisig;
 pub mod proxy;
 pub mod sweep;
 
+pub use multisig::{ManagerMultisig, ManagerMultisigVote};
 pub use pallet::*;
 
-use alloc::{vec, vec::Vec};
+use alloc::{boxed::Box, vec, vec::Vec};
 use codec::Compact;
 use frame_support::{
 	defensive_assert,
@@ -61,7 +63,7 @@ use migrator_types::{MaxPortableProxies, PortableAccount, PortableProxy, Portabl
 use polkadot_parachain_primitives::primitives::{HrmpChannelId, Id as ParaId};
 use polkadot_runtime_common::paras_registrar;
 use runtime_parachains::configuration;
-use sp_runtime::{traits::Bounded, AccountId32};
+use sp_runtime::{traits::Bounded, AccountId32, MultiSignature};
 use xcm::prelude::*;
 
 const LOG_TARGET: &str = "runtime::rc2-migrator";
@@ -431,6 +433,18 @@ pub mod pallet {
 		/// The origin that can perform permissioned operations like setting the migration stage.
 		type AdminOrigin: EnsureOrigin<<Self as frame_system::Config>::RuntimeOrigin>;
 
+		/// Members of the multisig that votes by unsigned extrinsic and acts as the manager.
+		type MultisigMembers: Get<Vec<AccountId32>>;
+
+		/// Votes for one call that dispatch it.
+		type MultisigThreshold: Get<u32>;
+
+		/// Votes a member may cast per round.
+		type MultisigMaxVotesPerRound: Get<u32>;
+
+		/// Round the vote counter starts at. Must differ per network.
+		type MultisigStartRound: Get<u32>;
+
 		/// Calls that are allowed before the migration starts.
 		type PreMigrationCalls: Contains<<Self as frame_system::Config>::RuntimeCall>;
 
@@ -523,6 +537,26 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type Paused<T: Config> = StorageValue<_, bool, ValueQuery>;
 
+	/// The multisig members that voted for each call in the current round.
+	#[pallet::storage]
+	#[pallet::unbounded]
+	pub type ManagerMultisigs<T: Config> = StorageMap<
+		_,
+		Twox64Concat,
+		<T as frame_system::Config>::RuntimeCall,
+		Vec<AccountId32>,
+		ValueQuery,
+	>;
+
+	/// The current round of the multisig voting. Votes are only valid for the current round.
+	#[pallet::storage]
+	pub type ManagerMultisigRound<T: Config> = StorageValue<_, u32, ValueQuery>;
+
+	/// How often each member voted in the current round.
+	#[pallet::storage]
+	pub type ManagerVotesInCurrentRound<T: Config> =
+		StorageMap<_, Blake2_128Concat, AccountId32, u32, ValueQuery>;
+
 	#[pallet::error]
 	pub enum Error<T> {
 		/// The migration can only be scheduled while it is pending.
@@ -549,6 +583,25 @@ pub mod pallet {
 		FailedToWithdrawAccount,
 		/// The accounts stage can only be set to the start of its walk, not to the middle of it.
 		AccountsWalkMidway,
+		/// The unsigned multisig vote did not validate.
+		UnsignedValidationFailed,
+		/// The vote carries a round that is no longer open.
+		RoundStale,
+		/// The member has used up its votes for this round.
+		MaxVotesPerRound,
+		/// The member has already voted for this call in this round.
+		DuplicateVote,
+	}
+
+	impl<T> From<multisig::Error> for Error<T> {
+		fn from(e: multisig::Error) -> Self {
+			match e {
+				multisig::Error::UnsignedValidationFailed => Error::UnsignedValidationFailed,
+				multisig::Error::RoundStale => Error::RoundStale,
+				multisig::Error::MaxVotesPerRound => Error::MaxVotesPerRound,
+				multisig::Error::DuplicateVote => Error::DuplicateVote,
+			}
+		}
 	}
 
 	#[pallet::event]
@@ -614,12 +667,21 @@ pub mod pallet {
 		MaxTiCorrectionSet { old: u128, new: u128 },
 		/// The audit counted more than the starting issuance, so nothing was burned.
 		IssuanceCorrectionSkipped { starting_issuance: u128, counted: u128 },
+		/// The manager multisig dispatched a call.
+		ManagerMultisigDispatched { res: DispatchResult },
+		/// The manager multisig received a vote.
+		ManagerMultisigVoted { votes: u32 },
 	}
 
 	#[pallet::hooks]
 	impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
 		fn on_initialize(now: BlockNumberFor<T>) -> Weight {
 			Self::progress_migration(now)
+		}
+
+		fn on_runtime_upgrade() -> Weight {
+			ManagerMultisig::<T>::init_round();
+			T::DbWeight::get().reads_writes(1, 1)
 		}
 
 		fn integrity_test() {
@@ -824,6 +886,35 @@ pub mod pallet {
 			Self::deposit_event(Event::MaxTiCorrectionSet { old, new: max });
 			Ok(())
 		}
+
+		/// Vote for `payload.call` as the multisig member `payload.who`. Unsigned; `sig` is the
+		/// member's signature over the payload.
+		// TODO(ahm-v2): proper benchmark
+		#[pallet::call_index(9)]
+		#[pallet::weight(Weight::from_parts(10_000_000, 1000))]
+		pub fn vote_manager_multisig(
+			origin: OriginFor<T>,
+			payload: Box<ManagerMultisigVote<T>>,
+			sig: MultiSignature,
+		) -> DispatchResult {
+			ensure_none(origin)?;
+			ManagerMultisig::<T>::vote(&payload, &sig).map_err(Error::<T>::from)?;
+			Ok(())
+		}
+	}
+
+	#[allow(deprecated)]
+	#[pallet::validate_unsigned]
+	impl<T: Config> ValidateUnsigned for Pallet<T> {
+		type Call = Call<T>;
+
+		fn validate_unsigned(_source: TransactionSource, call: &Self::Call) -> TransactionValidity {
+			if let Call::vote_manager_multisig { payload, sig } = call {
+				ManagerMultisig::<T>::validate_unsigned(payload, sig)
+			} else {
+				InvalidTransaction::Call.into()
+			}
+		}
 	}
 
 	impl<T: Config> Pallet<T> {
@@ -835,12 +926,14 @@ pub mod pallet {
 			Ok(())
 		}
 
-		/// Ensure that the origin is one accepted by [`Self::ensure_root_or_admin`] or signed by
-		/// the [`Manager`] account id.
+		/// Ensure that the origin is one accepted by [`Self::ensure_root_or_admin`], or signed by
+		/// the [`Manager`] account id or by the manager multisig.
 		fn ensure_admin_or_manager(origin: OriginFor<T>) -> DispatchResult {
-			// TODO(ahm-v2): allow hardcoded local multisig to act as manager as well.
 			if let Ok(who) = ensure_signed(origin.clone()) {
 				if Manager::<T>::get().is_some_and(|manager| manager == who) {
+					return Ok(());
+				}
+				if who == ManagerMultisig::<T>::manager_multisig_id() {
 					return Ok(());
 				}
 			}
