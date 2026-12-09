@@ -14,7 +14,9 @@
 // limitations under the License.
 
 //! The runtime migrations per release.
-use crate::{ad_migration, Runtime};
+use crate::{ad_migration, AccountId, Runtime};
+use alloc::{collections::BTreeSet, vec::Vec};
+use frame_support::{traits::ConstU32, weights::Weight};
 
 /// Unreleased migrations. Add new ones here:
 pub type Unreleased = (
@@ -32,15 +34,43 @@ pub type Unreleased = (
 		crate::AdMigrationVersion,
 		ad_migration::KeysTranslator,
 	>,
-	// Purges, once, the session keys of every account that isn't a collator, so
-	// no validator is drawn as a collator for keys left from an old candidacy. Must run after
+	// Purges, once, the session keys of accounts that aren't collators, so no validator is drawn
+	// as a collator for keys left from an old candidacy. Must run after
 	// `AppendAuthorityDiscoveryKeys` and before any migration that removes collators from
 	// `CollatorSelection` that keep collating.
 	system_parachains_common::session_keys::PurgeStaleSessionKeys<
 		Runtime,
 		crate::PurgeStaleSessionKeysVersion,
+		StakingValidators,
+		ConstU32<{ system_parachains_common::session_keys::MAX_ENTRIES }>,
 	>,
 );
+
+/// The validators whose stale session keys are purged however many accounts have keys: every
+/// intention in `Staking::Validators` and every validator exposed in the active era, so an elected
+/// validator that chilled is covered too.
+///
+/// Bounded by `MaxValidatorsCount` and `MaxValidatorSet`, and each intention needs
+/// `MinValidatorBond`, so it can't be grown cheaply.
+pub struct StakingValidators;
+
+impl system_parachains_common::session_keys::ValidatorAccounts<AccountId> for StakingValidators {
+	fn validator_accounts() -> (BTreeSet<AccountId>, Weight) {
+		let mut accounts: BTreeSet<_> =
+			pallet_staking_async::Validators::<Runtime>::iter_keys().collect();
+		// `ActiveEra`, then one read per key.
+		let mut reads = 1 + accounts.len() as u64;
+		if let Some(era) = pallet_staking_async::ActiveEra::<Runtime>::get() {
+			let exposed: Vec<_> =
+				pallet_staking_async::ErasStakersOverview::<Runtime>::iter_key_prefix(era.index)
+					.collect();
+			reads += exposed.len() as u64;
+			accounts.extend(exposed);
+		}
+		let db = <Runtime as frame_system::Config>::DbWeight::get();
+		(accounts, db.reads(reads).saturating_add(Weight::from_parts(0, 256 * reads)))
+	}
+}
 
 frame_support::parameter_types! {
 	pub const ChildBountiesPalletName: &'static str = "ChildBounties";

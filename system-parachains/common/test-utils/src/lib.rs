@@ -153,11 +153,23 @@ pub fn session_key_deposit_works<Runtime>(
 	});
 }
 
+/// The validators of [`purge_stale_session_keys_works`]: one with keys, one without.
+pub struct TestValidators;
+
+impl<AccountId: From<[u8; 32]> + Ord>
+	system_parachains_common::session_keys::ValidatorAccounts<AccountId> for TestValidators
+{
+	fn validator_accounts() -> (std::collections::BTreeSet<AccountId>, Weight) {
+		([[3u8; 32].into(), [6u8; 32].into()].into_iter().collect(), Weight::zero())
+	}
+}
+
 /// Checks the one-shot purge of stale session keys.
 ///
 /// Collators keep their keys. Every other account loses them, with the deposit released and the
 /// consumer reference dropped, including keys whose account or consumer reference is already gone.
-/// It runs only on the upgrade from a spec below `SHIPS_IN_SPEC`, so keys registered after it stay.
+/// Past `MaxEntries` accounts with keys, only the validators lose them. It runs only on the
+/// upgrade from a spec below `SHIPS_IN_SPEC`, so keys registered after it stay.
 ///
 /// `generate_keys` returns fresh session keys and the proof that `owner` controls them.
 pub fn purge_stale_session_keys_works<Runtime>(
@@ -180,7 +192,10 @@ pub fn purge_stale_session_keys_works<Runtime>(
 	type Balances<R> = pallet_balances::Pallet<R>;
 	type System<R> = frame_system::Pallet<R>;
 	const SHIPS_IN_SPEC: u32 = 2_007_002;
-	type Purge<R> = PurgeStaleSessionKeys<R, ConstU32<SHIPS_IN_SPEC>>;
+	// Five accounts have keys below: all of them are read with room to spare, or not.
+	type Purge<R> = PurgeStaleSessionKeys<R, ConstU32<SHIPS_IN_SPEC>, TestValidators, ConstU32<5>>;
+	type PurgeOverCap<R> =
+		PurgeStaleSessionKeys<R, ConstU32<SHIPS_IN_SPEC>, TestValidators, ConstU32<4>>;
 
 	let deposit: BalanceOf<Runtime> = <Runtime as pallet_session::Config>::KeyDeposit::get();
 	let ed = <Balances<Runtime> as Inspect<_>>::minimum_balance();
@@ -202,46 +217,47 @@ pub fn purge_stale_session_keys_works<Runtime>(
 		}
 		NextKeys::<Runtime>::insert(who, keys);
 	};
+	let new_ext = || {
+		let mut ext = ExtBuilder::<Runtime>::default()
+			.with_balances(vec![
+				(invulnerable.clone(), funds),
+				(candidate.clone(), funds),
+				(validator.clone(), funds),
+				(no_consumer.clone(), funds),
+			])
+			.with_collators(vec![invulnerable.clone()])
+			.with_session_keys(vec![(invulnerable.clone(), invulnerable.clone(), raw_keys(1))])
+			.build();
+		ext.register_extension(KeystoreExt::new(MemoryKeystore::new()));
+		ext
+	};
 
-	let mut ext = ExtBuilder::<Runtime>::default()
-		.with_balances(vec![
-			(invulnerable.clone(), funds),
-			(candidate.clone(), funds),
-			(validator.clone(), funds),
-			(no_consumer.clone(), funds),
-		])
-		.with_collators(vec![invulnerable.clone()])
-		.with_session_keys(vec![(invulnerable.clone(), invulnerable.clone(), raw_keys(1))])
-		.build();
-	ext.register_extension(KeystoreExt::new(MemoryKeystore::new()));
-
-	ext.execute_with(|| {
-		let held = |who: &AccountIdOf<Runtime>| {
-			Balances::<Runtime>::balance_on_hold(&HoldReason::Keys.into(), who)
-		};
-		let has_keys = |who: &AccountIdOf<Runtime>| NextKeys::<Runtime>::contains_key(who);
-		let owns_a_key =
-			|who: &AccountIdOf<Runtime>| KeyOwner::<Runtime>::iter_values().any(|o| &o == who);
-		let set_keys = |who: &AccountIdOf<Runtime>| {
-			let (keys, proof) = generate_keys(who);
-			assert_ok!(<Runtime as frame_system::Config>::RuntimeCall::from(
-				pallet_session::Call::set_keys { keys, proof }
-			)
-			.dispatch(RawOrigin::Signed(who.clone()).into())
-			.map(|_| ())
-			.map_err(|e| e.error));
-		};
-		let upgrade_from = |spec: u32| {
-			frame_system::LastRuntimeUpgrade::<Runtime>::put(
-				frame_system::LastRuntimeUpgradeInfo {
-					spec_version: spec.into(),
-					spec_name: "test".into(),
-				},
-			);
-			Purge::<Runtime>::on_runtime_upgrade()
-		};
-
-		// GIVEN an invulnerable with genesis keys and a candidate with keys
+	let held = |who: &AccountIdOf<Runtime>| {
+		Balances::<Runtime>::balance_on_hold(&HoldReason::Keys.into(), who)
+	};
+	let has_keys = |who: &AccountIdOf<Runtime>| NextKeys::<Runtime>::contains_key(who);
+	let owns_a_key =
+		|who: &AccountIdOf<Runtime>| KeyOwner::<Runtime>::iter_values().any(|o| &o == who);
+	let set_keys = |who: &AccountIdOf<Runtime>| {
+		let (keys, proof) = generate_keys(who);
+		assert_ok!(<Runtime as frame_system::Config>::RuntimeCall::from(
+			pallet_session::Call::set_keys { keys, proof }
+		)
+		.dispatch(RawOrigin::Signed(who.clone()).into())
+		.map(|_| ())
+		.map_err(|e| e.error));
+	};
+	let last_upgrade = |spec: u32| {
+		frame_system::LastRuntimeUpgrade::<Runtime>::put(frame_system::LastRuntimeUpgradeInfo {
+			spec_version: spec.into(),
+			spec_name: "test".into(),
+		});
+	};
+	// GIVEN an invulnerable with genesis keys and a candidate with keys
+	// AND a validator that set keys with an extrinsic: deposit held, consumers taken by the keys
+	// and by the hold
+	// AND keys whose account was reaped, and keys that lost their consumer reference
+	let set_up = || {
 		set_keys(&candidate);
 		pallet_collator_selection::CandidateList::<Runtime>::put(
 			frame_support::BoundedVec::truncate_from(vec![
@@ -251,34 +267,41 @@ pub fn purge_stale_session_keys_works<Runtime>(
 				},
 			]),
 		);
-		// AND a validator that set keys with an extrinsic: deposit held, consumers taken by the
-		// keys and by the hold
 		let validator_consumers = System::<Runtime>::consumers(&validator);
 		set_keys(&validator);
 		assert_eq!(held(&validator), deposit);
 		assert!(System::<Runtime>::consumers(&validator) > validator_consumers);
-		// AND keys whose account was reaped, and keys that lost their consumer reference
 		insert_raw_keys(&reaped, raw_keys(4));
 		insert_raw_keys(&no_consumer, raw_keys(5));
 		assert!(!frame_system::Account::<Runtime>::contains_key(&reaped));
 		assert_eq!(System::<Runtime>::consumers(&no_consumer), 0);
+		assert_eq!(NextKeys::<Runtime>::iter_keys().count(), 5);
+		validator_consumers
+	};
+	let assert_validator_purged = |validator_consumers| {
+		assert!(!has_keys(&validator) && !owns_a_key(&validator));
+		assert!(held(&validator).is_zero());
+		assert_eq!(Balances::<Runtime>::balance(&validator), funds);
+		assert_eq!(System::<Runtime>::consumers(&validator), validator_consumers);
+	};
+
+	new_ext().execute_with(|| {
+		let validator_consumers = set_up();
 		let (invulnerable_keys, candidate_keys) =
 			(NextKeys::<Runtime>::get(&invulnerable), NextKeys::<Runtime>::get(&candidate));
 		let issuance = Balances::<Runtime>::total_issuance();
 
 		// WHEN the chain upgrades from the spec before the one that ships the purge
-		let weight = upgrade_from(SHIPS_IN_SPEC - 1);
+		last_upgrade(SHIPS_IN_SPEC - 1);
+		let weight = Purge::<Runtime>::on_runtime_upgrade();
 
 		// THEN the collators keep their keys, unchanged
 		assert_eq!(NextKeys::<Runtime>::get(&invulnerable), invulnerable_keys);
 		assert_eq!(NextKeys::<Runtime>::get(&candidate), candidate_keys);
 		assert!(owns_a_key(&invulnerable) && owns_a_key(&candidate));
 		assert_eq!(held(&candidate), deposit);
-		// AND the validator loses its keys, gets its deposit back and its consumer released
-		assert!(!has_keys(&validator) && !owns_a_key(&validator));
-		assert!(held(&validator).is_zero());
-		assert_eq!(Balances::<Runtime>::balance(&validator), funds);
-		assert_eq!(System::<Runtime>::consumers(&validator), validator_consumers);
+		// AND the validator loses its keys, gets its deposit back and its consumers released
+		assert_validator_purged(validator_consumers);
 		// AND the keys with lost bookkeeping go too, without creating an account or underflowing
 		assert!(!has_keys(&reaped) && !owns_a_key(&reaped));
 		assert!(!frame_system::Account::<Runtime>::contains_key(&reaped));
@@ -291,10 +314,26 @@ pub fn purge_stale_session_keys_works<Runtime>(
 		// GIVEN the validator registers again after the upgrade
 		set_keys(&validator);
 		// WHEN a later upgrade still carries the migration
-		upgrade_from(SHIPS_IN_SPEC);
+		last_upgrade(SHIPS_IN_SPEC);
+		Purge::<Runtime>::on_runtime_upgrade();
 		// THEN it does nothing: keys registered after the purge stay
 		assert!(has_keys(&validator));
 		assert_eq!(held(&validator), deposit);
+	});
+
+	new_ext().execute_with(|| {
+		let validator_consumers = set_up();
+
+		// WHEN more accounts have keys than the purge reads
+		last_upgrade(SHIPS_IN_SPEC - 1);
+		PurgeOverCap::<Runtime>::on_runtime_upgrade();
+
+		// THEN the validator still loses its keys
+		assert_validator_purged(validator_consumers);
+		// AND the other accounts keep theirs, collators or not
+		for who in [&invulnerable, &candidate, &reaped, &no_consumer] {
+			assert!(has_keys(who) && owns_a_key(who));
+		}
 	});
 }
 

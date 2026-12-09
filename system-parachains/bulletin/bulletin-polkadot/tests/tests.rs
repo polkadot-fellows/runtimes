@@ -2221,6 +2221,18 @@ fn purge_stale_session_keys_works() {
 }
 
 #[test]
+fn purge_stale_session_keys_runs_at_the_release_that_ships_it() {
+	// GIVEN the gate of the one-off purge
+	// THEN this runtime's spec is not above it, else the purge never runs on chain
+	assert!(
+		bulletin_polkadot_runtime::VERSION.spec_version <=
+			bulletin_polkadot_runtime::PurgeStaleSessionKeysVersion::get(),
+		"set `PurgeStaleSessionKeysVersion` to the released `spec_version`, or remove the purge \
+		 from the migrations if it already ran",
+	);
+}
+
+#[test]
 fn dust_accumulates_instead_of_being_burned() {
 	new_test_ext().execute_with(
 		system_parachains_test_utils::dust_accumulates_instead_of_being_burned::<Runtime>,

@@ -193,8 +193,10 @@ const MAX_BLOCK_LENGTH: u32 = 10 * 1024 * 1024;
 parameter_types! {
 	pub const Version: RuntimeVersion = VERSION;
 	pub const AdMigrationVersion: codec::Compact<u32> = codec::Compact::<u32>(2_007_001);
-	/// The spec version that ships `PurgeStaleSessionKeys` (2.7.2). It runs only on the upgrade
-	/// from a lower version.
+	/// The `spec_version` of the release that ships `PurgeStaleSessionKeys`. It runs only on the
+	/// upgrade from a lower version. A literal, not `VERSION.spec_version`: the purge must not run
+	/// again at a later upgrade, where it would remove keys registered after it. A test fails while
+	/// `VERSION.spec_version` is above it, since the purge would then never run.
 	pub const PurgeStaleSessionKeysVersion: u32 = 2_007_002;
 	// 10 MiB (allows 9 MiB for normal transactions with 90% NORMAL_DISPATCH_RATIO)
 	pub RuntimeBlockLength: BlockLength =
