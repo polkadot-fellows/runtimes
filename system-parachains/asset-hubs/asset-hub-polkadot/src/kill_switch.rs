@@ -366,7 +366,10 @@ impl pallet_kill_switch::PauseGroups<KillSwitchGroup, RuntimeCallNameOf<Runtime>
 	}
 
 	fn groups_of(call: &RuntimeCallNameOf<Runtime>) -> Vec<KillSwitchGroup> {
-		Self::all().into_iter().filter(|group| Self::calls(group).contains(call)).collect()
+		Self::all()
+			.into_iter()
+			.filter(|group| Self::calls(group).contains(call))
+			.collect()
 	}
 
 	fn calls(group: &KillSwitchGroup) -> Vec<RuntimeCallNameOf<Runtime>> {

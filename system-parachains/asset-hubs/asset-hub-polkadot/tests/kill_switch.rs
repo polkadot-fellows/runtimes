@@ -226,7 +226,10 @@ fn every_level_raises_the_pause_once() {
 fn tracks_can_pause_single_calls() {
 	test_ext().execute_with(|| {
 		// As targeted as possible: just the one call.
-		assert_ok!(KillSwitch::pause(track(BOT_LEVEL), single_call("Balances", "transfer_allow_death")));
+		assert_ok!(KillSwitch::pause(
+			track(BOT_LEVEL),
+			single_call("Balances", "transfer_allow_death")
+		));
 		assert!(is_filtered(balance_transfer()));
 		assert!(!is_filtered(asset_transfer()));
 
