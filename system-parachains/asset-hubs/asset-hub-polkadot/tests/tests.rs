@@ -2426,7 +2426,9 @@ mod validator_collators {
 		use super::*;
 		use asset_hub_polkadot_runtime::{
 			dynamic_params::validator_collation,
-			migrations::{launch_budget_allocation, SingleBlockMigrations},
+			migrations::{
+				launch_budget_allocation, pre_launch_budget_allocation, SingleBlockMigrations,
+			},
 			Parameters, ValidatorCollationMigrationVersion,
 		};
 		use cumulus_primitives_core::ParaId;
@@ -2466,10 +2468,19 @@ mod validator_collators {
 			set_last_upgrade::<Runtime>(ValidatorCollationMigrationVersion::get() - 1);
 		}
 
+		fn pre_launch_split() {
+			assert_ok!(Dap::set_budget_allocation(
+				RuntimeOrigin::root(),
+				pre_launch_budget_allocation()
+			));
+		}
+
 		#[test]
 		fn turns_validator_collation_on_with_the_launch_values() {
 			ExtBuilder::<Runtime>::default().build().execute_with(|| {
-				// GIVEN nothing set by governance and the previous release
+				// GIVEN nothing set by governance, the DAP split on chain at the release and the
+				// previous release
+				pre_launch_split();
 				previous_release();
 				frame_system::Pallet::<Runtime>::reset_events();
 				// WHEN the upgrade runs
@@ -2533,7 +2544,7 @@ mod validator_collators {
 		}
 
 		#[test]
-		fn keeps_what_governance_set_except_the_dap_split() {
+		fn keeps_what_governance_set() {
 			ExtBuilder::<Runtime>::default().build().execute_with(|| {
 				// GIVEN governance set People's points, a cap, the switch off and another DAP
 				// split
@@ -2567,19 +2578,19 @@ mod validator_collators {
 				previous_release();
 				// WHEN the upgrade runs
 				Upgrade::on_runtime_upgrade();
-				// THEN governance's points, cap and switch are kept and the rest is set
+				// THEN governance's points, cap, switch and DAP split are kept and the rest is set
 				assert_eq!([1000, 1004, 1010].map(points), [490, 7, 1_600]);
 				assert_eq!(MaxCollators::<Runtime>::get(), CollatorDraw::UpTo(3));
 				assert!(!validator_collation::Enabled::get());
-				// AND the DAP split is the launch split, whatever was there
-				assert_eq!(split(), vec![301_000_000, 452_000_000, 247_000_000]);
+				assert_eq!(split(), vec![500_000_000, 400_000_000, 100_000_000]);
 			});
 		}
 
 		#[test]
 		fn does_nothing_once_the_upgrade_ran() {
 			ExtBuilder::<Runtime>::default().build().execute_with(|| {
-				// GIVEN the upgrade already ran
+				// GIVEN the upgrade already ran and the DAP split is the one at the release
+				pre_launch_split();
 				set_last_upgrade::<Runtime>(ValidatorCollationMigrationVersion::get());
 				// WHEN the migrations run again, in a later release
 				Upgrade::on_runtime_upgrade();

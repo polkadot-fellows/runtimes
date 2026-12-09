@@ -580,7 +580,7 @@ pub fn only_drawn_collators_earn_points<Runtime, OutboundMessages>(
 			cumulus_pallet_parachain_system::Pallet::<Runtime>::open_outbound_hrmp_channel_for_benchmarks_or_tests(
 				asset_hub_id.into(),
 			);
-			// GIVEN a stored set of four validators, two of them drawn
+			// GIVEN a stored set of four validators, two of them drawn after the first report
 			// AND one drawn and one undrawn validator are candidates, another is an invulnerable
 			assert_ok!(ValidatorCollators::<Runtime>::set_validators(
 				pallet_xcm::Origin::Xcm(asset_hub.clone()).into(),
@@ -592,8 +592,17 @@ pub fn only_drawn_collators_earn_points<Runtime, OutboundMessages>(
 					.try_into()
 					.unwrap_or_else(|_| panic!("four validators fit `MaxValidators`")),
 			));
-			set_drawn::<Runtime>(&[&drawn, &drawn_candidate]);
 			set_collator_selection::<Runtime>(&invulnerable, &[&drawn_candidate, &undrawn_candidate]);
+
+			// WHEN set members author blocks before any draw and the report block comes
+			author(&drawn, 1);
+			author(&undrawn_candidate, 1);
+			report();
+			// THEN nothing is sent, no draw means no one is paid
+			assert!(sent().is_empty());
+			assert_eq!(AuthoredBlocks::<Runtime>::iter().count(), 0);
+
+			set_drawn::<Runtime>(&[&drawn, &drawn_candidate]);
 
 			// WHEN the drawn validator and the undrawn collators author blocks and the report
 			// block comes

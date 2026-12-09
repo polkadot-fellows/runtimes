@@ -67,8 +67,20 @@ pub const LAUNCH_POINTS: [(u32, u32); 3] = [
 /// DAP split, in parts per billion of `buffer`, `staker_rewards` and `validator_incentive`.
 pub const LAUNCH_BUDGET: [u32; 3] = [301_000_000, 452_000_000, 247_000_000];
 
+/// DAP split on chain when the release was made. The upgrade replaces only this one.
+pub const PRE_LAUNCH_BUDGET: [u32; 3] = [427_000_000, 452_000_000, 121_000_000];
+
 /// The DAP split of [`LAUNCH_BUDGET`].
 pub fn launch_budget_allocation() -> pallet_dap::BudgetAllocationMap {
+	budget_allocation(LAUNCH_BUDGET)
+}
+
+/// The DAP split of [`PRE_LAUNCH_BUDGET`].
+pub fn pre_launch_budget_allocation() -> pallet_dap::BudgetAllocationMap {
+	budget_allocation(PRE_LAUNCH_BUDGET)
+}
+
+fn budget_allocation(parts: [u32; 3]) -> pallet_dap::BudgetAllocationMap {
 	use pallet_staking_async::{Seed, StakerRewardRecipient, ValidatorIncentiveRecipient};
 	use sp_staking::budget::BudgetRecipient;
 	type Pots = Seed<crate::staking::StakingPotsPalletId>;
@@ -78,7 +90,7 @@ pub fn launch_budget_allocation() -> pallet_dap::BudgetAllocationMap {
 		<ValidatorIncentiveRecipient<Pots> as BudgetRecipient<crate::AccountId>>::budget_key(),
 	]
 	.into_iter()
-	.zip(LAUNCH_BUDGET.map(sp_runtime::Perbill::from_parts))
+	.zip(parts.map(sp_runtime::Perbill::from_parts))
 	.collect::<alloc::collections::BTreeMap<_, _>>()
 	.try_into()
 	.expect("three recipients fit the budget map")
@@ -95,7 +107,8 @@ fn validator_collation_key() -> crate::RuntimeParametersKey {
 /// `ValidatorCollation` switch, last. Calls each dispatchable with Root.
 ///
 /// A nonzero points value, cap or switch that governance already stored is kept. The DAP split is
-/// set whatever it was.
+/// set only if it still is [`PRE_LAUNCH_BUDGET`]. A split governance changed since is kept and
+/// logged as an error, and `pre_upgrade` fails on it.
 pub struct EnableValidatorCollation;
 
 impl OnRuntimeUpgrade for EnableValidatorCollation {
@@ -138,14 +151,16 @@ impl OnRuntimeUpgrade for EnableValidatorCollation {
 			),
 		));
 
-		// Skipped when already set, so that a second run changes nothing.
 		weight.saturating_accrue(db.reads(1));
-		if pallet_dap::BudgetAllocation::<Runtime>::get() != launch_budget_allocation() {
+		let split = pallet_dap::BudgetAllocation::<Runtime>::get();
+		if split == pre_launch_budget_allocation() {
 			crate::Dap::set_budget_allocation(RawOrigin::Root.into(), launch_budget_allocation())
 				.unwrap_or_else(|error| log_error("DAP split", error));
 			weight.saturating_accrue(
 				<<Runtime as pallet_dap::Config>::WeightInfo as pallet_dap::WeightInfo>::set_budget_allocation(),
 			);
+		} else if split != launch_budget_allocation() {
+			log::error!(target: LOG_TARGET, "DAP split changed since the release, kept: {split:?}");
 		}
 
 		weight.saturating_accrue(db.reads(1));
@@ -184,16 +199,18 @@ impl OnRuntimeUpgrade for EnableValidatorCollation {
 			})
 			.collect();
 		let cap = MaxCollators::<Runtime>::exists().then(MaxCollators::<Runtime>::get);
+		let gated_in = upgraded_before::<Runtime>(crate::ValidatorCollationMigrationVersion::get());
+		let split = pallet_dap::BudgetAllocation::<Runtime>::get();
+		frame_support::ensure!(
+			!gated_in ||
+				split == pre_launch_budget_allocation() ||
+				split == launch_budget_allocation(),
+			"DAP split changed since the release, the upgrade would not set the launch split"
+		);
 		let switch =
 			pallet_parameters::Parameters::<Runtime>::contains_key(validator_collation_key())
 				.then(crate::dynamic_params::validator_collation::Enabled::get);
-		Ok((
-			upgraded_before::<Runtime>(crate::ValidatorCollationMigrationVersion::get()),
-			points,
-			cap,
-			switch,
-		)
-			.encode())
+		Ok((gated_in, points, cap, switch).encode())
 	}
 
 	#[cfg(feature = "try-runtime")]
