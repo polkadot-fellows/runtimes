@@ -308,6 +308,8 @@ impl on_demand::Config for Test {
 
 /// What the active configuration makes a recipient reserve when it accepts a channel request.
 pub const HRMP_RECIPIENT_DEPOSIT: u128 = 20;
+/// The downward message size limit, as Polkadot's host configuration sets it.
+pub const DMP_MESSAGE_SIZE: u32 = 51_200;
 
 /// The registrar deposit, reserved on a para's manager.
 pub const PARA_DEPOSIT: u128 = 300;
@@ -349,16 +351,21 @@ pub const SWEEP_BENEFICIARY: AccountId = AccountId32::new([16; 32]);
 
 pub const CT_PARA_ID: u32 = 1005;
 pub const AH_PARA_ID: u32 = 1000;
+/// Asset Hub's existential deposit, lower than the relay's as on the live networks.
+pub const AH_ED: u128 = 5;
 /// Free balance that follows a deposit to the Coretime chain.
 pub const CT_FREE_BUFFER: u128 = 100;
 pub const WARM_UP: u64 = 4;
 pub const COOL_OFF: u64 = 10;
+/// The most TI Correction may burn, for tests that schedule the migration.
+pub const MAX_TI_CORRECTION: u128 = 1_000;
 /// Relay-chain block time
 pub const BLOCK_TIME_MS: u64 = 6_000;
 
 parameter_types! {
 	pub const CtParaId: u32 = CT_PARA_ID;
 	pub const AhParaId: u32 = AH_PARA_ID;
+	pub const AhExistentialDeposit: u128 = AH_ED;
 	pub const CtFreeBuffer: u128 = CT_FREE_BUFFER;
 
 	/// Every message the pallet successfully sent, in order.
@@ -423,6 +430,7 @@ impl pallet_rc2_migrator::Config for Test {
 	type SendXcm = RecordingRouter;
 	type CtParaId = CtParaId;
 	type AhParaId = AhParaId;
+	type AhExistentialDeposit = AhExistentialDeposit;
 	type CtFreeBuffer = CtFreeBuffer;
 	type TimeProvider = MockTime;
 	type CtOrigin = EnsureSignedBy<CoretimeAccount, AccountId>;
@@ -464,7 +472,8 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
 		// Block 0 does not record events.
 		System::set_block_number(1);
 		configuration::ActiveConfig::<Test>::mutate(|c| {
-			c.hrmp_recipient_deposit = HRMP_RECIPIENT_DEPOSIT
+			c.hrmp_recipient_deposit = HRMP_RECIPIENT_DEPOSIT;
+			c.max_downward_message_size = DMP_MESSAGE_SIZE;
 		});
 	});
 	ext
@@ -639,8 +648,7 @@ pub fn accept_request(sender: u32, recipient: u32) {
 /// Grant a proxy through the real pallet, which reserves the deposit on the delegator, and bump
 /// the nonce as a signed call would.
 pub fn add_proxy(delegator: &AccountId, delegate: &AccountId, proxy_type: ProxyType) {
-	Proxy::add_proxy(RuntimeOrigin::signed(delegator.clone()), delegate.clone(), proxy_type, 0)
-		.expect("can add proxy");
+	add_proxy_proxied(delegator, delegate, proxy_type);
 	// a signed call bumps the nonce, which tells a delegator from a pure proxy
 	System::inc_account_nonce(delegator);
 }
@@ -651,6 +659,13 @@ pub fn create_pure(creator: &AccountId) -> AccountId {
 	Proxy::create_pure(RuntimeOrigin::signed(creator.clone()), ProxyType::Any, 0, 0)
 		.expect("can create a pure proxy");
 	Proxy::pure_account(creator, &ProxyType::Any, 0, None)
+}
+
+/// Add a definition to `real`'s set as a call proxied by its delegate does: the deposit it adds
+/// is reserved on `real`, whose nonce stays as it is.
+pub fn add_proxy_proxied(real: &AccountId, delegate: &AccountId, proxy_type: ProxyType) {
+	Proxy::add_proxy(RuntimeOrigin::signed(real.clone()), delegate.clone(), proxy_type, 0)
+		.expect("can add proxy");
 }
 
 /// Announce a proxied call through the real pallet, which reserves the deposit on the announcer.

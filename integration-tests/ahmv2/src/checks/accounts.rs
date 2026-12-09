@@ -88,6 +88,9 @@ pub struct RcAccountsPre {
 	/// The same accounts grouped by destination on Asset Hub. This differs for Asset Hub's own
 	/// sovereign account, whose free balance goes to the sweep beneficiary.
 	pub ah_destinations: BTreeMap<AccountId32, Expected>,
+	/// The dust Sweep Dust sends to owners on Asset Hub. Two Relay Chain accounts can share a
+	/// destination there, so some of it can land on one of the accounts above.
+	pub dust: BTreeMap<AccountId32, u128>,
 }
 
 /// How much `who`'s balance grew from `before` to `after`. Panics if it shrank, which no step of
@@ -144,15 +147,23 @@ impl RcMigrationCheck for AccountsChecker {
 			})
 			.collect();
 
-		RcAccountsPre { accounts, ct_destinations, ah_destinations }
+		let dust = crate::checks::dust::expected_dust().to_owners;
+		RcAccountsPre { accounts, ct_destinations, ah_destinations, dust }
 	}
 
 	fn post_check(rc_pre: &Self::RcPrePayload) -> Self::RcPostPayload {
+		let manager = pallet_rc2_migrator::Manager::<Rc>::get();
+		let ed = <Rc as pallet_balances::Config>::ExistentialDeposit::get();
 		for (who, account) in &rc_pre.accounts {
 			let data = account_data::<Rc>(who);
 			if account.deferred {
 				// Sweep empties the pots; its checker checks them.
 				if AccountsMigrator::<Rc>::is_swept(who) {
+					continue;
+				}
+				// Sweep Dust empties every other account below the existential deposit; its checker
+				// checks them.
+				if account.total < ed && manager.as_ref() != Some(who) {
 					continue;
 				}
 				assert_eq!(
@@ -237,7 +248,7 @@ impl ParaMigrationCheck<CoretimePara> for AccountsChecker {
 }
 
 /// What `who` holds on the Coretime chain under `UnattributedReserve`.
-fn unattributed_hold(who: &AccountId32) -> Option<u128> {
+pub(crate) fn unattributed_hold(who: &AccountId32) -> Option<u128> {
 	let reason = network::ct::RuntimeHoldReason::CtMigrator(
 		pallet_ct_migrator::HoldReason::UnattributedReserve,
 	);
@@ -247,8 +258,8 @@ fn unattributed_hold(who: &AccountId32) -> Option<u128> {
 		.map(|hold| hold.amount)
 }
 
-/// Asset Hub balances of every destination and of the sweep beneficiary, and of the checking
-/// account, before the migration.
+/// Asset Hub balances of every destination, every owner Sweep Dust pays and the sweep
+/// beneficiary, and of the checking account, before the migration.
 #[derive(Clone, Debug)]
 pub struct AhAccountsPre {
 	pub balances: BTreeMap<AccountId32, u128>,
@@ -265,6 +276,7 @@ impl ParaMigrationCheck<AssetHubPara> for AccountsChecker {
 		let balances = rc_pre
 			.ah_destinations
 			.keys()
+			.chain(rc_pre.dust.keys())
 			.chain([&beneficiary])
 			.map(|dest| (dest.clone(), account_data::<Ah>(dest).total()))
 			.collect();
@@ -272,19 +284,25 @@ impl ParaMigrationCheck<AssetHubPara> for AccountsChecker {
 	}
 
 	fn post_check(rc_pre: &Self::RcPrePayload, _: &Self::RcPostPayload, ah_pre: Self::PrePayload) {
-		// The sweep beneficiary also receives the pots, so `SweepChecker` checks what it gets.
+		// The sweep beneficiary also receives the pots, so `SweepChecker` checks what it gets. A
+		// destination can also receive dust from another account, which Sweep Dust sends.
 		let beneficiary = <Rc as pallet_rc2_migrator::Config>::SweepBeneficiary::get();
 		let mut arrived = 0u128;
 		for (dest, before) in &ah_pre.balances {
 			let delta = grown(dest, *before, account_data::<Ah>(dest).total());
 			arrived += delta;
+			let dust = rc_pre.dust.get(dest).copied().unwrap_or_default();
 
 			let Some(expected) = rc_pre.ah_destinations.get(dest) else { continue };
 			if expected.all_plain && *dest != beneficiary {
-				assert_eq!(delta, expected.total, "plain account {dest:?} must land on AH whole");
+				assert_eq!(
+					delta,
+					expected.total + dust,
+					"plain account {dest:?} must land on AH whole"
+				);
 			}
 			if expected.all_pure_like {
-				assert_eq!(delta, 0, "pure-like {dest:?} must not land on AH");
+				assert_eq!(delta, dust, "pure-like {dest:?} must not land on AH");
 			}
 		}
 

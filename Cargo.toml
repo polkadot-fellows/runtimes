@@ -215,6 +215,7 @@ pallet-staking = { version = "51.0.0", default-features = false }
 pallet-delegated-staking = { version = "17.0.0", default-features = false }
 pallet-staking-async-ah-client = { version = "0.14.0", default-features = false }
 pallet-staking-async-rc-client = { version = "0.14.0", default-features = false }
+pallet-staking-async-points-converter = { version = "0.2.0", default-features = false }
 pallet-staking-reward-curve = { version = "12.0.0" }
 pallet-staking-reward-fn = { version = "25.0.0", default-features = false }
 pallet-staking-runtime-api = { version = "35.0.0", default-features = false }
@@ -226,6 +227,8 @@ pallet-transaction-payment-rpc-runtime-api = { version = "51.0.0", default-featu
 pallet-treasury = { version = "50.0.0", default-features = false }
 pallet-uniques = { version = "52.0.0", default-features = false }
 pallet-utility = { version = "51.0.0", default-features = false }
+pallet-validator-collators = { version = "0.2.0", default-features = false }
+pallet-validator-set-announcer = { version = "0.2.0", default-features = false }
 pallet-verify-signature = { version = "0.14.0", default-features = false }
 pallet-vesting = { version = "51.0.0", default-features = false }
 pallet-vesting-precompiles = { version = "0.9.0", default-features = false }
@@ -238,7 +241,6 @@ pallet-xcm-bridge-hub-router = { version = "0.31.0", default-features = false }
 parachain-info = { version = "0.30.0", default-features = false, package = "staging-parachain-info" }
 parachains-common = { version = "40.0.0", default-features = false }
 parachains-runtimes-test-utils = { version = "41.0.0" }
-paste = { version = "1.0.14" }
 penpal-emulated-chain = { path = "integration-tests/emulated/chains/parachains/testing/penpal" }
 penpal-runtime = { version = "0.51.0" }
 people-kusama-emulated-chain = { path = "integration-tests/emulated/chains/parachains/people/people-kusama" }
@@ -252,6 +254,7 @@ polkadot-primitives = { version = "27.0.0", default-features = false }
 polkadot-runtime = { path = "relay/polkadot" }
 polkadot-runtime-common = { version = "35.0.0", default-features = false }
 polkadot-runtime-constants = { path = "relay/polkadot/constants", default-features = false }
+polkadot-system-emulated-common-tests = { path = "integration-tests/emulated/common-tests/polkadot-system" }
 polkadot-system-emulated-network = { path = "integration-tests/emulated/networks/polkadot-system" }
 primitive-types = { version = "0.13.1", default-features = false }
 frame-metadata-hash-extension = { version = "0.18.0", default-features = false }
@@ -333,6 +336,15 @@ tuplex = { version = "0.1.0", default-features = false }
 ss58-registry = { version = "1.47.0" }
 serial_test = { version = "3" }
 
+[patch.crates-io]
+cumulus-pallet-parachain-system = { git = "https://github.com/paritytech/polkadot-sdk", rev = "00e1348a3f01fd6e7857ac6b68d08329982fdf36" }
+pallet-multisig = { git = "https://github.com/paritytech/polkadot-sdk", rev = "00e1348a3f01fd6e7857ac6b68d08329982fdf36" }
+pallet-sudo = { git = "https://github.com/paritytech/polkadot-sdk", rev = "00e1348a3f01fd6e7857ac6b68d08329982fdf36" }
+pallet-utility = { git = "https://github.com/paritytech/polkadot-sdk", rev = "00e1348a3f01fd6e7857ac6b68d08329982fdf36" }
+pallet-whitelist = { git = "https://github.com/paritytech/polkadot-sdk", rev = "00e1348a3f01fd6e7857ac6b68d08329982fdf36" }
+polkadot-runtime-common = { git = "https://github.com/paritytech/polkadot-sdk", rev = "00e1348a3f01fd6e7857ac6b68d08329982fdf36" }
+polkadot-runtime-parachains = { git = "https://github.com/paritytech/polkadot-sdk", rev = "00e1348a3f01fd6e7857ac6b68d08329982fdf36" }
+
 [workspace]
 resolver = "2"
 
@@ -353,6 +365,7 @@ members = [
 	"integration-tests/emulated/chains/parachains/testing/penpal",
 	"integration-tests/emulated/chains/relays/kusama",
 	"integration-tests/emulated/chains/relays/polkadot",
+	"integration-tests/emulated/common-tests/polkadot-system",
 	"integration-tests/emulated/helpers",
 	"integration-tests/emulated/networks/kusama-polkadot-system",
 	"integration-tests/emulated/networks/kusama-system",

@@ -25,9 +25,12 @@
 //! Each stage adds its checker as one module here and one entry in the test's checker tuple.
 
 pub mod accounts;
+pub mod dust;
 pub mod issuance;
+pub mod proxies;
 pub mod session;
 pub mod sweep;
+pub mod ti_correction;
 
 use crate::mock::Para;
 use frame_support::hypothetically;

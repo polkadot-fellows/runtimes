@@ -18,6 +18,7 @@
 #[cfg(not(feature = "std"))]
 use alloc::format;
 use alloc::vec::Vec;
+use authority_discovery_primitives::AuthorityId as AuthorityDiscoveryId;
 use parachains_common::AuraId;
 use polkadot_primitives::{AccountId, AccountPublic};
 use sp_core::{sr25519, Pair, Public};
@@ -28,6 +29,23 @@ pub fn invulnerables() -> Vec<(parachains_common::AccountId, AuraId)> {
 	Vec::from([
 		(get_account_id_from_seed::<sr25519::Public>("Alice"), get_from_seed::<AuraId>("Alice")),
 		(get_account_id_from_seed::<sr25519::Public>("Bob"), get_from_seed::<AuraId>("Bob")),
+	])
+}
+
+/// Invulnerable Collators, including their authority-discovery keys.
+pub fn invulnerables_with_authority_discovery(
+) -> Vec<(parachains_common::AccountId, AuraId, AuthorityDiscoveryId)> {
+	Vec::from([
+		(
+			get_account_id_from_seed::<sr25519::Public>("Alice"),
+			get_from_seed::<AuraId>("Alice"),
+			get_from_seed::<AuthorityDiscoveryId>("Alice"),
+		),
+		(
+			get_account_id_from_seed::<sr25519::Public>("Bob"),
+			get_from_seed::<AuraId>("Bob"),
+			get_from_seed::<AuthorityDiscoveryId>("Bob"),
+		),
 	])
 }
 

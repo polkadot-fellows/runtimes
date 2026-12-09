@@ -42,11 +42,13 @@ mod tests;
 pub mod xcm_config;
 
 pub mod accounts;
+pub mod proxy;
 pub mod sweep;
 
 pub use pallet::*;
 
 use alloc::{vec, vec::Vec};
+use codec::Compact;
 use frame_support::{
 	defensive_assert,
 	pallet_prelude::*,
@@ -55,9 +57,10 @@ use frame_support::{
 	traits::{Contains, EnsureOrigin, GetCallMetadata, Time},
 };
 use frame_system::pallet_prelude::*;
-use migrator_types::{PortableAccount, PortableProxyType};
+use migrator_types::{MaxPortableProxies, PortableAccount, PortableProxy, PortableProxyType};
 use polkadot_parachain_primitives::primitives::{HrmpChannelId, Id as ParaId};
 use polkadot_runtime_common::paras_registrar;
+use runtime_parachains::configuration;
 use sp_runtime::{traits::Bounded, AccountId32};
 use xcm::prelude::*;
 
@@ -79,7 +82,7 @@ const LOG_TARGET: &str = "runtime::rc2-migrator";
 	MaxEncodedLen,
 )]
 pub struct BlockLimits {
-	/// Items per message, at most [`Self::MAX_ITEMS_PER_XCM`].
+	/// Items per message, at most [`Pallet::max_items_per_xcm`].
 	pub items_per_xcm: u32,
 	/// Messages sent per block; together at most [`Self::MAX_ITEMS_PER_BLOCK`] items.
 	pub xcm_per_block: u32,
@@ -89,24 +92,28 @@ impl Default for BlockLimits {
 	// TODO(ahm-v2): take the values from the benchmarks. These are guesses; v1 moved 1,600 items
 	// and sent 10 messages a block.
 	fn default() -> Self {
-		Self { items_per_xcm: 40, xcm_per_block: 10 }
+		Self { items_per_xcm: 20, xcm_per_block: 10 }
 	}
 }
 
 impl BlockLimits {
-	/// Maximum number of items in a single XCM.
-	///
 	/// A teleport to Asset Hub uses one instruction per item and an XCM can have at most 100
-	/// instructions, two of which are the header. This also keeps the Coretime batches well
-	/// below the 50 KiB DMP message size limit.
-	pub const MAX_ITEMS_PER_XCM: u32 = 98;
+	/// instructions, with two header instructions and a final `SetTopic` added by the router.
+	const MAX_TELEPORTS_PER_XCM: u32 = 97;
+
+	/// Soft limit on the DMP message size.
+	///
+	/// The hard limit should be about 64KiB which means that we stay well below that to avoid
+	/// any trouble.
+	pub const MAX_XCM_SIZE: u32 = 50_000;
 
 	/// The most items a block may be told to move.
 	pub const MAX_ITEMS_PER_BLOCK: u32 = 1600;
 
-	/// Whether the limits are within their bounds, and neither is zero.
-	pub fn validate(&self) -> bool {
-		(1..=Self::MAX_ITEMS_PER_XCM).contains(&self.items_per_xcm) &&
+	/// Whether the limits are within their bounds, and neither is zero. `max_items_per_xcm` is
+	/// [`Pallet::max_items_per_xcm`].
+	pub fn validate(&self, max_items_per_xcm: u32) -> bool {
+		(1..=max_items_per_xcm).contains(&self.items_per_xcm) &&
 			(1..=Self::MAX_ITEMS_PER_BLOCK).contains(&self.items_per_block())
 	}
 
@@ -142,6 +149,30 @@ pub struct MigratedBalances {
 	pub ah_free: u128,
 	/// Phantom issuance burned by the `TiCorrection` stage (issuance no account held).
 	pub ti_corrected: u128,
+}
+
+/// The total issuance against the balances the accounts stage read, so the `TiCorrection` stage
+/// burns only the issuance no account held.
+#[derive(
+	Encode,
+	Decode,
+	DecodeWithMemTracking,
+	Clone,
+	Copy,
+	Default,
+	PartialEq,
+	Eq,
+	Debug,
+	TypeInfo,
+	MaxEncodedLen,
+)]
+pub struct IssuanceAudit {
+	/// Total issuance when the accounts stage started its walk.
+	pub starting_issuance: u128,
+	/// The `free + reserved` of every account the walk visited, read before it was withdrawn.
+	pub counted: u128,
+	/// Whether the walk visited every account. A walk cut short read only part of the balances.
+	pub finished: bool,
 }
 
 /// Wall-clock type the schedule is expressed in.
@@ -192,14 +223,13 @@ pub enum MigrationStage<AccountId, BlockNumber, Moment> {
 	/// Note that the `*Done` stages do not have any logic attached to themselves. They exist to
 	/// make it easier to swap out what stage should run next for testing, and as a clean
 	/// `force_set_stage` target for rewinding a single stage.
-	AccountsDone,
-	/// Proxy definitions whose permissions have meaning on the Coretime chain.
 	///
-	/// Runs before the registrar so classification can still read the un-drained `Paras` map.
+	/// This one pauses the migration when an account was not withdrawn.
+	AccountsDone,
+	/// Proxy entries: the definitions with a meaning on the Coretime chain are recreated there,
+	/// and every entry is removed, announcements included.
 	ProxyInit,
-	ProxyOngoing {
-		last_key: Option<AccountId>,
-	},
+	ProxyOngoing,
 	ProxyDone,
 	/// `paras_registrar` records and their deposits.
 	RegistrarInit,
@@ -218,15 +248,15 @@ pub enum MigrationStage<AccountId, BlockNumber, Moment> {
 	/// burn or send rolls back the sweep and emits [`Event::SweepFailed`] before the migration
 	/// advances to [`Self::SweepDust`].
 	Sweep,
-	/// Reap the accounts left below the existential deposit, and the zero-balance husks.
+	/// Empty the accounts left below the existential deposit and remove those nothing else needs.
 	///
-	/// Runs after the accounts stage because most of what it reaps does not exist until the
-	/// earlier stages have run, and because [`Self::TiCorrection`] reads its output: burning the
-	/// issuance no account holds is only safe once the husks are gone.
+	/// Runs before [`Self::TiCorrection`]. Afterwards, balance is left only on the manager and on
+	/// accounts at or above the existential deposit.
 	SweepDust {
 		last_key: Option<AccountId>,
 	},
-	/// Burn the audited issuance that no account holds.
+	/// Burn the issuance no account held when the accounts stage read every balance, from
+	/// [`RcIssuanceAudit`], up to [`MaxTiCorrection`].
 	TiCorrection,
 	CoolOff {
 		/// The block number at which the post migration cool-off period will end. It is absolute
@@ -263,8 +293,23 @@ impl<AccountId, BlockNumber, Moment> MigrationStage<AccountId, BlockNumber, Mome
 		match self {
 			Self::Pending | Self::Scheduled { .. } => MigrationPhase::NotStarted,
 			Self::WaitingForCt | Self::WarmUp { .. } => MigrationPhase::WarmUp,
+			Self::AccountsInit |
+			Self::AccountsOngoing { .. } |
+			Self::AccountsDone |
+			Self::ProxyInit |
+			Self::ProxyOngoing |
+			Self::ProxyDone |
+			Self::RegistrarInit |
+			Self::RegistrarOngoing { .. } |
+			Self::RegistrarDone |
+			Self::HrmpInit |
+			Self::HrmpOngoing { .. } |
+			Self::HrmpDone |
+			Self::Sweep |
+			Self::SweepDust { .. } |
+			Self::TiCorrection |
+			Self::CoolOff { .. } => MigrationPhase::DataMigration,
 			Self::MigrationDone => MigrationPhase::Done,
-			_ => MigrationPhase::DataMigration,
 		}
 	}
 
@@ -317,6 +362,17 @@ pub enum CtMigratorCall {
 	// 2 and 3 are `force_set_stage` and `set_manager`, which the relay chain never sends.
 	#[codec(index = 4)]
 	ReceiveAccounts { accounts: Vec<PortableAccount<AccountId32, u128>> },
+	// 5 is reserved for `reconcile_balances`.
+	#[codec(index = 6)]
+	ReceiveProxies { proxies: Vec<PortableProxy<AccountId32>> },
+}
+
+impl CtMigratorCall {
+	/// The encoded size of the largest item a batch carries.
+	pub fn max_item_len() -> u32 {
+		PortableAccount::<AccountId32, u128>::max_encoded_len()
+			.max(PortableProxy::<AccountId32>::max_encoded_len()) as u32
+	}
 }
 
 #[frame_support::pallet]
@@ -358,6 +414,10 @@ pub mod pallet {
 
 		/// Para id of Asset Hub, where free balance is teleported to.
 		type AhParaId: Get<u32>;
+
+		/// Asset Hub's existential deposit.
+		#[pallet::constant]
+		type AhExistentialDeposit: Get<u128>;
 
 		/// Free balance that follows a migrated deposit to the Coretime chain, so the owner can
 		/// pay fees there without a teleport first.
@@ -406,6 +466,11 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type RcMigratedBalance<T: Config> = StorageValue<_, MigratedBalances, ValueQuery>;
 
+	/// Total issuance against the balances the accounts stage read. Started afresh by each walk
+	/// from the first account, and taken by the `TiCorrection` stage.
+	#[pallet::storage]
+	pub type RcIssuanceAudit<T: Config> = StorageValue<_, IssuanceAudit, ValueQuery>;
+
 	/// Per-block limits of the data stages.
 	#[pallet::storage]
 	pub type Limits<T: Config> = StorageValue<_, BlockLimits, ValueQuery>;
@@ -415,6 +480,15 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type ExpectedReserves<T: Config> =
 		StorageMap<_, Blake2_128Concat, T::AccountId, accounts::ExpectedReserve, ValueQuery>;
+
+	/// Delegators whose removed proxy set contained an `Any` delegate. Sweep Dust uses this
+	/// with the account nonce to identify pure proxies, then clears it in bounded batches.
+	#[pallet::storage]
+	pub type DrainedAnyDelegators<T: Config> = StorageMap<_, Blake2_128Concat, T::AccountId, ()>;
+
+	/// Accounts the accounts stage could not withdraw in its current run.
+	#[pallet::storage]
+	pub type AccountsNotWithdrawn<T: Config> = StorageValue<_, u32, ValueQuery>;
 
 	/// The duration of the pre migration warm-up period.
 	///
@@ -430,6 +504,11 @@ pub mod pallet {
 	/// be locked.
 	#[pallet::storage]
 	pub type CoolOffPeriod<T: Config> = StorageValue<_, BlockNumberFor<T>, ValueQuery>;
+
+	/// The most TI Correction may burn, set by [`Pallet::schedule_migration`] and
+	/// [`Pallet::set_max_ti_correction`].
+	#[pallet::storage]
+	pub type MaxTiCorrection<T: Config> = StorageValue<_, u128, ValueQuery>;
 
 	/// An optional account id of a manager.
 	///
@@ -472,10 +551,12 @@ pub mod pallet {
 		AlreadyPaused,
 		/// The migration is not paused.
 		NotPaused,
-		/// A limit is zero, or `items_per_xcm` is above [`BlockLimits::MAX_ITEMS_PER_XCM`].
+		/// A limit is zero, or `items_per_xcm` is above [`Pallet::max_items_per_xcm`].
 		BadLimits,
 		/// The account's balance could not be withdrawn whole.
 		FailedToWithdrawAccount,
+		/// The accounts stage can only be set to the start of its walk, not to the middle of it.
+		AccountsWalkMidway,
 	}
 
 	#[pallet::event]
@@ -516,12 +597,15 @@ pub mod pallet {
 		DepositRefunded { who: T::AccountId, amount: u128 },
 		/// Reserve that no deposit record explains; it is parked on the Coretime chain.
 		UnattributedReserve { who: T::AccountId, amount: u128 },
-		/// An account could not be withdrawn and was left as it was. Rewind to `AccountsInit` to
-		/// retry it.
+		/// An account could not be withdrawn and was left as it was. The migration pauses at
+		/// `AccountsDone`; rewind to `AccountsInit` to retry it.
 		AccountNotWithdrawn { who: T::AccountId, error: DispatchError },
 		/// A pot was emptied. Its balance is sent to the sweep beneficiary with the other swept
 		/// balances.
 		PotSwept { who: T::AccountId, amount: u128 },
+		/// An account below the existential deposit was emptied. Its balance is sent to `to` on
+		/// Asset Hub: its owner's account there, or the sweep beneficiary.
+		DustSwept { who: T::AccountId, amount: u128, to: T::AccountId },
 		/// Unclaimed on-demand revenue was cleared from the on-demand pallet's record.
 		OnDemandRevenueCleared { amount: u128 },
 		/// The total issuance no longer equals the balance this pallet recorded as kept: something
@@ -530,12 +614,31 @@ pub mod pallet {
 		IssuanceMismatch { kept: u128, total_issuance: u128 },
 		/// The pot sweep rolled back. All pot balances remain on the Relay Chain.
 		SweepFailed { error: DispatchError },
+		/// A batch of proxy sets was sent to the Coretime chain.
+		ProxiesBatchSent { count: u32 },
+		/// Issuance that no account held was burned.
+		IssuanceCorrected { burned: u128 },
+		/// The audit found more issuance no account held than [`MaxTiCorrection`] allows, so TI
+		/// Correction burned only `max`.
+		IssuanceCorrectionCapped { unheld: u128, max: u128 },
+		/// The most TI Correction may burn was changed.
+		MaxTiCorrectionSet { old: u128, new: u128 },
+		/// The audit counted more than the starting issuance, so nothing was burned.
+		IssuanceCorrectionSkipped { starting_issuance: u128, counted: u128 },
 	}
 
 	#[pallet::hooks]
 	impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
 		fn on_initialize(now: BlockNumberFor<T>) -> Weight {
 			Self::progress_migration(now)
+		}
+
+		fn integrity_test() {
+			assert!(
+				<T as pallet_proxy::Config>::MaxProxies::get() <=
+					<MaxPortableProxies as Get<u32>>::get(),
+				"a proxy set has to fit the wire"
+			);
 		}
 	}
 
@@ -552,15 +655,19 @@ pub mod pallet {
 		///   revenue earned before it at its next timeslice boundary.
 		/// - `cool_off`: Duration in blocks of the post migration cool-off period. Counted from the
 		///   transition to the cool-off stage.
+		/// - `max_ti_correction`: The most TI Correction may burn. Measure the issuance no account
+		///   holds off-chain, and pass exactly that. [`Pallet::set_max_ti_correction`] changes it
+		///   later.
 		///
 		/// Read [`MigrationStage::Scheduled`] documentation for more details.
 		#[pallet::call_index(0)]
-		#[pallet::weight(T::DbWeight::get().reads_writes(2, 3))]
+		#[pallet::weight(T::DbWeight::get().reads_writes(2, 4))]
 		pub fn schedule_migration(
 			origin: OriginFor<T>,
 			start: MomentOf<T>,
 			warm_up: BlockNumberFor<T>,
 			cool_off: BlockNumberFor<T>,
+			max_ti_correction: u128,
 		) -> DispatchResult {
 			Self::ensure_admin_or_manager(origin)?;
 			ensure!(
@@ -571,6 +678,7 @@ pub mod pallet {
 
 			WarmUpPeriod::<T>::put(warm_up);
 			CoolOffPeriod::<T>::put(cool_off);
+			MaxTiCorrection::<T>::put(max_ti_correction);
 			Self::transition(MigrationStage::Scheduled { start });
 			Ok(())
 		}
@@ -584,11 +692,21 @@ pub mod pallet {
 		/// A target outside the run (`Pending`, `Scheduled`, `MigrationDone`) ends the pause with
 		/// it, so no `resume_migration` follows. `Scheduled` with a `start` already in the past
 		/// starts on the next block.
+		///
+		/// The accounts stage can only be entered at the start of its walk: `AccountsInit` or
+		/// `AccountsOngoing { last_key: None }`.
 		#[pallet::call_index(1)]
 		#[pallet::weight(T::DbWeight::get().reads_writes(2, 2))]
 		pub fn force_set_stage(origin: OriginFor<T>, stage: MigrationStageOf<T>) -> DispatchResult {
 			Self::ensure_admin_or_manager(origin)?;
 			ensure!(Paused::<T>::get(), Error::<T>::NotPaused);
+			// Only a walk from the first account resets the issuance audit. Entered midway, the
+			// walk would read some accounts a second time, or never, and TI Correction would burn
+			// the wrong amount.
+			ensure!(
+				!matches!(stage, MigrationStage::AccountsOngoing { last_key: Some(_) }),
+				Error::<T>::AccountsWalkMidway
+			);
 
 			if !stage.is_ongoing() {
 				Paused::<T>::kill();
@@ -698,11 +816,23 @@ pub mod pallet {
 
 		/// Set the per-block limits of the data stages.
 		#[pallet::call_index(7)]
-		#[pallet::weight(T::DbWeight::get().reads_writes(1, 1))]
+		// the active configuration, for the message size, and the limits
+		#[pallet::weight(T::DbWeight::get().reads_writes(2, 1))]
 		pub fn set_limits(origin: OriginFor<T>, limits: BlockLimits) -> DispatchResult {
 			Self::ensure_admin_or_manager(origin)?;
-			ensure!(limits.validate(), Error::<T>::BadLimits);
+			ensure!(limits.validate(Self::max_items_per_xcm()), Error::<T>::BadLimits);
 			Limits::<T>::put(limits);
+			Ok(())
+		}
+
+		/// Set the most TI Correction may burn, first given to [`Pallet::schedule_migration`].
+		#[pallet::call_index(8)]
+		#[pallet::weight(T::DbWeight::get().reads_writes(2, 1))]
+		pub fn set_max_ti_correction(origin: OriginFor<T>, max: u128) -> DispatchResult {
+			Self::ensure_admin_or_manager(origin)?;
+			let old = MaxTiCorrection::<T>::get();
+			MaxTiCorrection::<T>::put(max);
+			Self::deposit_event(Event::MaxTiCorrectionSet { old, new: max });
 			Ok(())
 		}
 	}
@@ -778,9 +908,10 @@ pub mod pallet {
 					RcMigratedBalance::<T>::mutate(|migrated| {
 						migrated.kept = pallet_balances::TotalIssuance::<T>::get();
 					});
+					AccountsNotWithdrawn::<T>::kill();
 					let records = accounts::AccountsMigrator::<T>::init();
 					Self::transition(MigrationStage::AccountsOngoing { last_key: None });
-					T::DbWeight::get().reads_writes(4, 4).saturating_add(
+					T::DbWeight::get().reads_writes(4, 5).saturating_add(
 						T::DbWeight::get().reads_writes(records.into(), records.into()),
 					)
 				},
@@ -802,18 +933,43 @@ pub mod pallet {
 				// transitions: each boundary is a visible `StageTransition` event the migration
 				// monitor keys on, and a clean force-set target for rewinding a single stage.
 				MigrationStage::AccountsDone => {
+					// A retry of an account reads the proxy records, which the next stage
+					// removes: stand still until the operator rewinds or resumes.
+					let not_withdrawn = AccountsNotWithdrawn::<T>::take();
+					if !not_withdrawn.is_zero() {
+						log::error!(
+							target: LOG_TARGET,
+							"Paused at AccountsDone: {not_withdrawn} account(s) not withdrawn"
+						);
+						Paused::<T>::put(true);
+						Self::deposit_event(Event::MigrationPaused {
+							stage: MigrationStage::AccountsDone,
+						});
+						return T::DbWeight::get().reads_writes(3, 2);
+					}
 					// What is left are records with nothing reserved behind them.
 					let _ = ExpectedReserves::<T>::clear(u32::MAX, None);
 					Self::transition(MigrationStage::ProxyInit);
-					T::DbWeight::get().reads_writes(1, 1)
+					T::DbWeight::get().reads_writes(3, 2)
 				},
 				MigrationStage::ProxyInit => {
-					Self::transition(MigrationStage::ProxyOngoing { last_key: None });
+					Self::transition(MigrationStage::ProxyOngoing);
 					T::DbWeight::get().reads_writes(1, 1)
 				},
-				MigrationStage::ProxyOngoing { .. } => {
-					Self::transition(MigrationStage::ProxyDone);
-					T::DbWeight::get().reads_writes(1, 1)
+				MigrationStage::ProxyOngoing => {
+					// Removals and sends commit or roll back together.
+					match with_storage_layer(Self::migrate_proxies_block) {
+						Ok(true) => Self::transition(MigrationStage::ProxyDone),
+						Ok(false) => {},
+						Err(e) => {
+							log::error!(target: LOG_TARGET, "Proxies block failed, retrying: {e:?}");
+						},
+					}
+					// Drain the entry and record delegators with an `Any` proxy.
+					T::DbWeight::get()
+						.reads_writes(1, 2)
+						.saturating_mul(Limits::<T>::get().items_per_block().into())
+						.saturating_add(T::DbWeight::get().reads_writes(1, 1))
 				},
 				MigrationStage::ProxyDone => {
 					Self::transition(MigrationStage::RegistrarInit);
@@ -856,15 +1012,24 @@ pub mod pallet {
 						.reads_writes(5, 5)
 						.saturating_add(T::DbWeight::get().reads_writes(6 * pots, 6 * pots))
 				},
-				MigrationStage::SweepDust { .. } => {
-					Self::transition(MigrationStage::TiCorrection);
-					T::DbWeight::get().reads_writes(1, 1)
+				MigrationStage::SweepDust { last_key } => {
+					// Burns and sends commit or roll back together.
+					match with_storage_layer(|| Self::sweep_dust_block(last_key)) {
+						Ok(next_stage) => Self::transition(next_stage),
+						Err(e) => {
+							log::error!(target: LOG_TARGET, "Sweep Dust block failed, retrying: {e:?}");
+						},
+					}
+					T::DbWeight::get()
+						.reads_writes(7, 6)
+						.saturating_mul(Limits::<T>::get().items_per_block().into())
 				},
 				MigrationStage::TiCorrection => {
+					Self::correct_issuance();
 					Self::transition(MigrationStage::CoolOff {
 						end_at: now.saturating_add(CoolOffPeriod::<T>::get()),
 					});
-					T::DbWeight::get().reads_writes(2, 2)
+					T::DbWeight::get().reads_writes(5, 5)
 				},
 				// wait cool off period before finishing migration
 				MigrationStage::CoolOff { end_at } if now >= end_at => {
@@ -898,10 +1063,23 @@ pub mod pallet {
 		fn migrate_accounts_block(
 			last_key: Option<T::AccountId>,
 		) -> Result<Option<T::AccountId>, DispatchError> {
+			// a walk from the first account starts the audit afresh, so a rewind counts nothing
+			// twice
+			if last_key.is_none() {
+				RcIssuanceAudit::<T>::put(IssuanceAudit {
+					starting_issuance: pallet_balances::TotalIssuance::<T>::get(),
+					..Default::default()
+				});
+			}
+
 			// withdraw
 			let manager = Manager::<T>::get();
-			let accounts::BlockWithdrawals { to_ct, to_ah, last_key } =
+			let accounts::BlockWithdrawals { to_ct, to_ah, balances, last_key } =
 				accounts::AccountsMigrator::<T>::migrate_many(last_key, manager.as_ref());
+			RcIssuanceAudit::<T>::mutate(|audit| {
+				audit.counted = audit.counted.saturating_add(balances);
+				audit.finished = last_key.is_none();
+			});
 
 			// book what left
 			let ct_reserved: u128 = to_ct.iter().flat_map(|a| &a.holds).map(|h| h.amount).sum();
@@ -917,14 +1095,62 @@ pub mod pallet {
 			});
 
 			// send
-			let per_xcm = Limits::<T>::get().items_per_xcm as usize;
-			for chunk in to_ct.chunks(per_xcm) {
-				Self::send_accounts(chunk.to_vec())?;
-			}
-			for chunk in to_ah.chunks(per_xcm) {
-				Self::send_teleport(chunk.to_vec())?;
-			}
+			Self::send_in_batches(&to_ct, Self::send_accounts)?;
+			Self::send_in_batches(&to_ah, Self::send_teleport)?;
 			Ok(last_key)
+		}
+
+		/// Hand `items` to `send` in batches of at most [`BlockLimits::items_per_xcm`], one
+		/// message each.
+		fn send_in_batches<I: Clone>(
+			items: &[I],
+			send: impl Fn(Vec<I>) -> Result<(), Error<T>>,
+		) -> Result<(), Error<T>> {
+			let per_xcm = Limits::<T>::get().items_per_xcm as usize;
+			for batch in items.chunks(per_xcm) {
+				send(batch.to_vec())?;
+			}
+			Ok(())
+		}
+
+		/// Burn the issuance no account held when the accounts stage read every balance, up to
+		/// [`MaxTiCorrection`].
+		///
+		/// The stage machine runs this only after the accounts walk has read every account. Only
+		/// [`Pallet::force_set_stage`] can skip part of the walk, and the manager must not.
+		fn correct_issuance() {
+			let audit = RcIssuanceAudit::<T>::take();
+			defensive_assert!(audit.finished, "TI Correction runs after the accounts walk ends");
+			let Some(unheld) = audit.starting_issuance.checked_sub(audit.counted) else {
+				log::warn!(
+					target: LOG_TARGET,
+					"Accounts held {} more than the total issuance, no issuance burned",
+					audit.counted - audit.starting_issuance
+				);
+				Self::deposit_event(Event::IssuanceCorrectionSkipped {
+					starting_issuance: audit.starting_issuance,
+					counted: audit.counted,
+				});
+				return;
+			};
+			// a ceiling, so a bug in the audit cannot burn more than was measured off-chain
+			let max = MaxTiCorrection::<T>::get();
+			if unheld > max {
+				log::warn!(
+					target: LOG_TARGET,
+					"{unheld} of issuance no account held is above the maximum, burning {max}"
+				);
+				Self::deposit_event(Event::IssuanceCorrectionCapped { unheld, max });
+			}
+			let burned = unheld.min(max);
+
+			pallet_balances::TotalIssuance::<T>::mutate(|ti| *ti = ti.saturating_sub(burned));
+			RcMigratedBalance::<T>::mutate(|migrated| {
+				defensive_assert!(migrated.kept >= burned, "burned more than is kept");
+				migrated.kept = migrated.kept.saturating_sub(burned);
+				migrated.ti_corrected = migrated.ti_corrected.saturating_add(burned);
+			});
+			Self::deposit_event(Event::IssuanceCorrected { burned });
 		}
 
 		/// Clear unclaimed on-demand revenue from the record before `RcMigratedBalance` is set up.
@@ -996,8 +1222,34 @@ pub mod pallet {
 			Ok(())
 		}
 
+		/// Sweep one block of dust, record it as moved to Asset Hub, and send it there. Return
+		/// where the next block continues from.
+		///
+		/// The caller runs it in a storage transaction, so an `Err` rolls the burns back too.
+		fn sweep_dust_block(
+			last_key: Option<T::AccountId>,
+		) -> Result<MigrationStageOf<T>, DispatchError> {
+			let manager = Manager::<T>::get();
+			let sweep::BlockDust { to_ah, last_key, finished } =
+				sweep::SweepMigrator::<T>::sweep_dust(last_key, manager.as_ref());
+
+			let total: u128 = to_ah.iter().map(|(_, amount)| amount).sum();
+			RcMigratedBalance::<T>::mutate(|migrated| {
+				defensive_assert!(migrated.kept >= total, "burned more than is kept");
+				migrated.kept = migrated.kept.saturating_sub(total);
+				migrated.ah_free = migrated.ah_free.saturating_add(total);
+			});
+
+			Self::send_in_batches(&to_ah, Self::send_teleport)?;
+			Ok(if finished {
+				MigrationStage::TiCorrection
+			} else {
+				MigrationStage::SweepDust { last_key }
+			})
+		}
+
 		/// Send withdrawn accounts to the Coretime chain, which mints them with their holds.
-		fn send_accounts(
+		pub(crate) fn send_accounts(
 			accounts: Vec<PortableAccount<AccountId32, u128>>,
 		) -> Result<(), Error<T>> {
 			let count = accounts.len() as u32;
@@ -1006,8 +1258,33 @@ pub mod pallet {
 			Ok(())
 		}
 
+		/// One block of the proxy stage. Returns whether both maps are empty.
+		///
+		/// The caller runs it in a storage transaction, so an `Err` rolls the whole block back,
+		/// removals included.
+		fn migrate_proxies_block() -> Result<bool, DispatchError> {
+			let limit = Limits::<T>::get().items_per_block();
+			let proxy::BlockProxies { proxies, proxies_removed, announcements_removed } =
+				proxy::ProxyMigrator::<T>::migrate_many(limit);
+			Self::send_in_batches(&proxies, Self::send_proxies)?;
+			// A block with budget to spare has emptied both maps.
+			Ok(proxies_removed.saturating_add(announcements_removed) < limit)
+		}
+
+		/// Send proxy sets to the Coretime chain, which writes them into its proxy pallet.
+		pub(crate) fn send_proxies(
+			proxies: Vec<PortableProxy<AccountId32>>,
+		) -> Result<(), Error<T>> {
+			let count = proxies.len() as u32;
+			Self::send_to_ct(CtMigratorCall::ReceiveProxies { proxies })?;
+			Self::deposit_event(Event::ProxiesBatchSent { count });
+			Ok(())
+		}
+
 		/// Teleport balances to Asset Hub, with one deposit per beneficiary.
-		fn send_teleport(beneficiaries: Vec<(T::AccountId, u128)>) -> Result<(), Error<T>> {
+		pub(crate) fn send_teleport(
+			beneficiaries: Vec<(T::AccountId, u128)>,
+		) -> Result<(), Error<T>> {
 			// the native token, as Asset Hub names it
 			let native = |amount: u128| Asset {
 				id: AssetId(Location::parent()),
@@ -1046,12 +1323,36 @@ pub mod pallet {
 			Ok(())
 		}
 
-		/// Send a `pallet-ct-migrator` call to the Coretime chain as a single XCM `Transact`.
-		fn send_to_ct(call: CtMigratorCall) -> Result<(), Error<T>> {
+		/// The most items one message may carry: as many of the largest item any stage sends to
+		/// the Coretime chain as fit the soft limit on a message and the Relay Chain's downward
+		/// message size, and never more than a teleport can hold.
+		pub fn max_items_per_xcm() -> u32 {
+			let room = configuration::ActiveConfig::<T>::get()
+				.max_downward_message_size
+				.min(BlockLimits::MAX_XCM_SIZE)
+				.saturating_sub(Self::xcm_envelope());
+			room.checked_div(CtMigratorCall::max_item_len())
+				.unwrap_or_default()
+				.min(BlockLimits::MAX_TELEPORTS_PER_XCM)
+		}
+
+		/// What a message to the Coretime chain wraps around its items, as the router encodes
+		/// it: an empty call, with its two length prefixes at their widest.
+		/// [`Self::max_items_per_xcm`] takes it off the room a message has, so that a full batch
+		/// still fits.
+		pub(crate) fn xcm_envelope() -> u32 {
+			let empty = Self::ct_message(CtMigratorCall::ReceiveProxies { proxies: vec![] });
+			let prefix_growth =
+				Compact::<u32>::max_encoded_len().saturating_sub(1).saturating_mul(2);
+			VersionedXcm::from(empty).encoded_size().saturating_add(prefix_growth) as u32
+		}
+
+		/// The message that carries `call` to the Coretime chain, as a single XCM `Transact`.
+		fn ct_message(call: CtMigratorCall) -> Xcm<()> {
 			let call = CtRuntimeCall::CtMigrator(call);
 			// `Superuser` converts to Root on the Coretime chain; the receiving calls check for
 			// Root.
-			let message = Xcm(vec![
+			Xcm(vec![
 				UnpaidExecution { weight_limit: WeightLimit::Unlimited, check_origin: None },
 				Transact {
 					origin_kind: OriginKind::Superuser,
@@ -1061,10 +1362,13 @@ pub mod pallet {
 				// A call that fails inside `Transact` does not fail the XCM by itself; this makes
 				// it fail, so the Coretime chain reports it instead of a success.
 				ExpectTransactStatus(MaybeErrorCode::Success),
-			]);
+			])
+		}
 
+		/// Send a `pallet-ct-migrator` call to the Coretime chain.
+		pub(crate) fn send_to_ct(call: CtMigratorCall) -> Result<(), Error<T>> {
 			let dest = Location::new(0, [Parachain(T::CtParaId::get())]);
-			send_xcm::<T::SendXcm>(dest, message).map_err(|e| {
+			send_xcm::<T::SendXcm>(dest, Self::ct_message(call)).map_err(|e| {
 				log::error!(target: LOG_TARGET, "Sending to CT failed: {e:?}");
 				Error::<T>::XcmSendFailed
 			})?;

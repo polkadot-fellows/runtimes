@@ -38,6 +38,9 @@ pub mod consensus {
 	/// Relay chain slot duration, in milliseconds.
 	pub const RELAY_CHAIN_SLOT_DURATION_MILLIS: u32 = 6000;
 
+	/// 32 bytes per authority in a header must fit the relay chain's `max_head_data_size`.
+	pub const MAX_AURA_AUTHORITIES: u32 = 600;
+
 	/// Parameters enabling async backing functionality.
 	///
 	/// Once all system chains have migrated to the new async backing mechanism, the parameters
@@ -77,6 +80,17 @@ pub mod consensus {
 		pub const HOURS: BlockNumber = MINUTES * 60;
 		pub const DAYS: BlockNumber = HOURS * 24;
 	}
+}
+
+pub mod staking {
+	/// Upper bound of the validator set Asset Hub elects.
+	pub const MAX_VALIDATOR_SET: u32 = 1000;
+
+	/// Room in a report for authors that left the collators.
+	pub const LEFT_AUTHORS_BUFFER: u32 = 30;
+
+	/// One era of Asset Hub's staking, in milliseconds.
+	pub const EXPECTED_ERA_DURATION_MILLIS: u64 = 24 * 60 * 60 * 1000;
 }
 
 /// Constants relating to DOT.

@@ -34,6 +34,7 @@ use asset_hub_polkadot_runtime::{
 	UncheckedExtrinsic,
 };
 use asset_test_utils::ExtBuilder;
+use authority_discovery_primitives::AuthorityId as AuthorityDiscoveryId;
 use codec::Encode;
 use frame_support::{
 	assert_ok,
@@ -72,7 +73,12 @@ fn test_ext() -> sp_io::TestExternalities {
 		.with_session_keys(vec![(
 			alice.clone(),
 			alice,
-			SessionKeys { aura: AuraId::from(sp_core::ed25519::Public::from_raw(ALICE)) },
+			SessionKeys {
+				aura: AuraId::from(sp_core::ed25519::Public::from_raw(ALICE)),
+				authority_discovery: AuthorityDiscoveryId::from(
+					sp_core::sr25519::Public::from_raw(ALICE),
+				),
+			},
 		)])
 		.with_para_id(ASSET_HUB_ID.into())
 		.build()

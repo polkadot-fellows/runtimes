@@ -43,9 +43,9 @@ asset-hub-polkadot-runtime = { workspace = true }
 bridge-hub-polkadot-runtime = { workspace = true }
 collectives-polkadot-runtime = { workspace = true }
 collectives-polkadot-runtime-constants = { workspace = true }
-integration-tests-helpers = { workspace = true }
 polkadot-runtime = { workspace = true }
 polkadot-runtime-constants = { workspace = true }
+polkadot-system-emulated-common-tests = { workspace = true }
 polkadot-system-emulated-network = { workspace = true }
 system-parachains-constants = { workspace = true, default-features = true }
 
@@ -60,7 +60,6 @@ runtime-benchmarks = [
 	"emulated-integration-tests-common/runtime-benchmarks",
 	"frame-support/runtime-benchmarks",
 	"frame-system/runtime-benchmarks",
-	"integration-tests-helpers/runtime-benchmarks",
 	"pallet-asset-conversion/runtime-benchmarks",
 	"pallet-assets/runtime-benchmarks",
 	"pallet-balances/runtime-benchmarks",
@@ -71,6 +70,7 @@ runtime-benchmarks = [
 	"polkadot-runtime-common/runtime-benchmarks",
 	"polkadot-runtime-constants/runtime-benchmarks",
 	"polkadot-runtime/runtime-benchmarks",
+	"polkadot-system-emulated-common-tests/runtime-benchmarks",
 	"polkadot-system-emulated-network/runtime-benchmarks",
 	"sp-runtime/runtime-benchmarks",
 	"system-parachains-constants/runtime-benchmarks",
