@@ -80,7 +80,7 @@ fn session_key_deposit_works() {
 	});
 }
 
-const PROXY_TYPES: [ProxyType; 8] = [
+const PROXY_TYPES: [ProxyType; 9] = [
 	ProxyType::Any,
 	ProxyType::NonTransfer,
 	ProxyType::CancelProxy,
@@ -89,6 +89,7 @@ const PROXY_TYPES: [ProxyType; 8] = [
 	ProxyType::Fellowship,
 	ProxyType::Ambassador,
 	ProxyType::Secretary,
+	ProxyType::Track(collectives_polkadot_runtime::fellowship::tracks::constants::KILL_SWITCH_BOTS),
 ];
 
 /// `payout_other` pays the claimant's salary to an arbitrary account, so only `Any` may call it.

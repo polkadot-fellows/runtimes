@@ -17,9 +17,11 @@
 //! Hub's barrier and origin converter, like a real Fellowship or track referendum would.
 
 use crate::*;
-use asset_hub_polkadot_runtime::kill_switch::{KillSwitchGroup, BOT_LEVEL, FELLOWSHIP_LEVEL};
+use asset_hub_polkadot_runtime::kill_switch::{
+	KillSwitchGroup, BOT_LEVEL, FAST_LEVEL, FELLOWSHIP_LEVEL, WIDE_LEVEL,
+};
 use codec::Encode;
-use collectives_polkadot_runtime::fellowship::pallet_fellowship_origins::Origin::Fellows as FellowsOrigin;
+use collectives_polkadot_runtime::fellowship::pallet_fellowship_origins::Origin as FellowshipOrigin;
 use frame_support::sp_runtime::traits::Dispatchable;
 use pallet_kill_switch::{Level, Pauses, Target, TargetOf};
 use polkadot_runtime_constants::xcm::body::KILL_SWITCH_INDEX;
@@ -54,6 +56,11 @@ fn paused_level() -> Option<Level> {
 
 /// Sends `call` to Asset Hub with the Fellowship's voice, like a Fellows referendum would.
 fn send_as_fellowship(call: AhCall) {
+	send_as(FellowshipOrigin::Fellows, call)
+}
+
+/// Sends `call` to Asset Hub as `origin`, like a referendum on its track would once it passes.
+fn send_as(origin: FellowshipOrigin, call: AhCall) {
 	CollectivesPolkadot::execute_with(|| {
 		type RuntimeCall = <CollectivesPolkadot as Chain>::RuntimeCall;
 		type RuntimeOrigin = <CollectivesPolkadot as Chain>::RuntimeOrigin;
@@ -66,16 +73,14 @@ fn send_as_fellowship(call: AhCall) {
 				transact(call),
 			]))),
 		});
-		let fellows: RuntimeOrigin = FellowsOrigin.into();
-		assert_ok!(send.dispatch(fellows));
+		let origin: RuntimeOrigin = origin.into();
+		assert_ok!(send.dispatch(origin));
 	});
 }
 
-/// Sends `call` to Asset Hub from the kill switch track at `level`.
-///
-/// The tracks aren't on Collectives yet, so this goes straight through its router with the
-/// origin a track would have: Collectives, then `DescendOrigin` to the track's location.
-fn send_as_track(level: u128, call: AhCall) {
+/// Sends `call` to Asset Hub from the kill switch body at any `level`, straight through the
+/// router, for levels no track on Collectives has.
+fn send_from_level(level: u128, call: AhCall) {
 	CollectivesPolkadot::execute_with(|| {
 		let track = [
 			Plurality { id: BodyId::Index(KILL_SWITCH_INDEX), part: BodyPart::Voice },
@@ -127,7 +132,7 @@ fn fellowship_pauses_and_lifts_over_xcm() {
 
 #[test]
 fn bot_track_pauses_but_cannot_lift_over_xcm() {
-	send_as_track(BOT_LEVEL.into(), pause());
+	send_as(FellowshipOrigin::KillSwitchBots, pause());
 	AssetHubPolkadot::execute_with(|| {
 		type RuntimeEvent = <AssetHubPolkadot as Chain>::RuntimeEvent;
 		assert_expected_events!(
@@ -143,13 +148,25 @@ fn bot_track_pauses_but_cannot_lift_over_xcm() {
 	assert_eq!(paused_level(), Some(BOT_LEVEL));
 
 	// The tracks can only pause, the call fails and the pause stays.
-	send_as_track(BOT_LEVEL.into(), unpause());
+	send_as(FellowshipOrigin::KillSwitchBots, unpause());
 	assert_eq!(paused_level(), Some(BOT_LEVEL));
+}
+
+#[test]
+fn each_track_raises_the_pause_over_xcm() {
+	send_as(FellowshipOrigin::KillSwitchBots, pause());
+	assert_eq!(paused_level(), Some(BOT_LEVEL));
+	send_as(FellowshipOrigin::KillSwitchFast, pause());
+	assert_eq!(paused_level(), Some(FAST_LEVEL));
+	send_as(FellowshipOrigin::KillSwitchWide, pause());
+	assert_eq!(paused_level(), Some(WIDE_LEVEL));
+	send_as_fellowship(pause());
+	assert_eq!(paused_level(), Some(FELLOWSHIP_LEVEL));
 }
 
 #[test]
 fn only_real_track_levels_get_through() {
 	// The same body with a level that isn't a track gets no free execution and no origin.
-	send_as_track(4, pause());
+	send_from_level(4, pause());
 	assert_eq!(paused_level(), None);
 }
