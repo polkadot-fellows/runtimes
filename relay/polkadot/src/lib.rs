@@ -547,6 +547,10 @@ type DealWithFeesAccumulate = pallet_accumulate_and_forward::DealWithFeesSplit<
 >;
 
 /// Splits XCM execution fees the same way as transaction fees.
+///
+/// TODO: remove once `DealWithFeesSplit` handles a single payment upstream and use
+/// `DealWithFeesAccumulate` as the trader's handler. The XCM trader hands its fee over with
+/// `on_unbalanced`, which `DealWithFeesSplit` leaves to the trait default that drops the funds.
 pub struct DealWithXcmFeesAccumulate;
 
 impl

@@ -411,6 +411,12 @@ mod tests {
 		at(stage, || {
 			let account = SovereignAccountOf::convert_location(&origin).expect("origin converts");
 			assert_ok!(<Balances as Mutate<AccountId>>::mint_into(&account, 100 * UNITS));
+			// The accumulation account, which gets most of the execution fee, holds the ED as it
+			// does on chain.
+			assert_ok!(<Balances as Mutate<AccountId>>::mint_into(
+				&crate::AccumulateForward::accumulation_account(),
+				crate::ExistentialDeposit::get(),
+			));
 			XcmExecutor::<crate::xcm_config::XcmConfig>::prepare_and_execute(
 				origin,
 				message,
