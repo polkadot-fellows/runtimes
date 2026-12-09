@@ -354,6 +354,23 @@ pub enum ProxyType {
 	Ambassador,
 	/// Secretary proxy. Allows calls related to the Secretary collective
 	Secretary,
+	/// Can only vote on, open and place the decision deposit for Fellowship referenda of one
+	/// track. Meant for the kill switch bots: a Fellow points one at their bot, and a leaked bot
+	/// key can then only vote on that track.
+	#[codec(index = 8)]
+	Track(fellowship::tracks::TrackId),
+}
+
+/// The track of an ongoing Fellowship referendum.
+///
+/// Reads the referendum from storage. Proxy filters aren't metered, but it's one read and only
+/// `ProxyType::Track` proxies do it.
+fn fellowship_track_of(index: u32) -> Option<fellowship::tracks::TrackId> {
+	use pallet_referenda::{ReferendumInfo, ReferendumInfoFor};
+	match ReferendumInfoFor::<Runtime, fellowship::FellowshipReferendaInstance>::get(index) {
+		Some(ReferendumInfo::Ongoing(status)) => Some(status.track),
+		_ => None,
+	}
 }
 
 /// `pallet_salary` calls that only pay the claimant itself.
@@ -417,6 +434,23 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::Utility { .. } |
 					RuntimeCall::Multisig { .. }
 			),
+			ProxyType::Track(track) => match c {
+				RuntimeCall::FellowshipCollective(pallet_ranked_collective::Call::vote {
+					poll,
+					..
+				}) |
+				RuntimeCall::FellowshipReferenda(
+					pallet_referenda::Call::place_decision_deposit { index: poll },
+				) => fellowship_track_of(*poll) == Some(*track),
+				RuntimeCall::FellowshipReferenda(pallet_referenda::Call::submit {
+					proposal_origin,
+					..
+				}) => {
+					use pallet_referenda::TracksInfo as _;
+					fellowship::tracks::TracksInfo::track_for(proposal_origin) == Ok(*track)
+				},
+				_ => false,
+			},
 			ProxyType::Fellowship => matches!(
 				c,
 				RuntimeCall::FellowshipCollective { .. } |
@@ -456,8 +490,11 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				ProxyType::Collator |
 				ProxyType::Alliance |
 				ProxyType::Fellowship |
-				ProxyType::Ambassador,
+				ProxyType::Ambassador |
+				ProxyType::Track(_),
 			) => true,
+			// It allows every Fellowship referenda and voting call.
+			(ProxyType::Fellowship, ProxyType::Track(_)) => true,
 			_ => false,
 		}
 	}

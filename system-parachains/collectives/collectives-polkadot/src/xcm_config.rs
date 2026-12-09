@@ -19,6 +19,7 @@ use super::{
 	PriceForParentDelivery, Runtime, RuntimeCall, RuntimeEvent, RuntimeHoldReason, RuntimeOrigin,
 	WeightToFee, XcmpQueue,
 };
+use crate::fellowship::{KillSwitchBots, KillSwitchFast, KillSwitchWide};
 use cumulus_primitives_core::ParaId;
 use frame_support::{
 	pallet_prelude::PalletInfoAccess,
@@ -37,7 +38,7 @@ use parachains_common::xcm_config::{
 use polkadot_parachain_primitives::primitives::Sibling;
 use polkadot_runtime_constants::{
 	fellowship::{ARCHITECTS_RANK, FELLOWS_RANK},
-	xcm::body::FELLOWSHIP_ADMIN_INDEX,
+	xcm::body::{FELLOWSHIP_ADMIN_INDEX, KILL_SWITCH_INDEX},
 };
 use sp_runtime::traits::{AccountIdConversion, TryConvert};
 use system_parachains_constants::TREASURY_PALLET_ID;
@@ -363,10 +364,33 @@ impl TryConvert<RuntimeOrigin, Location> for ArchitectsToLocation {
 	}
 }
 
+/// Converts the kill switch track origins to the `Location` they pause from on Asset Hub:
+/// `[Plurality { id: Index(KILL_SWITCH_INDEX), part: Voice }, GeneralIndex(level)]`, with the
+/// track's level.
+pub struct KillSwitchTracksToLocation;
+impl TryConvert<RuntimeOrigin, Location> for KillSwitchTracksToLocation {
+	fn try_convert(o: RuntimeOrigin) -> Result<Location, RuntimeOrigin> {
+		let level = KillSwitchBots::try_origin(o)
+			.or_else(KillSwitchFast::try_origin)
+			.or_else(KillSwitchWide::try_origin)?;
+		Ok(Location {
+			parents: 0,
+			interior: [
+				Plurality { id: BodyId::Index(KILL_SWITCH_INDEX), part: BodyPart::Voice },
+				GeneralIndex(level.into()),
+			]
+			.into(),
+		})
+	}
+}
+
 impl pallet_xcm::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
-	// We allow the Fellows and Architects to send messages.
-	type SendXcmOrigin = EnsureXcmOrigin<RuntimeOrigin, (FellowsToLocation, ArchitectsToLocation)>;
+	// We allow the Fellows, the Architects and the kill switch tracks to send messages.
+	type SendXcmOrigin = EnsureXcmOrigin<
+		RuntimeOrigin,
+		(FellowsToLocation, ArchitectsToLocation, KillSwitchTracksToLocation),
+	>;
 	type XcmRouter = XcmRouter;
 	// Any local signed origin can execute XCM messages.
 	type ExecuteXcmOrigin = EnsureXcmOrigin<RuntimeOrigin, LocalSignedOriginToLocation>;
