@@ -17,6 +17,7 @@ sp-runtime = { workspace = true, default-features = true }
 frame-support = { workspace = true, default-features = true }
 frame-system = { workspace = true, default-features = true }
 pallet-balances = { workspace = true, default-features = true }
+pallet-kill-switch = { workspace = true, default-features = true }
 pallet-asset-rate = { workspace = true, default-features = true }
 pallet-assets = { workspace = true, default-features = true }
 pallet-treasury = { workspace = true, default-features = true }
@@ -61,6 +62,7 @@ runtime-benchmarks = [
 	"pallet-asset-rate/runtime-benchmarks",
 	"pallet-assets/runtime-benchmarks",
 	"pallet-balances/runtime-benchmarks",
+	"pallet-kill-switch/runtime-benchmarks",
 	"pallet-message-queue/runtime-benchmarks",
 	"pallet-scheduler/runtime-benchmarks",
 	"pallet-treasury/runtime-benchmarks",
