@@ -45,12 +45,8 @@ use frame_support::traits::{
 use pallet_kill_switch::{Level, PauseFor, PauseRight, Target};
 use pallet_tx_pause::RuntimeCallNameOf;
 
-/// The Fellowship's bots.
-pub const BOT_LEVEL: Level = 1;
-/// The Fellowship's first fast track.
-pub const FAST_LEVEL: Level = 2;
-/// The Fellowship's second fast track.
-pub const WIDE_LEVEL: Level = 3;
+/// The levels of the Fellowship's tracks on Collectives, shared with that side.
+pub use polkadot_runtime_constants::kill_switch::{BOT_LEVEL, FAST_LEVEL, WIDE_LEVEL};
 /// The levels that come from [`KillSwitchTracks`] on Collectives, as their `GeneralIndex`.
 pub const TRACK_LEVELS: [Level; 3] = [BOT_LEVEL, FAST_LEVEL, WIDE_LEVEL];
 /// The Fellowship's voice.
