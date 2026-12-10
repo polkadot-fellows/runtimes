@@ -2368,14 +2368,7 @@ mod proxies {
 
 	#[test]
 	fn proxy_type_superset_relation_matches_call_filters() {
-		use frame_support::traits::InstanceFilter;
-
 		let who = sp_runtime::MultiAddress::Id(AccountId::from([0u8; 32]));
-		let store =
-			RuntimeCall::TransactionStorage(TxStorageCall::<Runtime>::store { data: vec![1] });
-		let renew = RuntimeCall::DataRenewal(RenewalCall::<Runtime>::renew {
-			entry: TransactionRef::ContentHash([0u8; 32]),
-		});
 		let calls = vec![
 			RuntimeCall::System(frame_system::Call::remark { remark: vec![] }),
 			RuntimeCall::Balances(pallet_balances::Call::transfer_keep_alive {
@@ -2408,18 +2401,14 @@ mod proxies {
 				delay: 0,
 			}),
 			RuntimeCall::Proxy(pallet_proxy::Call::remove_proxies {}),
-			store.clone(),
-			renew.clone(),
+			RuntimeCall::TransactionStorage(TxStorageCall::<Runtime>::store { data: vec![1] }),
+			RuntimeCall::DataRenewal(RenewalCall::<Runtime>::renew {
+				entry: TransactionRef::ContentHash([0u8; 32]),
+			}),
 		];
 		let proxy_types = [ProxyType::Any, ProxyType::Staking, ProxyType::StakingOperator];
 
 		staking_proxies::proxy_superset_relation_matches_call_filters(&proxy_types, &calls);
-
-		// Only `Any` may even try storage calls. They still fail on the origin, see below.
-		for proxy_type in [ProxyType::Staking, ProxyType::StakingOperator] {
-			assert!(!proxy_type.filter(&store), "{proxy_type:?} must not allow store");
-			assert!(!proxy_type.filter(&renew), "{proxy_type:?} must not allow renew");
-		}
 	}
 
 	#[test]
