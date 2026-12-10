@@ -143,4 +143,21 @@ impl<T: frame_system::Config> frame_system::ExtensionsWeightInfo for WeightInfo<
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(2))
 	}
+	/// Interim weight, to be replaced by a benchmark of this runtime: the value that
+	/// `polkadot-sdk` measured for Asset Hub Westend on the reference hardware.
+	///
+	/// Storage: `System::ExtrinsicData` (r:0 w:1)
+	/// Proof: `System::ExtrinsicData` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// The range of component `l` is `[0, 100000]`.
+	fn extrinsic_length(l: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 6_840_000 picoseconds.
+		Weight::from_parts(6_980_000, 0)
+			.saturating_add(Weight::from_parts(0, 0))
+			// Standard Error: 231
+			.saturating_add(Weight::from_parts(124_515, 0).saturating_mul(l.into()))
+			.saturating_add(T::DbWeight::get().writes(1))
+	}
 }
