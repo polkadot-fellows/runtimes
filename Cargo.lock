@@ -1782,6 +1782,7 @@ dependencies = [
  "pallet-delegated-staking",
  "pallet-election-provider-multi-block",
  "pallet-indices",
+ "pallet-kill-switch",
  "pallet-message-queue",
  "pallet-migrations",
  "pallet-multi-asset-bounties",
@@ -1810,6 +1811,7 @@ dependencies = [
  "pallet-transaction-payment",
  "pallet-transaction-payment-rpc-runtime-api",
  "pallet-treasury",
+ "pallet-tx-pause",
  "pallet-uniques",
  "pallet-utility",
  "pallet-validator-collators",
@@ -3699,6 +3701,7 @@ dependencies = [
  "pallet-asset-rate",
  "pallet-assets",
  "pallet-balances",
+ "pallet-kill-switch",
  "pallet-message-queue",
  "pallet-scheduler",
  "pallet-treasury",
@@ -12148,6 +12151,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "pallet-kill-switch"
+version = "0.1.0"
+dependencies = [
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "pallet-balances",
+ "pallet-tx-pause",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-io 50.0.0",
+ "sp-runtime 50.0.0",
+]
+
+[[package]]
 name = "pallet-membership"
 version = "51.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13084,6 +13102,18 @@ dependencies = [
  "serde",
  "sp-core 44.0.0",
  "sp-runtime 50.0.0",
+]
+
+[[package]]
+name = "pallet-tx-pause"
+version = "32.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "07062d885d7017163dbafddd7a8d9218090bfbcb26b3be7c757e0dd2a3fb8734"
+dependencies = [
+ "docify",
+ "parity-scale-codec",
+ "polkadot-sdk-frame",
+ "scale-info",
 ]
 
 [[package]]
