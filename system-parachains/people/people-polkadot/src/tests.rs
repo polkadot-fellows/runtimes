@@ -864,3 +864,115 @@ mod validator_collators {
 		>();
 	}
 }
+
+mod proxies {
+	//! `Staking` and `StakingOperator` let validators hand their People session keys to their
+	//! operator, and nothing else.
+
+	use super::*;
+	use crate::ProxyType;
+	use system_parachains_test_utils::staking_proxies;
+
+	fn set_keys() -> RuntimeCall {
+		RuntimeCall::Session(pallet_session::Call::set_keys {
+			keys: codec::Decode::decode(&mut sp_runtime::traits::TrailingZeroInput::zeroes())
+				.unwrap(),
+			proof: vec![],
+		})
+	}
+
+	#[test]
+	fn staking_proxies_stay_narrow() {
+		staking_proxies::staking_proxies_stay_narrow::<Runtime>(
+			ProxyType::Staking,
+			ProxyType::StakingOperator,
+			&[
+				RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
+					other_signatories: vec![],
+					call: Box::new(set_keys()),
+				}),
+				RuntimeCall::Identity(pallet_identity::Call::clear_identity {}),
+				RuntimeCall::Identity(pallet_identity::Call::quit_sub {}),
+			],
+		);
+	}
+
+	#[test]
+	fn new_proxy_types_keep_the_existing_encoding() {
+		// Appended, so stored proxies of the older types decode unchanged.
+		assert_eq!(ProxyType::Collator.encode(), vec![5]);
+		assert_eq!(ProxyType::Staking.encode(), vec![6]);
+		assert_eq!(ProxyType::StakingOperator.encode(), vec![7]);
+	}
+
+	#[test]
+	fn proxy_type_superset_relation_matches_call_filters() {
+		let who = MultiAddress::Id(AccountId::from([0u8; 32]));
+		let remark = RuntimeCall::System(frame_system::Call::remark { remark: vec![] });
+		let calls = vec![
+			remark.clone(),
+			RuntimeCall::Balances(pallet_balances::Call::transfer_keep_alive {
+				dest: who.clone(),
+				value: 1,
+			}),
+			set_keys(),
+			RuntimeCall::Session(pallet_session::Call::purge_keys {}),
+			RuntimeCall::CollatorSelection(pallet_collator_selection::Call::leave_intent {}),
+			RuntimeCall::Identity(pallet_identity::Call::clear_identity {}),
+			RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![] }),
+			RuntimeCall::Utility(pallet_utility::Call::batch_all { calls: vec![] }),
+			RuntimeCall::Utility(pallet_utility::Call::force_batch { calls: vec![] }),
+			RuntimeCall::Utility(pallet_utility::Call::as_derivative {
+				index: 0,
+				call: Box::new(remark.clone()),
+			}),
+			RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
+				other_signatories: vec![],
+				call: Box::new(remark),
+			}),
+			RuntimeCall::Proxy(pallet_proxy::Call::reject_announcement {
+				delegate: who.clone(),
+				call_hash: Default::default(),
+			}),
+			RuntimeCall::Proxy(pallet_proxy::Call::add_proxy {
+				delegate: who.clone(),
+				proxy_type: ProxyType::StakingOperator,
+				delay: 0,
+			}),
+			RuntimeCall::Proxy(pallet_proxy::Call::add_proxy {
+				delegate: who.clone(),
+				proxy_type: ProxyType::Staking,
+				delay: 0,
+			}),
+			RuntimeCall::Proxy(pallet_proxy::Call::remove_proxy {
+				delegate: who,
+				proxy_type: ProxyType::StakingOperator,
+				delay: 0,
+			}),
+		];
+		let proxy_types = [
+			ProxyType::Any,
+			ProxyType::NonTransfer,
+			ProxyType::CancelProxy,
+			ProxyType::Identity,
+			ProxyType::IdentityJudgement,
+			ProxyType::Collator,
+			ProxyType::Staking,
+			ProxyType::StakingOperator,
+		];
+
+		staking_proxies::proxy_superset_relation_matches_call_filters(&proxy_types, &calls);
+	}
+
+	#[test]
+	fn staking_operator_manages_session_keys() {
+		staking_proxies::staking_operator_manages_session_keys::<Runtime>(
+			ProxyType::Staking,
+			ProxyType::StakingOperator,
+			|owner| {
+				let generated = SessionKeys::generate(&owner.encode(), None);
+				(generated.keys, generated.proof.encode())
+			},
+		);
+	}
+}

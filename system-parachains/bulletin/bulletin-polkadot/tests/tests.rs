@@ -2322,3 +2322,377 @@ mod validator_collators {
 		>();
 	}
 }
+
+mod proxies {
+	//! `Staking` and `StakingOperator` let validators hand their Bulletin session keys to their
+	//! operator. `Any` is only there because `pallet_proxy` needs the default type to be the most
+	//! permissive one. It cannot be used to store data. Storage calls only accept the `Authorized`
+	//! origin, and a proxied call always runs as plain `Signed`.
+
+	use super::*;
+	use bulletin_polkadot_runtime::{xcm_config::AssetHubLocation, Proxy, ProxyType, RuntimeEvent};
+	use frame_support::traits::fungible::Inspect;
+	use system_parachains_test_utils::staking_proxies;
+
+	#[test]
+	fn proxy_type_encoding_is_stable() {
+		// Wallets and other chains encode these indices.
+		assert_eq!(ProxyType::Any.encode(), vec![0]);
+		assert_eq!(ProxyType::Staking.encode(), vec![1]);
+		assert_eq!(ProxyType::StakingOperator.encode(), vec![2]);
+		// `pallet_proxy` needs the most permissive type as default.
+		assert_eq!(ProxyType::default(), ProxyType::Any);
+	}
+
+	fn set_keys() -> RuntimeCall {
+		RuntimeCall::Session(pallet_session::Call::set_keys {
+			keys: codec::Decode::decode(&mut sp_runtime::traits::TrailingZeroInput::zeroes())
+				.unwrap(),
+			proof: vec![],
+		})
+	}
+
+	#[test]
+	fn staking_proxies_stay_narrow() {
+		staking_proxies::staking_proxies_stay_narrow::<Runtime>(
+			ProxyType::Staking,
+			ProxyType::StakingOperator,
+			&[
+				RuntimeCall::TransactionStorage(TxStorageCall::<Runtime>::store { data: vec![1] }),
+				RuntimeCall::TransactionStorage(TxStorageCall::<Runtime>::authorize_account {
+					who: AccountId::from([0u8; 32]),
+					transactions: 1,
+					bytes: 1,
+				}),
+				RuntimeCall::TransactionStorage(
+					TxStorageCall::<Runtime>::remove_expired_account_authorization {
+						who: AccountId::from([0u8; 32]),
+					},
+				),
+				RuntimeCall::DataRenewal(RenewalCall::<Runtime>::renew {
+					entry: TransactionRef::ContentHash([0u8; 32]),
+				}),
+			],
+		);
+	}
+
+	#[test]
+	fn proxy_type_superset_relation_matches_call_filters() {
+		use frame_support::traits::InstanceFilter;
+
+		let who = sp_runtime::MultiAddress::Id(AccountId::from([0u8; 32]));
+		let store =
+			RuntimeCall::TransactionStorage(TxStorageCall::<Runtime>::store { data: vec![1] });
+		let renew = RuntimeCall::DataRenewal(RenewalCall::<Runtime>::renew {
+			entry: TransactionRef::ContentHash([0u8; 32]),
+		});
+		let calls = vec![
+			RuntimeCall::System(frame_system::Call::remark { remark: vec![] }),
+			RuntimeCall::Balances(pallet_balances::Call::transfer_keep_alive {
+				dest: who.clone(),
+				value: 1,
+			}),
+			set_keys(),
+			RuntimeCall::Session(pallet_session::Call::purge_keys {}),
+			RuntimeCall::CollatorSelection(pallet_collator_selection::Call::leave_intent {}),
+			RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![] }),
+			RuntimeCall::Utility(pallet_utility::Call::batch_all { calls: vec![] }),
+			RuntimeCall::Utility(pallet_utility::Call::force_batch { calls: vec![] }),
+			RuntimeCall::Utility(pallet_utility::Call::as_derivative {
+				index: 0,
+				call: Box::new(RuntimeCall::Session(pallet_session::Call::purge_keys {})),
+			}),
+			RuntimeCall::Proxy(pallet_proxy::Call::add_proxy {
+				delegate: who.clone(),
+				proxy_type: ProxyType::StakingOperator,
+				delay: 0,
+			}),
+			RuntimeCall::Proxy(pallet_proxy::Call::add_proxy {
+				delegate: who.clone(),
+				proxy_type: ProxyType::Staking,
+				delay: 0,
+			}),
+			RuntimeCall::Proxy(pallet_proxy::Call::remove_proxy {
+				delegate: who,
+				proxy_type: ProxyType::StakingOperator,
+				delay: 0,
+			}),
+			RuntimeCall::Proxy(pallet_proxy::Call::remove_proxies {}),
+			store.clone(),
+			renew.clone(),
+		];
+		let proxy_types = [ProxyType::Any, ProxyType::Staking, ProxyType::StakingOperator];
+
+		staking_proxies::proxy_superset_relation_matches_call_filters(&proxy_types, &calls);
+
+		// Only `Any` may even try storage calls. They still fail on the origin, see below.
+		for proxy_type in [ProxyType::Staking, ProxyType::StakingOperator] {
+			assert!(!proxy_type.filter(&store), "{proxy_type:?} must not allow store");
+			assert!(!proxy_type.filter(&renew), "{proxy_type:?} must not allow renew");
+		}
+	}
+
+	#[test]
+	fn staking_operator_manages_session_keys() {
+		staking_proxies::staking_operator_manages_session_keys::<Runtime>(
+			ProxyType::Staking,
+			ProxyType::StakingOperator,
+			|owner| {
+				let generated = SessionKeys::generate(&owner.encode(), None);
+				(generated.keys, generated.proof.encode())
+			},
+		);
+	}
+
+	#[test]
+	fn staking_operator_sets_keys_through_a_signed_extrinsic() {
+		// The tx extension walks `Utility` wrappers. Pin that a proxied batch, the shape wallets
+		// submit, passes validation and lands the keys for the stash.
+		let mut ext = new_test_ext();
+		ext.register_extension(sp_keystore::KeystoreExt::new(
+			sp_keystore::testing::MemoryKeystore::new(),
+		));
+		ext.execute_with(|| {
+			advance_block();
+			let stash = Sr25519Keyring::Alice.to_account_id();
+			let operator = Sr25519Keyring::Bob;
+			fund(&stash);
+			fund(&operator.to_account_id());
+			// GIVEN the operator is the stash's `StakingOperator`
+			assert_ok!(Proxy::add_proxy(
+				RuntimeOrigin::signed(stash.clone()),
+				operator.to_account_id().into(),
+				ProxyType::StakingOperator,
+				0,
+			));
+			let generated = SessionKeys::generate(&stash.encode(), None);
+			let set_keys = RuntimeCall::Session(pallet_session::Call::set_keys {
+				keys: generated.keys,
+				proof: generated.proof.encode(),
+			});
+			let call = RuntimeCall::Proxy(pallet_proxy::Call::proxy {
+				real: stash.clone().into(),
+				force_proxy_type: None,
+				call: Box::new(RuntimeCall::Utility(pallet_utility::Call::batch_all {
+					calls: vec![set_keys],
+				})),
+			});
+
+			// WHEN the operator signs `proxy(stash, batch_all[set_keys])`
+			assert_ok_ok(construct_and_apply_extrinsic(operator.pair(), call));
+
+			// THEN the keys belong to the stash
+			System::assert_has_event(
+				pallet_proxy::Event::<Runtime>::ProxyExecuted { result: Ok(()) }.into(),
+			);
+			assert!(pallet_session::NextKeys::<Runtime>::contains_key(&stash));
+		});
+	}
+
+	/// Proxied storage calls run as plain `Signed(real)`, which `ensure_authorized` rejects. So
+	/// even an `Any` proxy of an authorized account cannot store or renew through the proxy, and
+	/// pays the fee for trying.
+	#[test]
+	fn proxied_storage_calls_cannot_use_the_real_accounts_authorization() {
+		new_test_ext().execute_with(|| {
+			advance_block();
+			let real = Sr25519Keyring::Alice.to_account_id();
+			let delegate = Sr25519Keyring::Bob;
+			let data = vec![42u8; 100];
+			let content_hash = sp_io::hashing::blake2_256(&data);
+			fund(&real);
+			fund(&delegate.to_account_id());
+			// GIVEN an account with storage authorization and an `Any` proxy
+			assert_ok!(TransactionStorage::authorize_account(
+				RuntimeOrigin::root(),
+				real.clone(),
+				10,
+				10 * data.len() as u64,
+			));
+			assert_ok!(Proxy::add_proxy(
+				RuntimeOrigin::signed(real.clone()),
+				delegate.to_account_id().into(),
+				ProxyType::Any,
+				0,
+			));
+			let granted = TransactionStorage::account_authorization_extent(real.clone());
+
+			let proxy = |call: RuntimeCall| {
+				RuntimeCall::Proxy(pallet_proxy::Call::proxy {
+					real: real.clone().into(),
+					force_proxy_type: None,
+					call: Box::new(call),
+				})
+			};
+			let batch = |call: RuntimeCall| {
+				RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![call] })
+			};
+			let store = RuntimeCall::TransactionStorage(TxStorageCall::<Runtime>::store {
+				data: data.clone(),
+			});
+			let renew = RuntimeCall::DataRenewal(RenewalCall::<Runtime>::renew {
+				entry: TransactionRef::ContentHash(content_hash),
+			});
+			let store_with_cid_config =
+				RuntimeCall::TransactionStorage(TxStorageCall::<Runtime>::store_with_cid_config {
+					cid: CidConfig { codec: RAW_CODEC, hashing: HashingAlgorithm::Blake2b256 },
+					data: data.clone(),
+				});
+			let enable_auto_renew =
+				RuntimeCall::DataRenewal(RenewalCall::<Runtime>::enable_auto_renew {
+					content_hash,
+				});
+			let attempts = [
+				("proxy(store)", proxy(store.clone())),
+				("proxy(batch(store))", proxy(batch(store.clone()))),
+				("batch(proxy(store))", batch(proxy(store))),
+				("proxy(store_with_cid_config)", proxy(store_with_cid_config)),
+				("proxy(renew)", proxy(renew)),
+				("proxy(enable_auto_renew)", proxy(enable_auto_renew)),
+			];
+
+			for (label, call) in attempts {
+				System::reset_events();
+				let delegate_balance = Balances::balance(&delegate.to_account_id());
+
+				// WHEN the delegate submits the wrapped storage call
+				assert_ok!(construct_and_apply_extrinsic(delegate.pair(), call));
+
+				// THEN the proxied call hits `BadOrigin`, nothing is stored or consumed
+				assert!(
+					System::events().iter().any(|record| matches!(
+						&record.event,
+						RuntimeEvent::Proxy(pallet_proxy::Event::ProxyExecuted {
+							result: Err(sp_runtime::DispatchError::BadOrigin)
+						}) | RuntimeEvent::Utility(pallet_utility::Event::BatchInterrupted {
+							error: sp_runtime::DispatchError::BadOrigin,
+							..
+						})
+					)),
+					"{label}: storage call must fail on its origin",
+				);
+				assert!(
+					!System::events().iter().any(|record| matches!(
+						record.event,
+						RuntimeEvent::TransactionStorage(
+							pallet_bulletin_transaction_storage::Event::Stored { .. }
+						)
+					)),
+					"{label}: nothing may be stored",
+				);
+				assert_eq!(
+					TransactionStorage::account_authorization_extent(real.clone()),
+					granted,
+					"{label}: authorization must stay unconsumed",
+				);
+				// AND the delegate paid the fee: only a direct `store` is feeless
+				assert!(
+					Balances::balance(&delegate.to_account_id()) < delegate_balance,
+					"{label}: fee must not be waived",
+				);
+			}
+		});
+	}
+
+	/// An Asset Hub account aliased into the same account here can `Transact` `add_proxy`, but
+	/// not a proxied `store`. Checks the `SafeCallFilter`, the aliaser and the origins only. The
+	/// message gets past the barrier on weight credit, so the paid teleport flow from Asset Hub is
+	/// not covered.
+	#[test]
+	fn aliased_asset_hub_account_manages_proxies_but_cannot_store() {
+		new_test_ext().execute_with(|| {
+			advance_block();
+			let real = Sr25519Keyring::Alice.to_account_id();
+			let delegate = Sr25519Keyring::Bob.to_account_id();
+			let data = vec![42u8; 100];
+			fund(&real);
+			fund(&delegate);
+			assert_ok!(TransactionStorage::authorize_account(
+				RuntimeOrigin::root(),
+				real.clone(),
+				10,
+				10 * data.len() as u64,
+			));
+			let granted = TransactionStorage::account_authorization_extent(real.clone());
+
+			let transact_as = |who: &AccountId, call: RuntimeCall| {
+				let id: [u8; 32] = who.clone().into();
+				let origin = AssetHubLocation::get()
+					.appended_with(AccountId32 { network: None, id })
+					.unwrap();
+				let message: Xcm<RuntimeCall> = Xcm::builder_unsafe()
+					.alias_origin(Location::new(0, [AccountId32 { network: None, id }]))
+					.transact(OriginKind::SovereignAccount, None, call.encode())
+					.build();
+				let mut hash = [0u8; 32];
+				xcm_executor::XcmExecutor::<bulletin_polkadot_runtime::xcm_config::XcmConfig>::prepare_and_execute(
+					origin, message, &mut hash, Weight::MAX, Weight::MAX,
+				)
+			};
+
+			// WHEN the aliased stash adds a `StakingOperator` proxy over XCM
+			let add_proxy = RuntimeCall::Proxy(pallet_proxy::Call::add_proxy {
+				delegate: delegate.clone().into(),
+				proxy_type: ProxyType::StakingOperator,
+				delay: 0,
+			});
+			assert!(!StorageCallInspector::contains(&add_proxy));
+			let outcome = transact_as(&real, add_proxy);
+			// THEN it is added: the `SafeCallFilter` only blocks storage calls
+			assert!(outcome.clone().ensure_complete().is_ok(), "add_proxy over XCM: {outcome:?}");
+			assert!(pallet_proxy::Proxies::<Runtime>::get(&real)
+				.0
+				.iter()
+				.any(|def| def.delegate == delegate && def.proxy_type == ProxyType::StakingOperator));
+
+			// GIVEN the delegate is also an `Any` proxy
+			assert_ok!(Proxy::add_proxy(
+				RuntimeOrigin::signed(real.clone()),
+				delegate.clone().into(),
+				ProxyType::Any,
+				0,
+			));
+			let proxy = |call: RuntimeCall| {
+				RuntimeCall::Proxy(pallet_proxy::Call::proxy {
+					real: real.clone().into(),
+					force_proxy_type: None,
+					call: Box::new(call),
+				})
+			};
+			let batch = |call: RuntimeCall| {
+				RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![call] })
+			};
+			let store = RuntimeCall::TransactionStorage(TxStorageCall::<Runtime>::store { data });
+			let attempts = [
+				("proxy(store)", proxy(store.clone())),
+				("proxy(batch(store))", proxy(batch(store.clone()))),
+				("batch(proxy(store))", batch(proxy(store))),
+			];
+			for (label, call) in attempts {
+				// WHEN the aliased delegate `Transact`s the wrapped store
+				System::reset_events();
+				let outcome = transact_as(&delegate, call);
+				// THEN the `Transact` itself runs, since the proxy and batch calls succeed
+				assert!(outcome.clone().ensure_complete().is_ok(), "{label}: {outcome:?}");
+				// AND the store fails on its origin and the authorization is untouched
+				assert!(
+					System::events().iter().any(|record| matches!(
+						&record.event,
+						RuntimeEvent::Proxy(pallet_proxy::Event::ProxyExecuted {
+							result: Err(sp_runtime::DispatchError::BadOrigin)
+						}) | RuntimeEvent::Utility(pallet_utility::Event::BatchInterrupted {
+							error: sp_runtime::DispatchError::BadOrigin,
+							..
+						})
+					)),
+					"{label}: storage call must fail on its origin",
+				);
+				assert_eq!(
+					TransactionStorage::account_authorization_extent(real.clone()),
+					granted,
+					"{label}: authorization must stay unconsumed",
+				);
+			}
+		});
+	}
+}

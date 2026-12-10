@@ -31,6 +31,7 @@ pub mod pallet_bulletin_hop_promotion;
 pub mod pallet_bulletin_transaction_storage;
 pub mod pallet_collator_selection;
 pub mod pallet_message_queue;
+pub mod pallet_proxy;
 pub mod pallet_session;
 pub mod pallet_timestamp;
 pub mod pallet_transaction_payment;
