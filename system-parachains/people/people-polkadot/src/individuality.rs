@@ -1736,6 +1736,12 @@ pub mod benchmark_utils {
 			));
 			let member = BandersnatchVrfVerifiable::member_from_secret(&secret);
 
+			// The people collection onboards in cohorts of `PEOPLE_ONBOARDING_SIZE`, so a lone
+			// voter would stay queued and the ring would be built without it.
+			indiv_pallet_members::OnboardingSize::<Runtime>::insert(
+				indiv_pallet_people::PEOPLE_MEMBER_IDENTIFIER,
+				1,
+			);
 			let ring_index: RingIndex = 0;
 			Members::add_members(indiv_pallet_people::PEOPLE_MEMBER_IDENTIFIER, vec![member])
 				.expect("benchmark: ring member must be added");
