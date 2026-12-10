@@ -71,8 +71,8 @@ pub mod pallet_custom_origins {
 		/// settings whose change moves no funds, sets no monetary or market policy and does not
 		/// change who controls what.
 		///
-		/// A system contract value qualifies only when its change is a bounded adjustment that
-		/// causes no disruption to users.
+		/// A system contract value qualifies only when it is bounded and a change cannot affect
+		/// positions already open.
 		TechnicalMaintenance,
 		/// Origin for guarding the monetary mechanisms around Prosperity: PSM, coinage and related
 		/// financial parameters.
