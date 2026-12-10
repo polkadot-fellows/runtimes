@@ -682,41 +682,6 @@ fn bulletin_destination_is_governable_but_must_remain_a_sibling_parachain() {
 	});
 }
 
-/// The people-airdrops pallet reads its prize source from the governance parameter.
-#[test]
-fn people_airdrops_prize_source_is_set_by_governance() {
-	use crate::{
-		parameters::{dynamic_params::people_airdrops, RuntimeParameters},
-		Parameters, RuntimeGenesisConfig,
-	};
-	use frame_support::{traits::Get, PalletId};
-	use sp_runtime::{traits::AccountIdConversion, BuildStorage};
-
-	type PrizeSource = <Runtime as indiv_pallet_people_airdrops::Config>::PrizeSource;
-
-	let mut ext = sp_io::TestExternalities::new(
-		RuntimeGenesisConfig::default().build_storage().expect("runtime genesis builds"),
-	);
-	ext.execute_with(|| {
-		// GIVEN the default prize source is the dedicated pallet account.
-		let default: AccountId = PalletId(*b"pop/pads").into_account_truncating();
-		assert_eq!(PrizeSource::get(), default);
-
-		// WHEN Root points it at another account.
-		let updated = AccountId::from(ALICE);
-		assert_ok!(Parameters::set_parameter(
-			RuntimeOrigin::root(),
-			RuntimeParameters::PeopleAirdrops(people_airdrops::Parameters::PrizeSource(
-				people_airdrops::PrizeSource,
-				Some(updated.clone()),
-			)),
-		));
-
-		// THEN the pallet funds draws from that account.
-		assert_eq!(PrizeSource::get(), updated);
-	});
-}
-
 #[test]
 fn people_airdrops_context_is_an_account_context() {
 	use crate::{individuality::AccountContexts, PeopleAirdrops, RuntimeGenesisConfig};
@@ -952,8 +917,7 @@ fn dynamic_parameter_origin_routes_keys_by_scope() {
 	use crate::{
 		parameters::{
 			dynamic_params::{
-				bulletin_storage, coinage, lite_personhood, origin_restriction, people_airdrops,
-				statement_storage,
+				bulletin_storage, coinage, lite_personhood, origin_restriction, statement_storage,
 			},
 			DynamicParameterOrigin, RuntimeParameters, RuntimeParametersKey,
 		},
@@ -1005,7 +969,6 @@ fn dynamic_parameter_origin_routes_keys_by_scope() {
 		BulletinStorage(bulletin_storage::BulletinTransactionStoragePalletIndex.into()),
 		Coinage(coinage::LoadDepositPrice.into()),
 		Coinage(coinage::InstanceCreationDeposit.into()),
-		PeopleAirdrops(people_airdrops::PrizeSource.into()),
 		Coinage(coinage::MaximumAge.into()),
 		Coinage(coinage::UnloadTokenAllowancePerTimePeriodForPeople.into()),
 		Coinage(coinage::UnloadTokenAllowancePerTimePeriodForLitePeople.into()),

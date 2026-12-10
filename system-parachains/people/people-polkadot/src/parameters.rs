@@ -14,7 +14,6 @@ use indiv_support::{
 	statement_allowance::BoundedStatementAllowance,
 };
 use polkadot_runtime_constants::system_parachain::BULLETIN_ID;
-use sp_runtime::traits::AccountIdConversion;
 use xcm::latest::prelude::{Location, Parachain};
 
 const SECONDS_PER_DAY: u32 = 24 * 60 * 60;
@@ -152,22 +151,7 @@ pub mod dynamic_params {
 		#[codec(index = 5)]
 		pub static MaxFreeUnloadTokensPerTimePeriod: u32 = 1000;
 	}
-
-	/// People airdrop draw funding.
-	#[dynamic_pallet_params]
-	#[codec(index = 6)]
-	pub mod people_airdrops {
-		/// Account funding the prize allocation of scheduled draws. The airdrop pallet records
-		/// the source per draw at scheduling time, so an update only affects draws scheduled
-		/// after it; draws already scheduled refund to the account they were funded from.
-		#[codec(index = 0)]
-		pub static PrizeSource: sp_runtime::AccountId32 =
-			PalletId(*b"pop/pads").into_account_truncating();
-	}
 }
-
-/// Any account is a valid prize source, so the value is read unclamped.
-pub type PeopleAirdropsPrizeSource = dynamic_params::people_airdrops::PrizeSource;
 
 pub type AccountsApiAllowance =
 	StatementAllowanceGetter<dynamic_params::statement_storage::AccountsApiAllowance>;
@@ -294,7 +278,6 @@ impl EnsureOriginWithArg<RuntimeOrigin, RuntimeParametersKey> for DynamicParamet
 			coinage::ParametersKey as CoinageKey,
 			lite_personhood::ParametersKey as LitePersonhoodKey,
 			origin_restriction::ParametersKey as OriginRestrictionKey,
-			people_airdrops::ParametersKey as PeopleAirdropsKey,
 			statement_storage::ParametersKey as StatementStorageKey,
 		};
 
@@ -348,9 +331,7 @@ impl EnsureOriginWithArg<RuntimeOrigin, RuntimeParametersKey> for DynamicParamet
 				CoinageKey::UnloadTokenAllowancePerTimePeriodForPeople(_) |
 				CoinageKey::UnloadTokenAllowancePerTimePeriodForLitePeople(_) |
 				CoinageKey::MaxFreeUnloadTokensPerTimePeriod(_),
-			) |
-			RuntimeParametersKey::PeopleAirdrops(PeopleAirdropsKey::PrizeSource(_)) =>
-				frame_system::ensure_root(origin.clone()),
+			) => frame_system::ensure_root(origin.clone()),
 		}
 		.map_err(|_| origin)
 	}

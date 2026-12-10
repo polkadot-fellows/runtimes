@@ -923,6 +923,10 @@ impl indiv_pallet_airdrop::Config for Runtime {
 	type BenchmarkHelper = benchmark_utils::AirdropBenchmarkHelper;
 }
 
+parameter_types! {
+	pub PeopleAirdropsPrizeSource: AccountId = PalletId(*b"pop/pads").into_account_truncating();
+}
+
 impl indiv_pallet_people_airdrops::Config for Runtime {
 	type WeightInfo = weights::indiv_pallet_people_airdrops::WeightInfo<Runtime>;
 	type Suffix = NetworkSuffix;
@@ -931,7 +935,7 @@ impl indiv_pallet_people_airdrops::Config for Runtime {
 	type AirdropAssetBalance = Balance;
 	type Airdrop = Airdrop;
 	type ManagerOrigin = EnsureRoot<Self::AccountId>;
-	type PrizeSource = crate::parameters::PeopleAirdropsPrizeSource;
+	type PrizeSource = PeopleAirdropsPrizeSource;
 	type Randomness = indiv_pallet_relay_randomness::RelayBlockRandomness<Runtime>;
 	type UnixTime = RuntimeClock;
 	type MaxScheduleBatch = ConstU32<16>;
