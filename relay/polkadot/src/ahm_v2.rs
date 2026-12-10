@@ -48,6 +48,12 @@ parameter_types! {
 	/// Asset Hub's existential deposit, a hundredth of this chain's.
 	pub const AhExistentialDeposit: u128 = EXISTENTIAL_DEPOSIT / 100;
 	pub const CtFreeBuffer: u128 = UNITS;
+	// TODO(ahm-v2): the members, once named. Empty means only root and the manager can act.
+	pub MigrationMultisigMembers: Vec<AccountId> = Vec::new();
+	pub const MigrationMultisigThreshold: u32 = 3;
+	pub const MigrationMultisigMaxVotesPerRound: u32 = 5;
+	/// Differs from Kusama's, so a vote signed for one network is not valid on the other.
+	pub const MigrationMultisigStartRound: u32 = 100;
 	/// The pot of the retired `pallet-dap-satellite`. Its old id is `dap/satl`; the replacement
 	/// uses `acf/dott` as of paritytech/polkadot-sdk#11881.
 	pub const DapSatellitePalletId: PalletId = PalletId(*b"dap/satl");
@@ -90,6 +96,10 @@ impl pallet_rc2_migrator::Config for Runtime {
 	type TimeProvider = Timestamp;
 	type CtOrigin = EnsureXcm<Equals<CoretimeLocation>>;
 	type AdminOrigin = EnsureRoot<AccountId>;
+	type MultisigMembers = MigrationMultisigMembers;
+	type MultisigThreshold = MigrationMultisigThreshold;
+	type MultisigMaxVotesPerRound = MigrationMultisigMaxVotesPerRound;
+	type MultisigStartRound = MigrationMultisigStartRound;
 	type PreMigrationCalls = frame_support::traits::Everything;
 	type IntraMigrationCalls = lockdown::CallsEnabledDuringMigration;
 	type PostMigrationCalls = lockdown::CallsEnabledAfterMigration;
