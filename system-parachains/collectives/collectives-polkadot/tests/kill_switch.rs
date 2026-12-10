@@ -120,10 +120,10 @@ fn kill_switch_tracks_are_rank_3_and_have_their_origins() {
 #[test]
 fn kill_switch_origins_send_from_their_level() {
 	for (_, origin, level) in KILL_SWITCH_TRACKS {
-		let location = KillSwitchTracksToLocation::try_convert(RuntimeOrigin::from(origin));
+		let location = KillSwitchTracksToLocation::try_convert(RuntimeOrigin::from(origin)).ok();
 		assert_eq!(
 			location,
-			Ok(Location::new(
+			Some(Location::new(
 				0,
 				[
 					Plurality { id: BodyId::Index(KILL_SWITCH_INDEX), part: BodyPart::Voice },
