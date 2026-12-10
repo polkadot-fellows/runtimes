@@ -31,7 +31,7 @@ use crate::{
 use alloc::vec::Vec;
 use frame_support::{
 	parameter_types,
-	traits::{Equals, Get},
+	traits::{ConstU32, Equals, Get},
 };
 use frame_system::EnsureRoot;
 use kusama_runtime_constants::{
