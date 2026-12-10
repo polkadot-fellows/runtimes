@@ -28,7 +28,7 @@ use bridge_hub_polkadot_runtime::{
 	TxExtension, UncheckedExtrinsic,
 };
 use bridge_hub_test_utils::{GovernanceOrigin, XcmReceivedFrom};
-use codec::Encode;
+use codec::{Decode, Encode};
 use cumulus_primitives_core::{ParaId, XcmError::FailedToTransactAsset};
 use frame_support::{parameter_types, traits::Contains};
 use hex_literal::hex;
@@ -63,62 +63,6 @@ fn collator_session_keys() -> CollatorSessionKeys<Runtime> {
 	)
 }
 
-/// Gives the accumulation account the ED it holds on chain. It receives the XCM execution fees,
-/// and the pallet treats a deposit it cannot take as a defensive failure.
-fn fund_accumulation_account() {
-	use bridge_hub_polkadot_runtime::{AccumulateForward, Balances, ExistentialDeposit};
-	use frame_support::traits::fungible::{Inspect, Mutate};
-
-	let accumulation_account = AccumulateForward::accumulation_account();
-	if Balances::balance(&accumulation_account) == 0 {
-		Balances::mint_into(&accumulation_account, ExistentialDeposit::get()).unwrap();
-	}
-}
-
-/// Queues a token transfer to Ethereum like the `snowbridge_runtime_test_common` tests, which
-/// can't fund the accumulation account, then runs `then`.
-fn transfer_token_to_ethereum_is_queued(then: impl FnOnce()) {
-	const RUNTIME_PARA_ID: u32 = 1013;
-	const ASSET_HUB_PARA_ID: u32 = 1000;
-
-	ExtBuilder::<Runtime>::default()
-		.with_collators(collator_session_keys().collators())
-		.with_session_keys(collator_session_keys().session_keys())
-		.with_para_id(RUNTIME_PARA_ID.into())
-		.with_tracing()
-		.build()
-		.execute_with(|| {
-			fund_accumulation_account();
-			<snowbridge_pallet_system::Pallet<Runtime>>::initialize(
-				RUNTIME_PARA_ID.into(),
-				ASSET_HUB_PARA_ID.into(),
-			)
-			.unwrap();
-			snowbridge_runtime_test_common::initial_fund::<Runtime>(
-				ASSET_HUB_PARA_ID,
-				5_000_000_000_000,
-			);
-
-			let outcome =
-				snowbridge_runtime_test_common::send_transfer_token_message::<Runtime, XcmConfig>(
-					1,
-					ASSET_HUB_PARA_ID,
-					H160::random(),
-					H160::random(),
-					DefaultBridgeHubEthereumBaseFee::get(),
-				);
-			assert!(matches!(outcome, Outcome::Complete { .. }), "{outcome:?}");
-			assert!(frame_system::Pallet::<Runtime>::events().into_iter().any(|record| matches!(
-				record.event,
-				RuntimeEvent::EthereumOutboundQueue(
-					snowbridge_pallet_outbound_queue::Event::MessageQueued { .. }
-				)
-			)));
-
-			then();
-		});
-}
-
 #[test]
 pub fn signed_asset_hub_user_cannot_forge_asset_hub_agent_origin() {
 	let asset_hub_parachain_id = ASSET_HUB_POLKADOT_PARACHAIN_ID;
@@ -136,7 +80,6 @@ pub fn signed_asset_hub_user_cannot_forge_asset_hub_agent_origin() {
 				asset_hub_parachain_id.into(),
 			)
 			.unwrap();
-			fund_accumulation_account();
 
 			snowbridge_runtime_test_common::initial_fund::<Runtime>(
 				asset_hub_parachain_id,
@@ -208,36 +151,21 @@ pub fn signed_asset_hub_user_cannot_forge_asset_hub_agent_origin() {
 
 #[test]
 pub fn transfer_token_to_ethereum_works() {
-	transfer_token_to_ethereum_is_queued(|| {
-		use frame_support::traits::{OnFinalize, OnInitialize};
-		use snowbridge_core::ChannelId;
-		use sp_runtime::traits::Header;
-		type MessageQueue = pallet_message_queue::Pallet<Runtime>;
-		type OutboundQueue = snowbridge_pallet_outbound_queue::Pallet<Runtime>;
-		type System = frame_system::Pallet<Runtime>;
-
-		// finish the current block
-		let block_number = System::block_number();
-		MessageQueue::on_finalize(block_number);
-		OutboundQueue::on_finalize(block_number);
-		System::on_finalize(block_number);
-
-		// start and finish the next one
-		let next_block_number = block_number + 1;
-		System::set_block_number(next_block_number);
-		System::on_initialize(next_block_number);
-		OutboundQueue::on_initialize(next_block_number);
-		MessageQueue::on_initialize(next_block_number);
-		MessageQueue::on_finalize(next_block_number);
-		OutboundQueue::on_finalize(next_block_number);
-		let included_head = System::finalize();
-
-		// the message is committed and its commitment is in the digest
-		let channel_id: ChannelId = ParaId::from(1000).into();
-		assert_eq!(snowbridge_pallet_outbound_queue::Nonce::<Runtime>::try_get(channel_id), Ok(1));
-		let digest_items = included_head.digest().logs();
-		assert!(digest_items.len() == 1 && digest_items[0].as_other().is_some());
-	});
+	snowbridge_runtime_test_common::send_transfer_token_message_success::<Runtime, XcmConfig>(
+		1,
+		collator_session_keys(),
+		1013,
+		1000,
+		H160::random(),
+		H160::random(),
+		DefaultBridgeHubEthereumBaseFee::get(),
+		Box::new(|runtime_event_encoded: Vec<u8>| {
+			match RuntimeEvent::decode(&mut &runtime_event_encoded[..]) {
+				Ok(RuntimeEvent::EthereumOutboundQueue(event)) => Some(event),
+				_ => None,
+			}
+		}),
+	)
 }
 
 #[test]
@@ -372,22 +300,25 @@ fn ethereum_to_polkadot_message_extrinsics_work() {
 
 #[test]
 fn ethereum_outbound_queue_processes_messages_before_message_queue_works() {
-	transfer_token_to_ethereum_is_queued(|| {
-		use sp_runtime::traits::Header;
-
-		let next_block_number = frame_system::Pallet::<Runtime>::block_number() + 1;
-		let included_head =
-			RuntimeHelper::<Runtime, AllPalletsWithoutSystem>::run_to_block_with_finalize(
-				next_block_number,
-			);
-
-		// the outbound queue committed the message before the message queue ran out of weight
-		assert!(included_head
-			.digest()
-			.logs()
-			.iter()
-			.any(|item| matches!(item, sp_runtime::DigestItem::Other(_))));
-	});
+	snowbridge_runtime_test_common::ethereum_outbound_queue_processes_messages_before_message_queue_works::<
+		Runtime,
+		XcmConfig,
+		AllPalletsWithoutSystem,
+	>(
+		1,
+		collator_session_keys(),
+		1013,
+		1000,
+		H160::random(),
+		H160::random(),
+		DefaultBridgeHubEthereumBaseFee::get(),
+		Box::new(|runtime_event_encoded: Vec<u8>| {
+			match RuntimeEvent::decode(&mut &runtime_event_encoded[..]) {
+				Ok(RuntimeEvent::EthereumOutboundQueue(event)) => Some(event),
+				_ => None,
+			}
+		}),
+	)
 }
 
 fn construct_extrinsic(
