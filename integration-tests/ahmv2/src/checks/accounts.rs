@@ -249,7 +249,7 @@ impl ParaMigrationCheck<CoretimePara> for AccountsChecker {
 }
 
 /// What `who` holds on the Coretime chain under `UnattributedReserve`.
-fn unattributed_hold(who: &AccountId32) -> Option<u128> {
+pub(crate) fn unattributed_hold(who: &AccountId32) -> Option<u128> {
 	let reason = network::ct::RuntimeHoldReason::CtMigrator(
 		pallet_ct_migrator::HoldReason::UnattributedReserve,
 	);

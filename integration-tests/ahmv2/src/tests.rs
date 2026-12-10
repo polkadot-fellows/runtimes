@@ -23,17 +23,22 @@
 use crate::{
 	checks::{
 		accounts::AccountsChecker, dust::SweepDustChecker, issuance::IssuanceChecker,
-		manager::ManagerChecker, session::ValidatorsChecker, sweep::SweepChecker,
-		ParaMigrationCheck, RcMigrationCheck,
+		manager::ManagerChecker, proxies::ProxiesChecker, session::ValidatorsChecker,
+		sweep::SweepChecker, ti_correction::TiCorrectionChecker, ParaMigrationCheck,
+		RcMigrationCheck,
 	},
 	mock::*,
 };
 use codec::Encode;
+use cumulus_pallet_parachain_system::MaxDmpMessageLenOf;
 use cumulus_primitives_core::UpwardMessage;
-use frame_support::{assert_ok, traits::fungible::Mutate};
+use frame_support::{
+	assert_ok,
+	traits::{fungible::Mutate, Get},
+};
 use network::constants::{system_parachain, time::MINUTES};
 use pallet_message_queue::Event::{Processed, ProcessingFailed};
-use pallet_rc2_migrator::MigrationStage as RcStage;
+use pallet_rc2_migrator::{BlockLimits, MigrationStage as RcStage};
 use sp_io::TestExternalities;
 use sp_runtime::AccountId32;
 use xcm::{latest::prelude::*, VersionedXcm};
@@ -178,6 +183,8 @@ fn run_handshake(rc: &mut TestExternalities, ct: &mut TestExternalities) -> Vec<
 			start,
 			WARM_UP,
 			COOL_OFF,
+			// the handshake never reaches TI Correction
+			0,
 		));
 
 		next_block_rc();
@@ -205,11 +212,13 @@ fn run_handshake(rc: &mut TestExternalities, ct: &mut TestExternalities) -> Vec<
 /// The checkers of every stage, run on each chain before and after the migration.
 type Checks = (
 	AccountsChecker,
+	ProxiesChecker,
 	ValidatorsChecker,
 	SweepChecker,
 	SweepDustChecker,
 	ManagerChecker,
 	IssuanceChecker,
+	TiCorrectionChecker,
 );
 
 /// The account the full run appoints as manager.
@@ -240,20 +249,11 @@ async fn the_migration_runs_to_completion() {
 	let ah_pre =
 		ah.execute_with(|| <Checks as ParaMigrationCheck<AssetHubPara>>::pre_check(&rc_pre));
 
-	// One block per batch of accounts in the accounts stage and again in Sweep Dust, which walks
-	// what is left, plus one per stage arm and some slack.
-	let accounts = rc_pre.0.accounts.len() as u32;
-	let per_block = rc
-		.execute_with(pallet_rc2_migrator::Limits::<network::relay::Runtime>::get)
-		.items_per_block();
-	let max_blocks = 2 * accounts / per_block + 30;
-
 	{
 		let mut to_ah = dmp_sink::<AssetHubPara>(&mut ah);
 		walk_migration(
 			&mut rc,
 			&mut ct,
-			max_blocks,
 			&mut [(AssetHubPara::PARA_ID.into(), &mut to_ah)],
 			|| (),
 			|| (),
@@ -351,4 +351,12 @@ fn ump_outcome(para: u32) -> Option<bool> {
 		}
 	}
 	None
+}
+
+/// The soft limit on a message is below what the message queue of each receiving chain takes.
+#[test]
+fn the_soft_message_limit_is_below_what_the_receiving_chains_take() {
+	let ct = MaxDmpMessageLenOf::<network::ct::Runtime>::get();
+	let ah = MaxDmpMessageLenOf::<network::ah::Runtime>::get();
+	assert!(BlockLimits::MAX_XCM_SIZE < ct.min(ah));
 }
