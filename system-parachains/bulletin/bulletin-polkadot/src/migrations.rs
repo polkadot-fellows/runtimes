@@ -21,6 +21,13 @@ use super::*;
 pub type Unreleased = (
 	// polkadot-sdk#12876: `LastProcessedHrmpMessage` gains the HRMP sender.
 	cumulus_pallet_parachain_system::migration::MigrateV3ToV4<crate::Runtime>,
+	// polkadot-sdk#12489: Appends a placeholder authority-discovery key to every collator's
+	// session keys.
+	ad_migration::AppendAuthorityDiscoveryKeys<
+		Runtime,
+		AdMigrationVersion,
+		ad_migration::KeysTranslator,
+	>,
 );
 
 /// Migrations/checks that do not need to be versioned and can run on every update.

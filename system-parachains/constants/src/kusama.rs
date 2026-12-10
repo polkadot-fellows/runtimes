@@ -24,6 +24,9 @@ pub mod consensus {
 	/// Relay chain slot duration, in milliseconds.
 	pub const RELAY_CHAIN_SLOT_DURATION_MILLIS: u32 = 6000;
 
+	/// 32 bytes per authority in a header must fit the relay chain's `max_head_data_size`.
+	pub const MAX_AURA_AUTHORITIES: u32 = 600;
+
 	/// Parameters enabling async backing functionality.
 	///
 	/// Once all system chains have migrated to the new async backing mechanism, the parameters

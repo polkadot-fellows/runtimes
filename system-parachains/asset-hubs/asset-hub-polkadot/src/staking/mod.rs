@@ -26,7 +26,10 @@ use crate::{governance::StakingAdmin, *};
 use codec::Encode;
 use cumulus_pallet_parachain_system::RelaychainDataProvider;
 use frame_election_provider_support::{ElectionDataProvider, SequentialPhragmen};
-use frame_support::{traits::tokens::imbalance::ResolveTo, BoundedVec};
+use frame_support::{
+	traits::{tokens::imbalance::ResolveTo, EnsureOrigin},
+	BoundedVec,
+};
 use pallet_election_provider_multi_block::{self as multi_block, SolutionAccuracyOf};
 use pallet_staking_async::UseValidatorsMap;
 use pallet_staking_async_rc_client as rc_client;
@@ -37,9 +40,10 @@ use sp_runtime::{
 	transaction_validity::TransactionPriority,
 	FixedPointNumber, Perquintill, SaturatedConversion,
 };
-use sp_staking::SessionIndex;
+use sp_staking::{EraIndex, SessionIndex};
 use stepped_curve::*;
 use system_parachains_common::apis::InflationInfo;
+use system_parachains_constants::polkadot::staking::MAX_VALIDATOR_SET;
 use xcm::v5::prelude::*;
 
 // stuff aliased to `parameters` pallet.
@@ -64,8 +68,8 @@ parameter_types! {
 	/// Number of nominators per page of the snapshot, and consequently number of backers in the solution.
 	pub VoterSnapshotPerBlock: u32 = MaxElectingVoters::get().div_ceil(Pages::get());
 
-	/// Maximum number of validators that we may want to elect. 1000 is the end target.
-	pub const MaxValidatorSet: u32 = 1000;
+	/// Upper bound of the elected set. `ValidatorCount` sets its size.
+	pub const MaxValidatorSet: u32 = MAX_VALIDATOR_SET;
 
 	/// In each page, we may observe up to all of the validators.
 	pub MaxWinnersPerPage: u32 = MaxValidatorSet::get();
@@ -443,9 +447,7 @@ impl pallet_staking_async::Config for Runtime {
 	// `chill_inactive` treats a validator as inactive in an era if it earned zero points in every
 	// service, relay chain consensus included.
 	type IsValidatorInactive = pallet_staking_async::AllZero;
-	// Validators do not collate on system chains yet. This runtime has no
-	// `pallet-validator-set-announcer`.
-	type OnEraStart = ();
+	type OnEraStart = AnnounceValidatorSet;
 	type OldCurrency = Balances;
 	type Currency = Balances;
 	type CurrencyBalance = Balance;
@@ -525,6 +527,142 @@ impl pallet_staking_async_rc_client::Config for Runtime {
 	#[cfg(feature = "runtime-benchmarks")]
 	type KeyDeposit = ConstU128<UNITS>;
 	type WeightInfo = weights::pallet_staking_async_rc_client::WeightInfo<Runtime>;
+}
+
+/// Announces each era's validators while [`dynamic_params::validator_collation::Enabled`] is on.
+pub struct AnnounceValidatorSet;
+impl pallet_staking_async::OnEraStart<AccountId> for AnnounceValidatorSet {
+	fn on_era_start(era: EraIndex, validators: &[AccountId]) {
+		if !dynamic_params::validator_collation::Enabled::get() {
+			return;
+		}
+		let _ = ValidatorSetAnnouncer::announce(era, validators);
+	}
+
+	fn weight(validators: u32) -> Weight {
+		let switch = <Runtime as frame_system::Config>::DbWeight::get().reads(1);
+		match dynamic_params::validator_collation::Enabled::get() {
+			true => switch.saturating_add(ValidatorSetAnnouncer::announce_weight(validators)),
+			false => switch,
+		}
+	}
+}
+
+#[derive(Encode)]
+enum ReceivingChainPallets {
+	// index of `ValidatorCollators` on every receiving chain.
+	#[codec(index = 25)]
+	ValidatorCollators(ValidatorCollatorsCalls),
+}
+
+#[derive(Encode)]
+enum ValidatorCollatorsCalls {
+	// index of `fn set_validators` in `pallet-validator-collators`.
+	#[codec(index = 0)]
+	SetValidators { era: EraIndex, validators: Vec<AccountId> },
+}
+
+/// Sends the set as an unpaid `Transact` with Asset Hub's location as XCM origin.
+pub struct ValidatorSetToSystemChains;
+
+impl ValidatorSetToSystemChains {
+	pub fn encoded_call(era: EraIndex, validators: &[AccountId]) -> Vec<u8> {
+		ReceivingChainPallets::ValidatorCollators(ValidatorCollatorsCalls::SetValidators {
+			era,
+			validators: validators.to_vec(),
+		})
+		.encode()
+	}
+}
+
+impl pallet_validator_set_announcer::SendValidatorSet<AccountId> for ValidatorSetToSystemChains {
+	type Destination = ParaId;
+
+	fn send(destination: &ParaId, era: EraIndex, validators: &[AccountId]) -> Result<(), ()> {
+		let location = Location::new(1, Parachain((*destination).into()));
+		send_xcm::<xcm_config::XcmRouter>(
+			location,
+			rc_client::build_transact_xcm(Self::encoded_call(era, validators), OriginKind::Xcm),
+		)
+		.map(|_| ())
+		.map_err(|error| {
+			log::warn!(
+				target: "runtime::validator-set-announcer",
+				"failed to send the validator set of era {era} to {destination:?}: {error:?}",
+			);
+		})
+	}
+
+	#[cfg(feature = "std")]
+	fn max_message_size(_: &ParaId) -> Option<usize> {
+		Some(<<Runtime as pallet_message_queue::Config>::HeapSize as frame_support::traits::Get<
+			u32,
+		>>::get() as usize)
+	}
+
+	#[cfg(feature = "runtime-benchmarks")]
+	fn ensure_successful_send(destination: &ParaId) {
+		ParachainSystem::open_outbound_hrmp_channel_for_benchmarks_or_tests(*destination)
+	}
+}
+
+/// Accepts the sibling parachain origin of one of `Reporters`.
+pub struct EnsureReportingSiblings<Reporters>(core::marker::PhantomData<Reporters>);
+impl<Reporters: Get<Vec<ParaId>>> EnsureOrigin<RuntimeOrigin>
+	for EnsureReportingSiblings<Reporters>
+{
+	type Success = ParaId;
+
+	fn try_origin(o: RuntimeOrigin) -> Result<ParaId, RuntimeOrigin> {
+		match o.clone().into() {
+			Ok(cumulus_pallet_xcm::Origin::SiblingParachain(id))
+				if Reporters::get().contains(&id) =>
+				Ok(id),
+			_ => Err(o),
+		}
+	}
+
+	#[cfg(feature = "runtime-benchmarks")]
+	fn try_successful_origin() -> Result<RuntimeOrigin, ()> {
+		let id = Reporters::get().first().copied().ok_or(())?;
+		Ok(cumulus_pallet_xcm::Origin::SiblingParachain(id).into())
+	}
+}
+
+pub struct CreditBlocksLocally;
+impl pallet_validator_collators::ReportAuthoredBlocks<AccountId> for CreditBlocksLocally {
+	fn report(blocks: &[(AccountId, u32)]) -> Result<(), ()> {
+		StakingPointsConverter::credit_authored_blocks(
+			ParachainInfo::parachain_id(),
+			blocks.iter().cloned(),
+		);
+		Ok(())
+	}
+
+	#[cfg(feature = "runtime-benchmarks")]
+	fn ensure_successful_report(blocks: &[(AccountId, u32)]) {
+		pallet_staking_async_points_converter::PointsPerService::<Runtime>::insert(
+			ParachainInfo::parachain_id(),
+			sp_staking::ServiceKind::Collation,
+			1,
+		);
+		let era = pallet_staking_async::ActiveEra::<Runtime>::get()
+			.map(|active| active.index)
+			.unwrap_or_else(|| {
+				pallet_staking_async::ActiveEra::<Runtime>::put(
+					pallet_staking_async::ActiveEraInfo { index: 1, start: Some(0) },
+				);
+				1
+			});
+		for (who, _) in blocks {
+			Staking::add_era_stakers(
+				era,
+				who.clone(),
+				sp_staking::Exposure { total: 1, own: 1, others: vec![] },
+			);
+			pallet_staking_async::ErasValidatorIncentiveWeight::<Runtime>::insert(era, who, 1);
+		}
+	}
 }
 
 #[derive(Encode, Decode)]
@@ -1006,11 +1144,21 @@ mod tests {
 
 		#[test]
 		fn session_report() {
-			use crate::{AccountId, Runtime};
+			use crate::{dynamic_params::validator_collation, AccountId, Runtime};
 			use frame_support::{dispatch::GetDispatchInfo, traits::Get};
 			use pallet_staking_async_rc_client as rc_client;
 
 			sp_io::TestExternalities::new_empty().execute_with(|| {
+				// Validator collation on adds the announcement to the era-start hook.
+				frame_support::assert_ok!(crate::Parameters::set_parameter(
+					crate::RuntimeOrigin::root(),
+					crate::RuntimeParameters::ValidatorCollation(
+						validator_collation::Parameters::Enabled(
+							validator_collation::Enabled,
+							Some(true),
+						),
+					),
+				));
 				// this benchmark is a function of current active validator count
 				pallet_staking_async::ValidatorCount::<Runtime>::put(600);
 				let hefty_report = rc_client::SessionReport {
@@ -1146,10 +1294,10 @@ mod tests {
 		}
 
 		#[test]
-		fn session_key_deposit_at_most_61_dot() {
+		fn session_key_deposit_at_most_81_dot() {
 			assert!(
 				<<Runtime as pallet_staking_async_rc_client::Config>::KeyDeposit as Get<u128>>::get(
-				) <= 61 * UNITS
+				) <= 81 * UNITS
 			);
 			assert!(
 				<<Runtime as pallet_staking_async_rc_client::Config>::KeyDeposit as Get<u128>>::get(
