@@ -66,10 +66,13 @@ pub mod pallet_custom_origins {
 		WhitelistedCaller,
 		/// Origin for signaling that the network wishes for some change.
 		WishForChange,
-		/// Origin for technical maintenance of operational values across system pallets: quotas,
-		/// allowances, limits, durations and anti-spam fees, and similar settings whose change
-		/// moves no funds, sets no monetary or market policy and does not change who controls
-		/// what.
+		/// Origin for technical maintenance of operational values across system pallets and
+		/// system contracts: quotas, allowances, limits, durations and anti-spam fees, and similar
+		/// settings whose change moves no funds, sets no monetary or market policy and does not
+		/// change who controls what.
+		///
+		/// A system contract value qualifies only when its change is a bounded adjustment that
+		/// causes no disruption to users.
 		TechnicalMaintenance,
 		/// Origin for guarding the monetary mechanisms around Prosperity: PSM, coinage and related
 		/// financial parameters.
