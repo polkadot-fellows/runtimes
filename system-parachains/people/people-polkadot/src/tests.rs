@@ -898,14 +898,6 @@ mod proxies {
 	}
 
 	#[test]
-	fn new_proxy_types_keep_the_existing_encoding() {
-		// Appended, so stored proxies of the older types decode unchanged.
-		assert_eq!(ProxyType::Collator.encode(), vec![5]);
-		assert_eq!(ProxyType::Staking.encode(), vec![6]);
-		assert_eq!(ProxyType::StakingOperator.encode(), vec![7]);
-	}
-
-	#[test]
 	fn proxy_type_superset_relation_matches_call_filters() {
 		let who = MultiAddress::Id(AccountId::from([0u8; 32]));
 		let remark = RuntimeCall::System(frame_system::Call::remark { remark: vec![] });

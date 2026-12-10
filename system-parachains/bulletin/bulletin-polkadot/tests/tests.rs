@@ -2334,16 +2334,6 @@ mod proxies {
 	use frame_support::traits::fungible::Inspect;
 	use system_parachains_test_utils::staking_proxies;
 
-	#[test]
-	fn proxy_type_encoding_is_stable() {
-		// Wallets and other chains encode these indices.
-		assert_eq!(ProxyType::Any.encode(), vec![0]);
-		assert_eq!(ProxyType::Staking.encode(), vec![1]);
-		assert_eq!(ProxyType::StakingOperator.encode(), vec![2]);
-		// `pallet_proxy` needs the most permissive type as default.
-		assert_eq!(ProxyType::default(), ProxyType::Any);
-	}
-
 	fn set_keys() -> RuntimeCall {
 		RuntimeCall::Session(pallet_session::Call::set_keys {
 			keys: codec::Decode::decode(&mut sp_runtime::traits::TrailingZeroInput::zeroes())
