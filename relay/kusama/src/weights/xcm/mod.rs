@@ -110,7 +110,9 @@ impl<RuntimeCall> XcmWeightInfo<RuntimeCall> for KusamaXcmWeight<RuntimeCall> {
 		assets.weigh_assets(XcmBalancesWeight::<Runtime>::transfer_asset())
 	}
 	fn transfer_reserve_asset(assets: &Assets, _dest: &Location, _xcm: &Xcm<()>) -> Weight {
-		assets.weigh_assets(XcmBalancesWeight::<Runtime>::transfer_reserve_asset())
+		let weight = XcmBalancesWeight::<Runtime>::transfer_reserve_asset();
+		// Charged for at least one asset, so that the instruction is never free.
+		assets.weigh_assets(weight).max(weight)
 	}
 	fn transact(
 		_origin_kind: &OriginKind,
@@ -149,7 +151,9 @@ impl<RuntimeCall> XcmWeightInfo<RuntimeCall> for KusamaXcmWeight<RuntimeCall> {
 		assets.weigh_assets(XcmBalancesWeight::<Runtime>::deposit_asset())
 	}
 	fn deposit_reserve_asset(assets: &AssetFilter, _dest: &Location, _xcm: &Xcm<()>) -> Weight {
-		assets.weigh_assets(XcmBalancesWeight::<Runtime>::deposit_reserve_asset())
+		let weight = XcmBalancesWeight::<Runtime>::deposit_reserve_asset();
+		// Charged for at least one asset, so that the instruction is never free.
+		assets.weigh_assets(weight).max(weight)
 	}
 	fn exchange_asset(_give: &AssetFilter, _receive: &Assets, _maximal: &bool) -> Weight {
 		// Kusama does not currently support exchange asset operations
@@ -160,10 +164,14 @@ impl<RuntimeCall> XcmWeightInfo<RuntimeCall> for KusamaXcmWeight<RuntimeCall> {
 		_reserve: &Location,
 		_xcm: &Xcm<()>,
 	) -> Weight {
-		assets.weigh_assets(XcmBalancesWeight::<Runtime>::initiate_reserve_withdraw())
+		let weight = XcmBalancesWeight::<Runtime>::initiate_reserve_withdraw();
+		// Charged for at least one asset, so that the instruction is never free.
+		assets.weigh_assets(weight).max(weight)
 	}
 	fn initiate_teleport(assets: &AssetFilter, _dest: &Location, _xcm: &Xcm<()>) -> Weight {
-		assets.weigh_assets(XcmBalancesWeight::<Runtime>::initiate_teleport())
+		let weight = XcmBalancesWeight::<Runtime>::initiate_teleport();
+		// Charged for at least one asset, so that the instruction is never free.
+		assets.weigh_assets(weight).max(weight)
 	}
 	fn report_holding(_response_info: &QueryResponseInfo, _assets: &AssetFilter) -> Weight {
 		XcmGeneric::<Runtime>::report_holding()
