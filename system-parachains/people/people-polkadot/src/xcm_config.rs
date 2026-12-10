@@ -26,7 +26,10 @@ use frame_support::{
 	parameter_types,
 	traits::{
 		fungible::HoldConsideration,
-		tokens::imbalance::{ResolveAssetTo, ResolveTo},
+		tokens::{
+			imbalance::{ResolveAssetTo, ResolveTo},
+			ConversionToAssetBalance,
+		},
 		ConstU32, Contains, Equals, Everything, LinearStoragePrice, Nothing,
 	},
 };
@@ -56,7 +59,10 @@ use xcm_builder::{
 	TrailingSetTopicAsId, UsingComponents, WeightInfoBounds, WithComputedOrigin, WithUniqueTopic,
 	XcmFeeManagerFromComponents,
 };
-use xcm_executor::{traits::ConvertLocation, XcmExecutor};
+use xcm_executor::{
+	traits::{AssetExchange, ConvertLocation},
+	AssetsInHolding, XcmExecutor,
+};
 
 pub use system_parachains_constants::polkadot::locations::{
 	AssetHubLocation, AssetHubPlurality, RelayChainLocation,
@@ -309,6 +315,60 @@ pub type Traders = (
 	AssetRateTrader,
 );
 
+/// Lets delivery fees, which are priced in DOT, be paid in any asset governance registered a rate
+/// for in `pallet-asset-rate`, at that rate.
+///
+/// Like [`AssetRateTrader`], the fee is taken in kind instead of being swapped: `exchange_asset`
+/// hands the given asset back as is once it covers the rated price of the wanted DOT, and the
+/// `FeeManager` deposits it into [`RelayTreasuryPalletAccount`]. So only minimal exchanges are
+/// supported, and an `ExchangeAsset` instruction routed here leaves the holding unchanged.
+pub struct AssetRateFeeExchanger;
+
+impl AssetRateFeeExchanger {
+	/// The amount of the rated `asset` that is worth `dot`.
+	fn rated_price(asset: &AssetId, dot: &Asset) -> Option<u128> {
+		let relay_location = RelayLocation::get();
+		let Asset { id: AssetId(dot_id), fun: Fungible(amount) } = dot else { return None };
+		if *dot_id != relay_location || asset.0 == relay_location {
+			return None;
+		}
+		AssetRate::to_asset_balance(*amount, asset.0.clone()).ok()
+	}
+}
+
+impl AssetExchange for AssetRateFeeExchanger {
+	fn exchange_asset(
+		_origin: Option<&Location>,
+		give: AssetsInHolding,
+		want: &Assets,
+		maximal: bool,
+	) -> Result<AssetsInHolding, AssetsInHolding> {
+		let covers_price = !maximal &&
+			give.len() == 1 &&
+			match (give.fungible_assets_iter().next(), want.inner().as_slice()) {
+				(Some(Asset { id, fun: Fungible(given) }), [wanted]) =>
+					Self::rated_price(&id, wanted).is_some_and(|price| given >= price),
+				_ => false,
+			};
+		if covers_price {
+			Ok(give)
+		} else {
+			Err(give)
+		}
+	}
+
+	fn quote_exchange_price(give: &Assets, want: &Assets, maximal: bool) -> Option<Assets> {
+		let (rated, dot) = match (give.inner().as_slice(), want.inner().as_slice(), maximal) {
+			// How much of the rated asset buys the wanted DOT.
+			([rated], [dot], false) => (rated, dot),
+			// How much of the rated asset the given DOT is worth.
+			([dot], [rated], true) => (rated, dot),
+			_ => return None,
+		};
+		Self::rated_price(&rated.id, dot).map(|price| (rated.id.clone(), price).into())
+	}
+}
+
 /// Reserve transfers this chain accepts:
 ///
 /// - HOLLAR from Hydration, which issues it; and
@@ -344,11 +404,10 @@ impl xcm_executor::Config for XcmConfig {
 	type PalletInstancesInfo = AllPalletsWithSystem;
 	type MaxAssetsIntoHolding = MaxAssetsIntoHolding;
 	type AssetLocker = ();
-	// TODO: Will need for delivery fees.
-	type AssetExchanger = ();
+	type AssetExchanger = AssetRateFeeExchanger;
 	type FeeManager = XcmFeeManagerFromComponents<
 		WaivedLocations,
-		SendXcmFeeToAccount<FungibleTransactor, RelayTreasuryPalletAccount>,
+		SendXcmFeeToAccount<AssetTransactors, RelayTreasuryPalletAccount>,
 	>;
 	type MessageExporter = ();
 	type UniversalAliases = Nothing;

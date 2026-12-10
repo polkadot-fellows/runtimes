@@ -199,6 +199,103 @@ fn xcm_execution_fees_can_be_paid_in_any_asset_with_a_registered_rate() {
 	});
 }
 
+/// XCM delivery fees, priced in DOT, can be paid in any asset governance registered a rate for, at
+/// that rate. The fee is taken in kind and deposited into the relay treasury's account.
+#[test]
+fn xcm_delivery_fees_can_be_paid_in_any_asset_with_a_registered_rate() {
+	use crate::{
+		xcm_config::{RelayLocation, RelayTreasuryPalletAccount, XcmConfig},
+		AssetRate, Assets as AssetsPallet, ParachainSystem, PolkadotXcm,
+	};
+	use cumulus_primitives_core::UpwardMessageSender;
+	use frame_support::traits::fungibles::Mutate;
+	use parachains_runtimes_test_utils::ExtBuilder;
+	use sp_runtime::FixedU128;
+	use xcm_runtime_apis::fees::{
+		runtime_decl_for_xcm_payment_api::XcmPaymentApi, Error as XcmPaymentApiError,
+	};
+
+	// An asset worth 4 DOT apiece, and one governance never registered a rate for.
+	let rated = Location::new(1, [Parachain(1000), PalletInstance(50), GeneralIndex(1337)]);
+	let unrated = Location::new(1, [Parachain(1000), PalletInstance(50), GeneralIndex(1984)]);
+	let alice = AccountId::from(ALICE);
+	let amount = 100_000_000_000u128;
+
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		<ParachainSystem as UpwardMessageSender>::ensure_successful_delivery();
+		assert_ok!(PolkadotXcm::force_default_xcm_version(
+			RuntimeOrigin::root(),
+			Some(XCM_VERSION)
+		));
+		assert_ok!(AssetsPallet::force_create(
+			RuntimeOrigin::root(),
+			rated.clone(),
+			alice.clone().into(),
+			true,
+			1,
+		));
+		assert_ok!(AssetRate::create(
+			RuntimeOrigin::root(),
+			Box::new(rated.clone()),
+			FixedU128::from_u32(4)
+		));
+
+		// The runtime API quotes delivery fees in DOT converted at the registered rate.
+		let message = VersionedXcm::from(Xcm::<()>(vec![ClearOrigin]));
+		let quote = |asset: &Location| {
+			Runtime::query_delivery_fees(
+				Parent.into(),
+				message.clone(),
+				AssetId(asset.clone()).into(),
+			)
+		};
+		let dot_fee = match Assets::try_from(quote(&RelayLocation::get()).unwrap())
+			.unwrap()
+			.inner()
+			.as_slice()
+		{
+			[Asset { fun: Fungible(fee), .. }] => *fee,
+			other => panic!("unexpected DOT delivery fee: {other:?}"),
+		};
+		assert!(dot_fee > 0);
+		assert_eq!(
+			quote(&rated).unwrap(),
+			VersionedAssets::from(Assets::from((rated.clone(), dot_fee / 4))),
+		);
+		assert_eq!(quote(&unrated), Err(XcmPaymentApiError::AssetNotFound));
+
+		// Alice holds no DOT, so the delivery fee of the report can only be paid in the asset.
+		assert_ok!(AssetsPallet::mint_into(rated.clone(), &alice, amount));
+		let treasury = RelayTreasuryPalletAccount::get();
+		let xcm = Xcm::<RuntimeCall>(vec![
+			WithdrawAsset((rated.clone(), amount).into()),
+			PayFees { asset: (rated.clone(), amount).into() },
+			ReportHolding {
+				response_info: QueryResponseInfo {
+					destination: Parent.into(),
+					query_id: 0,
+					max_weight: Weight::zero(),
+				},
+				assets: Wild(All),
+			},
+			DepositAsset { assets: Wild(All), beneficiary: alice.clone().into() },
+		]);
+		let mut hash = xcm.using_encoded(sp_io::hashing::blake2_256);
+		let outcome = xcm_executor::XcmExecutor::<XcmConfig>::prepare_and_execute(
+			Location::new(0, [AccountId32 { network: None, id: ALICE }]),
+			xcm,
+			&mut hash,
+			Weight::MAX,
+			Weight::MAX,
+		);
+		assert!(matches!(outcome, Outcome::Complete { .. }), "unexpected outcome: {outcome:?}");
+
+		assert!(AssetsPallet::balance(rated.clone(), &treasury) > 0);
+		assert!(AssetsPallet::balance(rated, &alice) < amount);
+		assert_eq!(Balances::free_balance(&treasury), 0);
+	});
+}
+
 #[test]
 fn governance_authorize_upgrade_works() {
 	use polkadot_runtime_constants::system_parachain::COLLECTIVES_ID;
