@@ -7,12 +7,10 @@ The Relay Chain, the Coretime chain and Asset Hub are loaded from `try-runtime` 
 network state. Blocks are produced by calling hooks directly and DMP/UMP messages are shuttled
 between the chains by hand (no nodes or networking).
 
-## The `ahm-v2` feature
+## Runtime builds
 
-The migrator pallets are wired into the runtimes behind each runtime's `ahm-v2` feature, which
-this crate enables on the runtimes it selects. The runtimes gate them on
-`all(feature = "ahm-v2", not(feature = "on-chain-release-build"))`, so a release build drops the
-pallets even when `ahm-v2` is on.
+The Polkadot and Kusama relay and Coretime runtimes include the migrator pallets in every build,
+including `on-chain-release-build`.
 
 ## CI
 

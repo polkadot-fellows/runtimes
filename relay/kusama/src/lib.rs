@@ -137,8 +137,6 @@ pub const LOG_TARGET: &str = "runtime::kusama";
 // Genesis preset configurations.
 pub mod genesis_config_presets;
 
-// AHM v2 migration wiring. Kept out of the on-chain build.
-#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 mod ahm_v2;
 
 // Weights used in the runtime.
@@ -248,10 +246,7 @@ parameter_types! {
 
 impl frame_system::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
-	#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 	type BaseCallFilter = frame_support::traits::InsideBoth<PostAhmFilter, Rc2Migrator>;
-	#[cfg(not(all(feature = "ahm-v2", not(feature = "on-chain-release-build"))))]
-	type BaseCallFilter = PostAhmFilter;
 	type BlockWeights = BlockWeights;
 	type BlockLength = RuntimeBlockLength;
 	type RuntimeOrigin = RuntimeOrigin;
@@ -1105,7 +1100,6 @@ where
 			frame_system::CheckWeight::<Runtime>::new(),
 			pallet_transaction_payment::ChargeTransactionPayment::<Runtime>::from(tip),
 			frame_metadata_hash_extension::CheckMetadataHash::new(false),
-			#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 			pallet_rc2_migrator::DenySignedOnceMigrationStarts::<Runtime>::new(),
 		);
 		let raw_payload = SignedPayload::new(call, tx_ext)
@@ -2003,7 +1997,6 @@ construct_runtime! {
 		RcMigrator: pallet_rc_migrator = 255,
 		// AHM v2 migrator. Below `MessageQueue` for the same reason as `RcMigrator`: its
 		// `on_initialize` has to see the block's inbound messages.
-		#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 		Rc2Migrator: pallet_rc2_migrator = 254,
 	}
 }
@@ -2027,8 +2020,8 @@ pub type Block = generic::Block<Header, UncheckedExtrinsic>;
 pub type SignedBlock = generic::SignedBlock<Block>;
 /// `BlockId` type as expected by this runtime.
 pub type BlockId = generic::BlockId<Block>;
-/// The transaction extensions used without AHM v2.
-#[cfg(any(test, not(feature = "ahm-v2"), feature = "on-chain-release-build"))]
+/// Pre-migration extensions used by the transaction compatibility test.
+#[cfg(test)]
 type RegularTxExtension = (
 	frame_system::AuthorizeCall<Runtime>,
 	frame_system::CheckNonZeroSender<Runtime>,
@@ -2041,12 +2034,7 @@ type RegularTxExtension = (
 	pallet_transaction_payment::ChargeTransactionPayment<Runtime>,
 	frame_metadata_hash_extension::CheckMetadataHash<Runtime>,
 );
-/// The transaction extensions for this runtime.
-#[cfg(not(all(feature = "ahm-v2", not(feature = "on-chain-release-build"))))]
-pub type TxExtension = RegularTxExtension;
-/// The `TransactionExtension` to the basic transaction logic. Once the AHM v2 migration starts,
-/// the last one refuses signed transactions before they pay a fee.
-#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
+/// The last extension rejects signed transactions before they pay a fee once AHM v2 starts.
 pub type TxExtension = (
 	frame_system::AuthorizeCall<Runtime>,
 	frame_system::CheckNonZeroSender<Runtime>,
