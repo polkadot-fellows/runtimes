@@ -68,6 +68,7 @@ pub mod bridge_to_ethereum_config;
 pub mod genesis_config_presets;
 pub mod governance;
 pub mod individuality;
+pub mod kill_switch;
 pub mod migrations;
 mod psm;
 #[cfg(all(test, feature = "try-runtime"))]
@@ -130,8 +131,8 @@ use frame_support::{
 		fungibles,
 		tokens::imbalance::{ResolveAssetTo, ResolveTo},
 		AsEnsureOriginWithArg, ConstBool, ConstU32, ConstU64, ConstU8, ConstantStoragePrice,
-		Contains, EitherOf, EitherOfDiverse, Equals, InstanceFilter, LinearStoragePrice,
-		NeverEnsureOrigin, PrivilegeCmp, TransformOrigin, WithdrawReasons,
+		Contains, EitherOf, EitherOfDiverse, Equals, InsideBoth, InstanceFilter,
+		LinearStoragePrice, NeverEnsureOrigin, PrivilegeCmp, TransformOrigin, WithdrawReasons,
 	},
 	weights::{ConstantMultiplier, Weight},
 	PalletId,
@@ -277,7 +278,7 @@ impl Contains<RuntimeCall> for AllExceptReapStash {
 
 // Configure FRAME pallets to include in runtime.
 impl frame_system::Config for Runtime {
-	type BaseCallFilter = AllExceptReapStash;
+	type BaseCallFilter = InsideBoth<AllExceptReapStash, TxPause>;
 	type BlockWeights = RuntimeBlockWeights;
 	type BlockLength = RuntimeBlockLength;
 	type AccountId = AccountId;
@@ -1504,6 +1505,11 @@ impl frame_support::traits::EnsureOriginWithArg<RuntimeOrigin, RuntimeParameters
 			.map(|_| ()),
 			ValidatorCollation(_) =>
 				CollatorSelectionUpdateOrigin::ensure_origin(origin.clone()).map(|_| ()),
+			// Root only. Otherwise a track could make its own pauses longer, or its cooldown
+			// shorter.
+			RuntimeParametersKey::KillSwitch(_) =>
+				<EnsureRoot<AccountId> as EnsureOrigin<_>>::ensure_origin(origin.clone())
+					.map(|_| ()),
 			// technical params, can be controlled by the fellowship voice.
 			Scheduler(_) | MessageQueue(_) => EitherOfDiverse::<
 				EnsureRoot<AccountId>,
@@ -1658,6 +1664,30 @@ pub mod dynamic_params {
 		/// Off, no set is stored or sent.
 		#[codec(index = 0)]
 		pub static Enabled: bool = false;
+	}
+
+	/// How long each kill switch level can pause for, in relay chain blocks. Zero turns a level
+	/// off. See [`crate::kill_switch`].
+	#[dynamic_pallet_params]
+	#[codec(index = 5)]
+	pub mod kill_switch {
+		/// The Fellowship's bots. Long enough for five fellows to show up.
+		#[codec(index = 0)]
+		pub static BotPauseDuration: BlockNumber = RC_HOURS;
+		/// The Fellowship's first fast track, about 15% of rank 3+.
+		#[codec(index = 1)]
+		pub static FastPauseDuration: BlockNumber = 12 * RC_HOURS;
+		/// The Fellowship's second fast track, about 45% of rank 3+. Long enough to get a
+		/// normal Fellowship referendum through.
+		#[codec(index = 2)]
+		pub static WidePauseDuration: BlockNumber = 2 * RC_DAYS;
+		/// The full Fellowship.
+		#[codec(index = 3)]
+		pub static FellowshipPauseDuration: BlockNumber = 7 * RC_DAYS;
+		/// How long a target whose pause ran out can only be paused by a higher level than the
+		/// pause reached.
+		#[codec(index = 4)]
+		pub static Cooldown: BlockNumber = 7 * RC_DAYS;
 	}
 }
 
@@ -1950,6 +1980,10 @@ construct_runtime!(
 		NetworkSuffix: indiv_pallet_network_suffix = 154,
 		PgasAllowance: pallet_pgas_allowance = 252,
 
+		// Emergency pauses
+		TxPause: pallet_tx_pause = 101,
+		KillSwitch: pallet_kill_switch = 102,
+
 		// Asset Hub Migration in the 250s
 		AhOps: pallet_ah_ops = 254,
 	}
@@ -2179,6 +2213,7 @@ mod benches {
 		[pallet_asset_conversion, AssetConversion]
 		[pallet_asset_conversion_tx_payment, AssetTxPayment]
 		[pallet_psm, Psm]
+		[pallet_kill_switch, KillSwitch]
 		[pallet_balances, Balances]
 		[pallet_indices, Indices]
 		[pallet_message_queue, MessageQueue]
