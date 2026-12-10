@@ -192,7 +192,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 	spec_name: Cow::Borrowed("bridge-hub-polkadot"),
 	impl_name: Cow::Borrowed("bridge-hub-polkadot"),
 	authoring_version: 1,
-	spec_version: 2_007_001,
+	spec_version: 2_007_002,
 	impl_version: 0,
 	apis: RUNTIME_API_VERSIONS,
 	transaction_version: 4,
@@ -801,6 +801,23 @@ mod benches {
 			System::assert_last_event(
 				cumulus_pallet_parachain_system::Event::<Runtime>::ValidationFunctionStored.into(),
 			);
+		}
+
+		fn batch_call(mut calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
+			// Decoding an extrinsic may allocate at most `DEFAULT_MAX_CALL_SIZE` (16 MiB), and each
+			// call in a batch counts for `size_of::<RuntimeCall>()`. `RuntimeCall` is large on this
+			// runtime, so the batch of short calls that the benchmark asks for goes over that limit
+			// and does not decode. Keep the calls that fit in 1 MiB less than the limit and replace
+			// the rest with one remark that holds as many bytes as they encoded to. The remark is
+			// cheap to decode, so the measured weight per byte is lower than that of short calls
+			// alone.
+			const MAX_CALLS_SIZE: usize = generic::DEFAULT_MAX_CALL_SIZE - 1024 * 1024;
+			let max_calls = MAX_CALLS_SIZE / core::mem::size_of::<RuntimeCall>();
+			if calls.len() > max_calls {
+				let padding = calls.split_off(max_calls).iter().map(Encode::encoded_size).sum();
+				calls.push(frame_system::Call::remark { remark: alloc::vec![0u8; padding] }.into());
+			}
+			Some(RuntimeCall::Utility(pallet_utility::Call::batch { calls }))
 		}
 	}
 
