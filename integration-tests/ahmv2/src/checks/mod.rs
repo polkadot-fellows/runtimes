@@ -26,7 +26,12 @@
 
 pub mod accounts;
 pub mod asset_traps;
+pub mod dust;
+pub mod issuance;
+pub mod proxies;
 pub mod session;
+pub mod sweep;
+pub mod ti_correction;
 
 use crate::mock::Para;
 use frame_support::hypothetically;

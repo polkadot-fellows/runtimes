@@ -22,9 +22,9 @@ jobs:
         id: fellows
       - name: Generate a token
         id: merge_token
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ secrets.MERGE_APP_ID }}
+          client-id: ${{ secrets.MERGE_APP_ID }}
           private-key: ${{ secrets.MERGE_APP_KEY }}
       - name: Set auto merge
         uses: paritytech/auto-merge-bot@v1.1.0

@@ -16,14 +16,19 @@
 
 use crate::{
 	mock::*, xcm_config::NothingOnceDataMigrationStarts, AssetTrap, AssetTrapRejection, AssetTraps,
-	BlockLimits, CtMigratorCall, CtRuntimeCall, Error, Event, Manager, MigratedBalances,
-	MigrationPhase, Paused, RcMigratedBalance, RcMigrationStage, TakenAssetTraps,
+	BlockLimits, CtMigratorCall, CtRuntimeCall, Error, Event, Manager, MaxTiCorrection,
+	MigratedBalances, MigrationPhase, Paused, RcMigratedBalance, RcMigrationStage, TakenAssetTraps,
 };
-use codec::Encode;
+use codec::{Encode, MaxEncodedLen};
 use frame_support::{
 	assert_noop, assert_ok,
 	traits::{ContainsPair, Everything},
 };
+use migrator_types::{
+	PortableAccount, PortableHold, PortableHoldReason, PortableProxy, PortableProxyDelegate,
+	PortableProxyType,
+};
+use runtime_parachains::configuration;
 use sp_core::H256;
 use sp_runtime::{traits::Dispatchable, DispatchError::BadOrigin};
 use xcm::prelude::*;
@@ -45,7 +50,7 @@ fn data_stages() -> Vec<Stage> {
 		Stage::AccountsOngoing { last_key: None },
 		Stage::AccountsDone,
 		Stage::ProxyInit,
-		Stage::ProxyOngoing { last_key: None },
+		Stage::ProxyOngoing,
 		Stage::ProxyDone,
 		Stage::RegistrarInit,
 		Stage::RegistrarOngoing { last_key: None },
@@ -113,12 +118,24 @@ fn the_admin_origin_or_the_manager_schedules_and_only_into_the_future() {
 	new_test_ext().execute_with(|| {
 		// WHEN a signed account with no appointment tries to schedule. THEN it is refused.
 		assert_noop!(
-			Rc2Migrator::schedule_migration(RuntimeOrigin::signed(ALICE), 10, WARM_UP, COOL_OFF),
+			Rc2Migrator::schedule_migration(
+				RuntimeOrigin::signed(ALICE),
+				10,
+				WARM_UP,
+				COOL_OFF,
+				MAX_TI_CORRECTION
+			),
 			BadOrigin
 		);
 		// Being the Coretime chain confers no scheduling power either.
 		assert_noop!(
-			Rc2Migrator::schedule_migration(RuntimeOrigin::signed(CORETIME), 10, WARM_UP, COOL_OFF),
+			Rc2Migrator::schedule_migration(
+				RuntimeOrigin::signed(CORETIME),
+				10,
+				WARM_UP,
+				COOL_OFF,
+				MAX_TI_CORRECTION
+			),
 			BadOrigin
 		);
 
@@ -126,11 +143,23 @@ fn the_admin_origin_or_the_manager_schedules_and_only_into_the_future() {
 		// past would begin the migration on the very next block.
 		let now = now_ms();
 		assert_noop!(
-			Rc2Migrator::schedule_migration(RuntimeOrigin::root(), now, WARM_UP, COOL_OFF),
+			Rc2Migrator::schedule_migration(
+				RuntimeOrigin::root(),
+				now,
+				WARM_UP,
+				COOL_OFF,
+				MAX_TI_CORRECTION
+			),
 			Error::<Test>::StartInPast
 		);
 		assert_noop!(
-			Rc2Migrator::schedule_migration(RuntimeOrigin::root(), now - 1, WARM_UP, COOL_OFF),
+			Rc2Migrator::schedule_migration(
+				RuntimeOrigin::root(),
+				now - 1,
+				WARM_UP,
+				COOL_OFF,
+				MAX_TI_CORRECTION
+			),
 			Error::<Test>::StartInPast
 		);
 
@@ -140,9 +169,11 @@ fn the_admin_origin_or_the_manager_schedules_and_only_into_the_future() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 		assert_stage(Stage::Scheduled { start });
+		assert_eq!(MaxTiCorrection::<Test>::get(), MAX_TI_CORRECTION);
 
 		// WHEN root schedules again. THEN it is refused, so a second governance call cannot
 		// silently move a start date that is already committed.
@@ -151,7 +182,8 @@ fn the_admin_origin_or_the_manager_schedules_and_only_into_the_future() {
 				RuntimeOrigin::root(),
 				start + BLOCK_TIME_MS,
 				WARM_UP,
-				COOL_OFF
+				COOL_OFF,
+				MAX_TI_CORRECTION
 			),
 			Error::<Test>::AlreadyScheduled
 		);
@@ -163,7 +195,13 @@ fn the_admin_origin_or_the_manager_schedules_and_only_into_the_future() {
 
 		// WHEN the manager schedules the present moment. THEN it is refused like it is for root.
 		assert_noop!(
-			Rc2Migrator::schedule_migration(RuntimeOrigin::signed(ALICE), now, WARM_UP, COOL_OFF),
+			Rc2Migrator::schedule_migration(
+				RuntimeOrigin::signed(ALICE),
+				now,
+				WARM_UP,
+				COOL_OFF,
+				MAX_TI_CORRECTION
+			),
 			Error::<Test>::StartInPast
 		);
 
@@ -173,7 +211,8 @@ fn the_admin_origin_or_the_manager_schedules_and_only_into_the_future() {
 			RuntimeOrigin::signed(ALICE),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 		assert_stage(Stage::Scheduled { start });
 	});
@@ -199,7 +238,8 @@ fn the_manager_drives_the_migration_but_cannot_appoint_one() {
 			RuntimeOrigin::signed(ALICE),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 		assert_stage(Stage::Scheduled { start });
 		assert_ok!(Rc2Migrator::cancel_migration(RuntimeOrigin::signed(ALICE)));
@@ -249,7 +289,8 @@ fn a_scheduled_migration_can_be_cancelled_and_scheduled_again() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 
 		// WHEN a signed account cancels. THEN it is refused.
@@ -264,7 +305,8 @@ fn a_scheduled_migration_can_be_cancelled_and_scheduled_again() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 		assert_stage(Stage::Scheduled { start });
 
@@ -288,7 +330,8 @@ fn a_scheduled_migration_starts_once_the_clock_passes_it_and_not_before() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 
 		// WHEN the blocks before it pass. THEN nothing is sent and the stage holds: the relay
@@ -316,7 +359,8 @@ fn the_start_signal_is_the_message_the_coretime_chain_expects() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 
 		// WHEN the machine sends its start signal.
@@ -370,7 +414,8 @@ fn the_coretime_chain_or_the_operator_confirms_readiness() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 		run_blocks(2);
 		assert_stage(Stage::WaitingForCt);
@@ -456,7 +501,8 @@ fn a_failed_send_leaves_the_stage_alone_for_a_retry() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 		SendFails::set(true);
 
@@ -551,7 +597,8 @@ fn force_set_stage_needs_a_pause_and_the_admins_powers() {
 			RuntimeOrigin::root(),
 			now_ms() + BLOCK_TIME_MS,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 		run_blocks(2);
 		assert_stage(Stage::WaitingForCt);
@@ -611,7 +658,8 @@ fn a_running_migration_can_be_paused_and_resumed_where_it_stopped() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 		run_blocks(2);
 		assert_stage(Stage::WaitingForCt);
@@ -665,7 +713,8 @@ fn the_machine_runs_from_pending_to_done() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 
 		// WHEN the start passes.
@@ -734,7 +783,8 @@ fn the_scheduled_windows_are_the_ones_the_machine_holds_for() {
 			RuntimeOrigin::root(),
 			start,
 			short_warm_up,
-			short_cool_off
+			short_cool_off,
+			MAX_TI_CORRECTION
 		));
 
 		// WHEN the handshake completes. THEN the warm-up runs for the scheduled window.
@@ -764,7 +814,8 @@ fn the_warm_up_holds_for_its_period_and_can_be_halted() {
 			RuntimeOrigin::root(),
 			start,
 			WARM_UP,
-			COOL_OFF
+			COOL_OFF,
+			MAX_TI_CORRECTION
 		));
 		run_blocks(2);
 		assert_ok!(Rc2Migrator::ct_ready(RuntimeOrigin::signed(CORETIME)));
@@ -798,7 +849,7 @@ fn the_stage_predicates_say_what_their_consumers_need() {
 			Stage::AccountsOngoing { .. } |
 			Stage::AccountsDone |
 			Stage::ProxyInit |
-			Stage::ProxyOngoing { .. } |
+			Stage::ProxyOngoing |
 			Stage::ProxyDone |
 			Stage::RegistrarInit |
 			Stage::RegistrarOngoing { .. } |
@@ -825,7 +876,7 @@ fn the_stage_predicates_say_what_their_consumers_need() {
 		Stage::AccountsOngoing { last_key: None },
 		Stage::AccountsDone,
 		Stage::ProxyInit,
-		Stage::ProxyOngoing { last_key: None },
+		Stage::ProxyOngoing,
 		Stage::ProxyDone,
 		Stage::RegistrarInit,
 		Stage::RegistrarOngoing { last_key: None },
@@ -872,7 +923,7 @@ fn each_stage_allows_only_its_own_call_set() {
 				Stage::AccountsOngoing { .. } |
 				Stage::AccountsDone |
 				Stage::ProxyInit |
-				Stage::ProxyOngoing { .. } |
+				Stage::ProxyOngoing |
 				Stage::ProxyDone |
 				Stage::RegistrarInit |
 				Stage::RegistrarOngoing { .. } |
@@ -1178,6 +1229,7 @@ fn ah_deposits() -> Vec<(Location, u128)> {
 /// Take `traps`, each made `count` times, and put the machine at the payout with the ledger the
 /// accounts stage seeds.
 fn take_for_payout(traps: &[(AssetTrap, u32)]) {
+	fund(&ADMIN, 1_000);
 	set_stage(Stage::WaitingForAssetTraps);
 	for (trap, count) in traps {
 		make_trap(trap, *count);
@@ -1506,6 +1558,7 @@ fn an_xcm_v1_trap_is_taken_under_the_key_the_live_chain_keeps_it_under() {
 		}
 
 		// WHEN the payout runs. THEN they are paid like any other trap.
+		fund(&ADMIN, 1_000);
 		RcMigratedBalance::<Test>::put(MigratedBalances { kept: 1_000, ..Default::default() });
 		set_stage(Stage::PayAssetTraps);
 		run_blocks(1);
@@ -1544,5 +1597,149 @@ fn an_xcm_v1_trap_of_a_kind_v1_traps_do_not_have_is_rejected() {
 			);
 		}
 		assert!(TakenAssetTraps::<Test>::iter().next().is_none());
+	});
+}
+
+/// The largest batch `set_limits` admits fits a downward message and the soft limit, whichever
+/// stage sends it and with every item at its largest.
+#[test]
+fn the_largest_batches_fit_a_downward_message() {
+	new_test_ext().execute_with(|| {
+		// GIVEN an account and a proxy set at their encoded bound.
+		let who = AccountId::from([0xff; 32]);
+		let hold = PortableHold { reason: PortableHoldReason::RegistrarDeposit, amount: u128::MAX };
+		let account = PortableAccount {
+			who: who.clone(),
+			free: u128::MAX,
+			holds: vec![hold; 4].try_into().unwrap(),
+		};
+		let delegate = PortableProxyDelegate {
+			delegate: who.clone(),
+			proxy_type: PortableProxyType::ParaRegistration,
+			delay: u32::MAX,
+		};
+		let proxy = PortableProxy {
+			delegator: who.clone(),
+			delegates: vec![delegate; 32].try_into().unwrap(),
+		};
+		assert_eq!(account.encoded_size(), PortableAccount::<AccountId, u128>::max_encoded_len());
+		assert_eq!(proxy.encoded_size(), PortableProxy::<AccountId>::max_encoded_len());
+
+		// Polkadot's downward message size, one below the soft limit, and one far above it.
+		for dmp_size in [DMP_MESSAGE_SIZE, 40_000, 1024 * 1024] {
+			configuration::ActiveConfig::<Test>::mutate(|c| c.max_downward_message_size = dmp_size);
+			SentXcm::set(vec![]);
+
+			// WHEN each kind of batch leaves at the largest admitted size.
+			let max = Rc2Migrator::max_items_per_xcm() as usize;
+			assert_ok!(Rc2Migrator::send_accounts(vec![account.clone(); max]));
+			assert_ok!(Rc2Migrator::send_proxies(vec![proxy.clone(); max]));
+			assert_ok!(Rc2Migrator::send_teleport(vec![(who.clone(), u128::MAX); max]));
+
+			// THEN what each message carries beyond its items is within the envelope the bound
+			// assumes, and every message fits as the router encodes it.
+			let sizes: Vec<_> = sent()
+				.into_iter()
+				.map(|(_, xcm)| VersionedXcm::from(xcm).encoded_size())
+				.collect();
+			let envelope = Rc2Migrator::xcm_envelope() as usize;
+			assert!(sizes[0] - max * account.encoded_size() <= envelope);
+			assert!(sizes[1] - max * proxy.encoded_size() <= envelope);
+			let limit = dmp_size.min(BlockLimits::MAX_XCM_SIZE) as usize;
+			for (n, size) in sizes.iter().enumerate() {
+				assert!(*size <= limit, "message {n} is {size} bytes, above {limit}");
+			}
+		}
+	});
+}
+
+/// `amount` of every `OnDemandRevenueCleared` event so far.
+fn cleared_revenue_events() -> Vec<u128> {
+	System::events()
+		.into_iter()
+		.filter_map(|record| match record.event {
+			RuntimeEvent::Rc2Migrator(Event::OnDemandRevenueCleared { amount }) => Some(amount),
+			_ => None,
+		})
+		.collect()
+}
+
+#[test]
+fn the_accounts_stage_clears_unclaimed_on_demand_revenue() {
+	new_test_ext().execute_with(|| {
+		// GIVEN on-demand revenue the Coretime chain has not claimed, more than the pot holds.
+		fund(&ALICE, 500);
+		let pot = OnDemand::account_id();
+		fund(&pot, 10);
+		record_on_demand_revenue(vec![0, 30]);
+
+		// WHEN the accounts stage starts.
+		set_stage(Stage::AccountsInit);
+		run_blocks(1);
+
+		// THEN the record is cleared before `RcMigratedBalance` is set up, the pot is left for
+		// Sweep, and the issuance did not move.
+		assert_eq!(cleared_revenue_events(), vec![30]);
+		assert_eq!(OnDemand::claim_revenue_until(System::block_number() + 1), 0);
+		assert_eq!(free(&pot), 10);
+		assert_eq!(crate::RcMigratedBalance::<Test>::get().kept, 510);
+	});
+}
+
+/// Run the treasury's hook at block `n`, as the runtime does before this pallet's.
+fn treasury_hook_at(n: u64) {
+	System::set_block_number(n);
+	<Treasury as frame_support::traits::OnInitialize<u64>>::on_initialize(n);
+}
+
+#[test]
+fn the_treasury_stops_spending_once_the_accounts_stage_starts() {
+	new_test_ext().execute_with(|| {
+		// GIVEN a funded treasury whose spend periods burn a share of its pot.
+		let pot = TreasuryAccount::get();
+		fund(&pot, 1_000);
+		fund(&ALICE, 500);
+		treasury_hook_at(1);
+		// Left alone, the next spend period burns from the pot, and the issuance falls with it.
+		frame_support::hypothetically!({
+			treasury_hook_at(2_000);
+			assert!(free(&pot) < 1_000);
+			assert!(total_issuance() < 1_500);
+		});
+
+		// WHEN the accounts stage starts.
+		set_stage(Stage::AccountsInit);
+		run_blocks(1);
+
+		// THEN no spend period ever passes again: the pot and the issuance stay as they were.
+		for n in [2_000, 10_000, u32::MAX as u64] {
+			treasury_hook_at(n);
+		}
+		assert_eq!(free(&pot), 1_000);
+		assert_eq!(total_issuance(), 1_500);
+	});
+}
+
+#[test]
+#[should_panic(expected = "total issuance changed without this pallet recording it")]
+fn an_issuance_change_this_pallet_did_not_record_is_reported() {
+	new_test_ext().execute_with(|| {
+		// GIVEN `RcMigratedBalance` is set up.
+		fund(&ALICE, 500);
+		set_stage(Stage::AccountsInit);
+		run_blocks(1);
+
+		// WHEN something other than the migration burns balance.
+		<Balances as frame_support::traits::fungible::Mutate<AccountId>>::burn_from(
+			&ALICE,
+			1,
+			frame_support::traits::tokens::Preservation::Expendable,
+			frame_support::traits::tokens::Precision::Exact,
+			frame_support::traits::tokens::Fortitude::Polite,
+		)
+		.unwrap();
+
+		// THEN the next block reports it and triggers a debug assertion.
+		run_blocks(1);
 	});
 }

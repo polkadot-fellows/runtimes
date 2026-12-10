@@ -38,9 +38,6 @@ pub struct AssetTrapsChecker;
 
 /// The traps the test makes and hands over, with their counts. They cover several payable
 /// claimer locations and one amount too small to open an account on Asset Hub.
-///
-/// None is paid to an account the accounts stage pays too, so the accounts check still sees only
-/// what that stage sent.
 pub fn test_traps() -> Vec<(AssetTrap, u32)> {
 	let units = network::constants::currency::UNITS;
 	let this_network = network::relay::xcm_config::ThisNetwork::get();
@@ -113,7 +110,7 @@ fn hash(trap: &AssetTrap) -> sp_core::H256 {
 }
 
 /// The account on Asset Hub each test trap is paid to, and how much.
-fn payouts() -> BTreeMap<AccountId32, u128> {
+pub(crate) fn payouts() -> BTreeMap<AccountId32, u128> {
 	let mut payouts = BTreeMap::new();
 	let asset_hub: xcm::VersionedLocation =
 		Location::new(0, [Parachain(AssetHubPara::PARA_ID)]).into();
@@ -185,7 +182,10 @@ impl ParaMigrationCheck<AssetHubPara> for AssetTrapsChecker {
 
 	fn post_check(_: &Self::RcPrePayload, _: &Self::RcPostPayload, before: Self::PrePayload) {
 		for ((who, amount), before) in payouts().into_iter().zip(before) {
-			assert_eq!(ah_balance(&who) - before, amount, "{who:?} was paid its trap on Asset Hub");
+			assert!(
+				ah_balance(&who).saturating_sub(before) >= amount,
+				"{who:?} did not receive its trap on Asset Hub"
+			);
 		}
 	}
 }

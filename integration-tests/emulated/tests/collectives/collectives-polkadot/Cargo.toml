@@ -17,6 +17,7 @@ sp-runtime = { workspace = true, default-features = true }
 frame-support = { workspace = true, default-features = true }
 frame-system = { workspace = true, default-features = true }
 pallet-balances = { workspace = true, default-features = true }
+pallet-kill-switch = { workspace = true, default-features = true }
 pallet-asset-rate = { workspace = true, default-features = true }
 pallet-assets = { workspace = true, default-features = true }
 pallet-treasury = { workspace = true, default-features = true }
@@ -43,7 +44,6 @@ cumulus-pallet-parachain-system = { workspace = true, default-features = true }
 asset-hub-polkadot-runtime = { workspace = true }
 collectives-polkadot-runtime = { workspace = true }
 collectives-polkadot-runtime-constants = { workspace = true }
-integration-tests-helpers = { workspace = true }
 polkadot-runtime = { workspace = true }
 polkadot-runtime-constants = { workspace = true, default-features = true }
 polkadot-system-emulated-network = { workspace = true }
@@ -59,10 +59,10 @@ runtime-benchmarks = [
 	"emulated-integration-tests-common/runtime-benchmarks",
 	"frame-support/runtime-benchmarks",
 	"frame-system/runtime-benchmarks",
-	"integration-tests-helpers/runtime-benchmarks",
 	"pallet-asset-rate/runtime-benchmarks",
 	"pallet-assets/runtime-benchmarks",
 	"pallet-balances/runtime-benchmarks",
+	"pallet-kill-switch/runtime-benchmarks",
 	"pallet-message-queue/runtime-benchmarks",
 	"pallet-scheduler/runtime-benchmarks",
 	"pallet-treasury/runtime-benchmarks",

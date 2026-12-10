@@ -57,11 +57,11 @@ pub fn genesis() -> Storage {
 		session: people_polkadot_runtime::SessionConfig {
 			keys: collators::invulnerables()
 				.into_iter()
-				.map(|(acc, aura, _)| {
+				.map(|(acc, aura, authority_discovery)| {
 					(
-						acc.clone(),                                   // account id
-						acc,                                           // validator id
-						people_polkadot_runtime::SessionKeys { aura }, // session keys
+						acc.clone(), // account id
+						acc,         // validator id
+						people_polkadot_runtime::SessionKeys { aura, authority_discovery },
 					)
 				})
 				.collect(),

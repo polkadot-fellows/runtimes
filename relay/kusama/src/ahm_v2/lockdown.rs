@@ -276,6 +276,7 @@ mod tests {
 		("Rc2Migrator", "force_set_stage"),
 		("Rc2Migrator", "set_manager"),
 		("Rc2Migrator", "set_limits"),
+		("Rc2Migrator", "set_max_ti_correction"),
 		("Rc2Migrator", "submit_asset_traps"),
 	];
 
