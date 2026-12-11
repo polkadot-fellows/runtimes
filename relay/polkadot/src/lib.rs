@@ -549,7 +549,10 @@ type DealWithFeesAccumulate = pallet_accumulate_and_forward::DealWithFeesSplit<
 /// Splits XCM execution fees the same way as transaction fees.
 ///
 /// TODO: remove once `DealWithFeesSplit` handles single payments upstream; its default
-/// `on_unbalanced` burns the XCM trader's fee.
+/// `on_unbalanced` burns the XCM trader's fee. Fixed by
+/// <https://github.com/paritytech/polkadot-sdk/pull/14256> (issue
+/// <https://github.com/paritytech/polkadot-sdk/issues/14255>). Once a release with the fix is
+/// in, switch the XCM trader to `DealWithFeesAccumulate` and drop this wrapper.
 pub struct DealWithXcmFeesAccumulate;
 
 impl
