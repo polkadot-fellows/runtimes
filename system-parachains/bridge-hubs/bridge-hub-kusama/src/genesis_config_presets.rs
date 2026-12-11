@@ -18,6 +18,7 @@
 
 use crate::*;
 use alloc::vec::Vec;
+use frame_support::build_struct_json_patch;
 use sp_genesis_builder::PresetId;
 use system_parachains_constants::genesis_presets::*;
 
@@ -29,8 +30,8 @@ fn bridge_hub_kusama_genesis(
 	id: ParaId,
 	opened_bridges: Vec<(Location, InteriorLocation, Option<bp_messages::LegacyLaneId>)>,
 ) -> serde_json::Value {
-	serde_json::json!({
-		"balances": BalancesConfig {
+	build_struct_json_patch!(RuntimeGenesisConfig {
+		balances: BalancesConfig {
 			balances: endowed_accounts
 				.iter()
 				.cloned()
@@ -42,32 +43,25 @@ fn bridge_hub_kusama_genesis(
 				.collect(),
 			dev_accounts: None,
 		},
-		"parachainInfo": ParachainInfoConfig {
-			parachain_id: id,
-			..Default::default()
-		},
-		"collatorSelection": CollatorSelectionConfig {
+		parachain_info: ParachainInfoConfig { parachain_id: id },
+		collator_selection: CollatorSelectionConfig {
 			invulnerables: invulnerables.iter().cloned().map(|(acc, _)| acc).collect(),
 			candidacy_bond: BRIDGE_HUB_KUSAMA_ED * 16,
-			..Default::default()
 		},
-		"session": SessionConfig {
+		session: SessionConfig {
 			keys: invulnerables
 				.into_iter()
 				.map(|(acc, aura)| {
 					(
-						acc.clone(),                          // account id
-						acc,                                  // validator id
-						SessionKeys { aura }, 				  // session keys
+						acc.clone(),          // account id
+						acc,                  // validator id
+						SessionKeys { aura }, // session keys
 					)
 				})
 				.collect(),
-			..Default::default()
 		},
-		"polkadotXcm": {
-			"safeXcmVersion": Some(SAFE_XCM_VERSION),
-		},
-		"xcmOverBridgeHubPolkadot": XcmOverBridgeHubPolkadotConfig { opened_bridges, ..Default::default() },
+		polkadot_xcm: PolkadotXcmConfig { safe_xcm_version: Some(SAFE_XCM_VERSION) },
+		xcm_over_bridge_hub_polkadot: XcmOverBridgeHubPolkadotConfig { opened_bridges },
 		// no need to pass anything to aura, in fact it will panic if we do. Session will take care
 		// of this. `aura: Default::default()`
 	})

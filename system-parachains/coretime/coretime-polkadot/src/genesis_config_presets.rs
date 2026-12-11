@@ -18,6 +18,7 @@
 
 use crate::*;
 use alloc::vec::Vec;
+use frame_support::build_struct_json_patch;
 use hex_literal::hex;
 use sp_core::crypto::UncheckedInto;
 use sp_genesis_builder::PresetId;
@@ -30,29 +31,25 @@ fn coretime_polkadot_genesis(
 	endowed_accounts: Vec<AccountId>,
 	id: ParaId,
 ) -> serde_json::Value {
-	serde_json::json!({
-		"balances": BalancesConfig {
+	build_struct_json_patch!(RuntimeGenesisConfig {
+		balances: BalancesConfig {
 			balances: endowed_accounts
 				.iter()
 				.cloned()
 				.map(|k| (k, CORETIME_POLKADOT_ED * 4096 * 4096))
 				.chain(core::iter::once((
 					AccumulateForward::accumulation_account(),
-					CORETIME_POLKADOT_ED
+					CORETIME_POLKADOT_ED,
 				)))
 				.collect(),
 			dev_accounts: None,
 		},
-		"parachainInfo": ParachainInfoConfig {
-			parachain_id: id,
-			..Default::default()
-		},
-		"collatorSelection": CollatorSelectionConfig {
+		parachain_info: ParachainInfoConfig { parachain_id: id },
+		collator_selection: CollatorSelectionConfig {
 			invulnerables: invulnerables.iter().cloned().map(|(acc, _)| acc).collect(),
 			candidacy_bond: CORETIME_POLKADOT_ED * 16,
-			..Default::default()
 		},
-		"session": SessionConfig {
+		session: SessionConfig {
 			keys: invulnerables
 				.into_iter()
 				.map(|(acc, aura)| {
@@ -63,11 +60,8 @@ fn coretime_polkadot_genesis(
 					)
 				})
 				.collect(),
-			..Default::default()
 		},
-		"polkadotXcm": {
-			"safeXcmVersion": Some(SAFE_XCM_VERSION),
-		},
+		polkadot_xcm: PolkadotXcmConfig { safe_xcm_version: Some(SAFE_XCM_VERSION) },
 		// no need to pass anything to aura, in fact it will panic if we do. Session will take care
 		// of this. `aura: Default::default()`
 	})

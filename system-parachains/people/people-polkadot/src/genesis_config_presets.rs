@@ -17,6 +17,7 @@
 //! Genesis configs presets for the PeoplePolkadot runtime
 
 use crate::*;
+use frame_support::build_struct_json_patch;
 use sp_genesis_builder::PresetId;
 use system_parachains_constants::{genesis_presets::*, polkadot::INDIVIDUALITY_NETWORK_SUFFIX};
 
@@ -27,47 +28,42 @@ fn people_polkadot_genesis(
 	endowed_accounts: Vec<AccountId>,
 	id: ParaId,
 ) -> serde_json::Value {
-	serde_json::json!({
-		"balances": BalancesConfig {
+	build_struct_json_patch!(RuntimeGenesisConfig {
+		balances: BalancesConfig {
 			balances: endowed_accounts
 				.iter()
 				.cloned()
 				.map(|k| (k, PEOPLE_POLKADOT_ED * 4096 * 4096))
 				.chain(core::iter::once((
 					AccumulateForward::accumulation_account(),
-					PEOPLE_POLKADOT_ED
+					PEOPLE_POLKADOT_ED,
 				)))
 				.collect(),
 			dev_accounts: None,
 		},
-		"parachainInfo": ParachainInfoConfig {
-			parachain_id: id,
-			..Default::default()
-		},
-		"collatorSelection": CollatorSelectionConfig {
+		parachain_info: ParachainInfoConfig { parachain_id: id },
+		collator_selection: CollatorSelectionConfig {
 			invulnerables: invulnerables.iter().cloned().map(|(acc, _, _)| acc).collect(),
 			candidacy_bond: PEOPLE_POLKADOT_ED * 16,
-			..Default::default()
 		},
-		"session": SessionConfig {
+		session: SessionConfig {
 			keys: invulnerables
 				.into_iter()
 				.map(|(acc, aura, authority_discovery)| {
 					(
-						acc.clone(),                         // account id
-						acc,                                 // validator id
-						SessionKeys { aura, authority_discovery },			// session keys
+						acc.clone(),                               // account id
+						acc,                                       // validator id
+						SessionKeys { aura, authority_discovery }, // session keys
 					)
 				})
 				.collect(),
-			..Default::default()
 		},
-		"polkadotXcm": {
-			"safeXcmVersion": Some(SAFE_XCM_VERSION),
-		},
-		"networkSuffix": NetworkSuffixConfig {
-			network_suffix: INDIVIDUALITY_NETWORK_SUFFIX.to_vec().try_into().expect("network suffix fits"),
-			..Default::default()
+		polkadot_xcm: PolkadotXcmConfig { safe_xcm_version: Some(SAFE_XCM_VERSION) },
+		network_suffix: NetworkSuffixConfig {
+			network_suffix: INDIVIDUALITY_NETWORK_SUFFIX
+				.to_vec()
+				.try_into()
+				.expect("network suffix fits"),
 		},
 		// no need to pass anything to aura, in fact it will panic if we do. Session will take care
 		// of this. `aura: Default::default()`
