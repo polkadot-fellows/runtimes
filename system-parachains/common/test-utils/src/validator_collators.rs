@@ -46,30 +46,25 @@ use std::collections::BTreeSet;
 use xcm::{latest::prelude::*, VersionedXcm, MAX_XCM_DECODE_DEPTH};
 use xcm_executor::traits::ConvertLocation;
 
-/// `generate_keys` returns session keys and their ownership proof, `deliver` hands over a set.
-pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalletsWithoutSystem>(
-	generate_keys: impl Fn(&AccountIdOf<Runtime>) -> (SessionKeysOf<Runtime>, Vec<u8>),
-	deliver: impl Fn(u32, Vec<AccountIdOf<Runtime>>),
-) where
-	Runtime: BasicParachainRuntime
-		+ pallet_validator_collators::Config
-		+ pallet_session::Config<Currency = pallet_balances::Pallet<Runtime>>,
-	<Runtime as frame_system::Config>::RuntimeCall:
-		From<pallet_session::Call<Runtime>> + From<pallet_validator_collators::Call<Runtime>>,
+/// A chain with two invulnerables, which have genesis keys, and `funded`, which can pay the key
+/// deposit.
+fn ext_with_two_invulnerables<Runtime>(
+	funded: &AccountIdOf<Runtime>,
+) -> (TestExternalities, Vec<AccountIdOf<Runtime>>)
+where
+	Runtime:
+		BasicParachainRuntime + pallet_session::Config<Currency = pallet_balances::Pallet<Runtime>>,
 	AccountIdOf<Runtime>: From<[u8; 32]>,
 	ValidatorIdOf<Runtime>: From<AccountIdOf<Runtime>>,
-	AllPalletsWithoutSystem:
-		OnInitialize<BlockNumberFor<Runtime>> + OnFinalize<BlockNumberFor<Runtime>>,
 {
 	let invulnerables: Vec<AccountIdOf<Runtime>> = vec![[4u8; 32].into(), [1u8; 32].into()];
-	let with_keys: AccountIdOf<Runtime> = [2u8; 32].into();
-	let without_keys: AccountIdOf<Runtime> = [3u8; 32].into();
 	let ed = <Runtime as pallet_balances::Config>::ExistentialDeposit::get();
 	let funds = <Runtime as pallet_session::Config>::KeyDeposit::get() + ed;
 
 	let mut ext = ExtBuilder::<Runtime>::default()
-		.with_balances(vec![(with_keys.clone(), funds)])
+		.with_balances(vec![(funded.clone(), funds)])
 		.with_collators(invulnerables.clone())
+		.with_safe_xcm_version(xcm::latest::VERSION)
 		// Genesis keys are not checked for ownership.
 		.with_session_keys(
 			invulnerables
@@ -85,6 +80,27 @@ pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalle
 		)
 		.build();
 	ext.register_extension(KeystoreExt::new(MemoryKeystore::new()));
+	(ext, invulnerables)
+}
+
+/// `generate_keys` returns session keys and their ownership proof, `deliver` hands over a set.
+pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalletsWithoutSystem>(
+	generate_keys: impl Fn(&AccountIdOf<Runtime>) -> (SessionKeysOf<Runtime>, Vec<u8>),
+	deliver: impl Fn(u32, Vec<AccountIdOf<Runtime>>),
+) where
+	Runtime: BasicParachainRuntime
+		+ pallet_validator_collators::Config
+		+ pallet_session::Config<Currency = pallet_balances::Pallet<Runtime>>,
+	<Runtime as frame_system::Config>::RuntimeCall:
+		From<pallet_session::Call<Runtime>> + From<pallet_validator_collators::Call<Runtime>>,
+	AccountIdOf<Runtime>: From<[u8; 32]>,
+	ValidatorIdOf<Runtime>: From<AccountIdOf<Runtime>>,
+	AllPalletsWithoutSystem:
+		OnInitialize<BlockNumberFor<Runtime>> + OnFinalize<BlockNumberFor<Runtime>>,
+{
+	let with_keys: AccountIdOf<Runtime> = [2u8; 32].into();
+	let without_keys: AccountIdOf<Runtime> = [3u8; 32].into();
+	let (mut ext, invulnerables) = ext_with_two_invulnerables::<Runtime>(&with_keys);
 
 	ext.execute_with(|| {
 		let dispatch = |origin: RawOrigin<AccountIdOf<Runtime>>,
@@ -154,6 +170,120 @@ pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalle
 		expected.push(with_keys.clone().into());
 		assert_eq!(Session::<Runtime>::validators(), expected);
 	});
+}
+
+/// Governance stops validator collation with the cap `None`. The two forced rotations take the
+/// drawn validators out of the session and later rotations keep them out.
+///
+/// `generate_keys` and `deliver` are as in
+/// [`validators_collate_only_after_governance_raises_the_cap`]. `report` makes a report and tells
+/// whether it reached Asset Hub.
+pub fn governance_stops_validator_collation<Runtime, AllPalletsWithoutSystem>(
+	generate_keys: impl Fn(&AccountIdOf<Runtime>) -> (SessionKeysOf<Runtime>, Vec<u8>),
+	deliver: impl Fn(u32, Vec<AccountIdOf<Runtime>>),
+	report: impl Fn() -> bool,
+) where
+	Runtime: BasicParachainRuntime
+		+ pallet_validator_collators::Config
+		+ pallet_session::Config<Currency = pallet_balances::Pallet<Runtime>>,
+	<Runtime as frame_system::Config>::RuntimeCall:
+		From<pallet_session::Call<Runtime>> + From<pallet_validator_collators::Call<Runtime>>,
+	AccountIdOf<Runtime>: From<[u8; 32]>,
+	ValidatorIdOf<Runtime>: From<AccountIdOf<Runtime>>,
+	AllPalletsWithoutSystem:
+		OnInitialize<BlockNumberFor<Runtime>> + OnFinalize<BlockNumberFor<Runtime>>,
+{
+	let validator: AccountIdOf<Runtime> = [2u8; 32].into();
+	let (mut ext, invulnerables) = ext_with_two_invulnerables::<Runtime>(&validator);
+
+	ext.execute_with(|| {
+		let dispatch = |origin: RawOrigin<AccountIdOf<Runtime>>,
+		                call: <Runtime as frame_system::Config>::RuntimeCall| {
+			call.dispatch(origin.into()).map(|_| ()).map_err(|e| e.error)
+		};
+		let set_cap = |max| {
+			dispatch(
+				RawOrigin::Root,
+				pallet_validator_collators::Call::<Runtime>::set_max_collators { max }.into(),
+			)
+		};
+		let next_two_blocks = || {
+			let now: u32 = System::<Runtime>::block_number()
+				.try_into()
+				.unwrap_or_else(|_| panic!("the block number fits a u32"));
+			RuntimeHelper::<Runtime, AllPalletsWithoutSystem>::run_to_block(
+				now + 2,
+				invulnerables[0].clone(),
+			);
+		};
+		let collator_selection = || {
+			pallet_collator_selection::Invulnerables::<Runtime>::get()
+				.into_iter()
+				.map(ValidatorIdOf::<Runtime>::from)
+				.collect::<Vec<_>>()
+		};
+		let drawn = || {
+			DrawnCollators::<Runtime>::get().map(|drawn| (drawn.era, drawn.collators.into_inner()))
+		};
+		let author_and_report = || {
+			<ValidatorCollators<Runtime> as pallet_authorship::EventHandler<_, _>>::note_author(
+				validator.clone(),
+			);
+			report()
+		};
+
+		// GIVEN a cap and a validator with keys, drawn from the set of era 1
+		let (keys, proof) = generate_keys(&validator);
+		assert_ok!(dispatch(
+			RawOrigin::Signed(validator.clone()),
+			pallet_session::Call::<Runtime>::set_keys { keys, proof }.into()
+		));
+		assert_ok!(set_cap(CollatorDraw::UpTo(1)));
+		deliver(1, vec![validator.clone()]);
+		next_two_blocks();
+		assert_eq!(drawn(), Some((1, vec![validator.clone()])));
+		// AND it collates after the invulnerables and its blocks reach Asset Hub
+		let mut with_validator = collator_selection();
+		with_validator.push(validator.clone().into());
+		assert_eq!(Session::<Runtime>::validators(), with_validator);
+		assert!(author_and_report());
+
+		// WHEN governance sets the cap to `None`
+		assert_ok!(set_cap(CollatorDraw::None));
+		let session = Session::<Runtime>::current_index();
+		next_two_blocks();
+
+		// THEN two forced rotations draw no one and leave only the invulnerables in the session
+		assert_eq!(Session::<Runtime>::current_index(), session + 2);
+		assert_eq!(PendingRotation::<Runtime>::get(), RotationState::Idle);
+		assert_eq!(drawn(), Some((1, vec![])));
+		assert_eq!(Session::<Runtime>::validators(), collator_selection());
+		// AND its blocks no longer reach Asset Hub
+		assert!(!author_and_report());
+
+		// WHEN the next two regular rotations come
+		Session::<Runtime>::rotate_session();
+		Session::<Runtime>::rotate_session();
+		// THEN the validator stays out
+		assert_eq!(drawn(), Some((1, vec![])));
+		assert_eq!(Session::<Runtime>::validators(), collator_selection());
+	});
+}
+
+/// Takes the messages queued in `OutboundMessages` and tells whether one is a report, which is the
+/// only `Transact` the chain sends. Version discovery queues other messages after a first send.
+pub fn report_sent<OutboundMessages: XcmpMessageSource>() -> bool {
+	OutboundMessages::take_outbound_messages(usize::MAX, &[])
+		.into_iter()
+		.any(|(_, page)| {
+			let mut data = page.get(1..).unwrap_or_default();
+			VersionedXcm::<()>::decode_with_depth_limit(MAX_XCM_DECODE_DEPTH, &mut data)
+				.ok()
+				.and_then(|xcm| Xcm::<()>::try_from(xcm).ok())
+				.is_some_and(|xcm| {
+					xcm.0.iter().any(|instruction| matches!(instruction, Transact { .. }))
+				})
+		})
 }
 
 /// Each case is a cap and the expected threshold.

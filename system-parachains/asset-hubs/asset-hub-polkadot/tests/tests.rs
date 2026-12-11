@@ -1749,6 +1749,88 @@ mod validator_collators {
 		}
 
 		#[test]
+		fn governance_stops_validator_collation() {
+			system_parachains_test_utils::validator_collators::governance_stops_validator_collation::<
+				Runtime,
+				AllPalletsWithoutSystem,
+			>(
+				|owner| {
+					let generated = SessionKeys::generate(&owner.encode(), None);
+					(generated.keys, generated.proof.encode())
+				},
+				|era, validators| {
+					enable_validator_collation();
+					AnnounceValidatorSet::on_era_start(era, &validators)
+				},
+				|| {
+					frame_system::Pallet::<Runtime>::reset_events();
+					ValidatorCollators::on_poll(
+						pallet_validator_collators::ReportPeriod::<Runtime>::get(),
+						&mut frame_support::weights::WeightMeter::new(),
+					);
+					events()
+						.iter()
+						.any(|event| matches!(event, RuntimeEvent::StakingPointsConverter(_)))
+				},
+			);
+		}
+
+		/// Pins that the switch alone does not stop validator collation. Without a new set the
+		/// chain keeps the last draw at every rotation. The cap `None` stops it.
+		#[test]
+		fn switching_validator_collation_off_keeps_the_last_draw() {
+			use asset_hub_polkadot_runtime::dynamic_params::validator_collation;
+			use pallet_session::Pallet as Session;
+			use pallet_validator_collators::{CollatorDraw, DrawnCollators, ExternalValidatorSet};
+			ExtBuilder::<Runtime>::default().build().execute_with(|| {
+				let alice = AccountId::from(ALICE);
+				let bob = AccountId::from(BOB);
+				let drawn = || {
+					DrawnCollators::<Runtime>::get()
+						.map(|drawn| (drawn.era, drawn.collators.into_inner()))
+				};
+				// GIVEN validator collation on, a cap and Alice with keys
+				enable_validator_collation();
+				assert_ok!(ValidatorCollators::set_max_collators(
+					RuntimeOrigin::root(),
+					CollatorDraw::UpTo(1)
+				));
+				pallet_session::NextKeys::<Runtime>::insert(
+					&alice,
+					SessionKeys::decode(&mut sp_runtime::traits::TrailingZeroInput::new(&[1; 64]))
+						.unwrap(),
+				);
+				// AND the set of era 1 drew Alice and two rotations made her a collator
+				AnnounceValidatorSet::on_era_start(1, &[alice.clone()]);
+				Session::<Runtime>::rotate_session();
+				Session::<Runtime>::rotate_session();
+				assert_eq!(drawn(), Some((1, vec![alice.clone()])));
+				assert!(Session::<Runtime>::validators().contains(&alice));
+
+				// WHEN governance turns the switch off and era 2 starts with Bob only
+				assert_ok!(asset_hub_polkadot_runtime::Parameters::set_parameter(
+					RuntimeOrigin::root(),
+					asset_hub_polkadot_runtime::RuntimeParameters::ValidatorCollation(
+						validator_collation::Parameters::Enabled(
+							validator_collation::Enabled,
+							Some(false)
+						),
+					),
+				));
+				AnnounceValidatorSet::on_era_start(2, &[bob]);
+
+				// THEN no set is delivered
+				assert_eq!(ExternalValidatorSet::<Runtime>::get().map(|set| set.era), Some(1));
+				// AND later rotations keep Alice drawn and collating
+				for _ in 0..3 {
+					Session::<Runtime>::rotate_session();
+				}
+				assert_eq!(drawn(), Some((1, vec![alice.clone()])));
+				assert!(Session::<Runtime>::validators().contains(&alice));
+			});
+		}
+
+		#[test]
 		fn no_genesis_preset_gives_points_per_service() {
 			use asset_hub_polkadot_runtime::{genesis_config_presets, RuntimeGenesisConfig};
 			// GIVEN the default genesis and every preset
@@ -2140,34 +2222,39 @@ mod validator_collators {
 			.collect()
 		}
 
+		/// Stores the set of era 1 with `who` only, and draws `who`.
+		fn store_and_draw(who: &AccountId) {
+			assert_ok!(ValidatorCollators::receive_validator_set(1, [who.clone()]));
+			pallet_validator_collators::DrawnCollators::<Runtime>::put(
+				pallet_validator_collators::EraCollators {
+					era: 1,
+					collators: frame_support::BoundedVec::truncate_from(vec![who.clone()]),
+				},
+			);
+		}
+
+		/// Counts 3 blocks of `who` and reports them, with the events of the report only.
+		fn report_three_blocks_of(who: &AccountId) {
+			for _ in 0..3 {
+				<ValidatorCollators as pallet_authorship::EventHandler<_, _>>::note_author(
+					who.clone(),
+				);
+			}
+			let period = pallet_validator_collators::ReportPeriod::<Runtime>::get();
+			frame_system::Pallet::<Runtime>::reset_events();
+			ValidatorCollators::on_poll(period, &mut frame_support::weights::WeightMeter::new());
+		}
+
 		#[test]
 		fn own_blocks_earn_points_only_after_governance_sets_them() {
 			ExtBuilder::<Runtime>::default().build().execute_with(|| {
 				let alice = AccountId::from(ALICE);
 				let own = ParachainInfo::parachain_id();
-				let report = || {
-					for _ in 0..3 {
-						<ValidatorCollators as pallet_authorship::EventHandler<_, _>>::note_author(
-							alice.clone(),
-						);
-					}
-					let period = pallet_validator_collators::ReportPeriod::<Runtime>::get();
-					frame_system::Pallet::<Runtime>::reset_events();
-					ValidatorCollators::on_poll(
-						period,
-						&mut frame_support::weights::WeightMeter::new(),
-					);
-				};
+				let report = || report_three_blocks_of(&alice);
 				// GIVEN era 1 is active with Alice exposed and the stored set of Alice, who is
 				// drawn
 				activate_era_one_with(&alice);
-				assert_ok!(ValidatorCollators::receive_validator_set(1, [alice.clone()]));
-				pallet_validator_collators::DrawnCollators::<Runtime>::put(
-					pallet_validator_collators::EraCollators {
-						era: 1,
-						collators: frame_support::BoundedVec::truncate_from(vec![alice.clone()]),
-					},
-				);
+				store_and_draw(&alice);
 
 				// WHEN Alice's blocks are reported under the default points
 				report();
@@ -2196,6 +2283,48 @@ mod validator_collators {
 					}
 				)));
 				assert_eq!(collation_points(1), vec![(alice, 15)]);
+			});
+		}
+
+		#[test]
+		fn own_blocks_stop_earning_points_once_governance_sets_them_to_zero() {
+			ExtBuilder::<Runtime>::default().build().execute_with(|| {
+				let alice = AccountId::from(ALICE);
+				let own = ParachainInfo::parachain_id();
+				let set_points = |points| {
+					assert_ok!(StakingPointsConverter::set_points_per_service(
+						RuntimeOrigin::root(),
+						own,
+						ServiceKind::Collation,
+						points
+					));
+				};
+				// GIVEN era 1 is active with Alice exposed and drawn, and 5 points per block
+				activate_era_one_with(&alice);
+				store_and_draw(&alice);
+				set_points(5);
+				// AND a report credits her 3 blocks
+				report_three_blocks_of(&alice);
+				assert_eq!(collation_points(1), vec![(alice.clone(), 15)]);
+
+				// WHEN governance sets the points back to 0 and Alice's blocks are reported
+				set_points(0);
+				report_three_blocks_of(&alice);
+
+				// THEN they are ignored and her points stay
+				assert!(events().contains(&RuntimeEvent::StakingPointsConverter(
+					pallet_staking_async_points_converter::Event::BlocksIgnored {
+						source: own,
+						blocks: 3
+					}
+				)));
+				assert_eq!(collation_points(1), vec![(alice.clone(), 15)]);
+				// AND she is still drawn, so she keeps collating unpaid
+				assert_eq!(
+					pallet_validator_collators::DrawnCollators::<Runtime>::get()
+						.map(|drawn| drawn.collators.into_inner()),
+					Some(vec![alice])
+				);
 			});
 		}
 

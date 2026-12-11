@@ -785,6 +785,40 @@ mod validator_collators {
 	}
 
 	#[test]
+	fn governance_stops_validator_collation() {
+		system_parachains_test_utils::validator_collators::governance_stops_validator_collation::<
+			Runtime,
+			AllPalletsWithoutSystem,
+		>(
+			|owner| {
+				let generated = SessionKeys::generate(&owner.encode(), None);
+				(generated.keys, generated.proof.encode())
+			},
+			|era, validators| {
+				assert_ok!(ValidatorCollators::set_validators(
+					asset_hub_origin(),
+					era,
+					validators
+						.into_iter()
+						.collect::<std::collections::BTreeSet<_>>()
+						.try_into()
+						.unwrap(),
+				));
+			},
+			|| {
+				cumulus_pallet_parachain_system::Pallet::<Runtime>::open_outbound_hrmp_channel_for_benchmarks_or_tests(
+					ASSET_HUB_ID.into(),
+				);
+				<ValidatorCollators as frame_support::traits::Hooks<_>>::on_poll(
+					pallet_validator_collators::ReportPeriod::<Runtime>::get(),
+					&mut frame_support::weights::WeightMeter::new(),
+				);
+				system_parachains_test_utils::validator_collators::report_sent::<XcmpQueue>()
+			},
+		);
+	}
+
+	#[test]
 	fn only_asset_hub_sets_the_validator_set() {
 		system_parachains_test_utils::validator_collators::only_asset_hub_sets_the_validator_set::<
 			Runtime,

@@ -435,6 +435,50 @@ where
 	});
 }
 
+/// Asset Hub's `StakingAdmin` stops validator collation on the chain with the cap `None`. The drawn
+/// validator leaves the session after the two forced rotations.
+pub fn asset_hub_staking_admin_stops_validator_collation<CollatingChain>()
+where
+	CollatingChain: Parachain<Network = PolkadotMockNet>,
+	RuntimeOf<CollatingChain>: pallet_validator_collators::Config
+		+ pallet_session::Config<ValidatorId = AccountId>
+		+ frame_system::Config<AccountId = AccountId>,
+	CallOf<CollatingChain>: From<pallet_validator_collators::Call<RuntimeOf<CollatingChain>>>,
+{
+	let alice = Sr25519Keyring::Alice.to_account_id();
+
+	// GIVEN Alice drawn and collating on the chain
+	an_era_start_draws_a_validator_with_keys_under_a_cap::<CollatingChain>();
+	let session_index =
+		CollatingChain::execute_with(Session::<RuntimeOf<CollatingChain>>::current_index);
+
+	// WHEN Asset Hub's StakingAdmin sends the cap `None`
+	send_transact_from_asset_hub(
+		AssetHubOrigin::StakingAdmin.into(),
+		AssetHub::sibling_location_of(CollatingChain::para_id()),
+		CallOf::<CollatingChain>::from(pallet_validator_collators::Call::set_max_collators {
+			max: CollatorDraw::None,
+		})
+		.encode(),
+	);
+
+	// THEN the chain stores it and the first forced rotation draws no one
+	CollatingChain::execute_with(|| {
+		assert_eq!(MaxCollators::<RuntimeOf<CollatingChain>>::get(), CollatorDraw::None);
+		assert_eq!(Session::<RuntimeOf<CollatingChain>>::current_index(), session_index + 1);
+		assert_eq!(
+			DrawnCollators::<RuntimeOf<CollatingChain>>::get()
+				.map(|drawn| (drawn.era, drawn.collators.len())),
+			Some((1, 0))
+		);
+	});
+	// AND the second takes Alice out of the session
+	CollatingChain::execute_with(|| {
+		assert_eq!(Session::<RuntimeOf<CollatingChain>>::current_index(), session_index + 2);
+		assert!(!Session::<RuntimeOf<CollatingChain>>::validators().contains(&alice));
+	});
+}
+
 /// A drawn validator earns points on Asset Hub for each block it authors on the chain, while an
 /// undrawn validator that is a candidate there earns nothing, since it collates in every era from
 /// its candidate slot.

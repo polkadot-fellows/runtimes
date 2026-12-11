@@ -55,6 +55,11 @@ fn an_era_start_draws_a_validator_with_keys_under_a_cap() {
 }
 
 #[test]
+fn asset_hub_staking_admin_stops_validator_collation() {
+	shared::asset_hub_staking_admin_stops_validator_collation::<BulletinPolkadot>();
+}
+
+#[test]
 fn only_drawn_validators_earn_points() {
 	shared::only_drawn_validators_earn_points::<BulletinPolkadot>();
 }
