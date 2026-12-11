@@ -39,6 +39,7 @@ fn people_kusama_genesis(
 					PEOPLE_KUSAMA_ED,
 				)))
 				.collect(),
+			dev_accounts: None,
 		},
 		parachain_info: ParachainInfoConfig { parachain_id: id },
 		collator_selection: CollatorSelectionConfig {

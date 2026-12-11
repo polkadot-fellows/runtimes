@@ -41,6 +41,7 @@ fn bridge_hub_polkadot_genesis(
 					BRIDGE_HUB_POLKADOT_ED,
 				)))
 				.collect(),
+			dev_accounts: None,
 		},
 		parachain_info: ParachainInfoConfig { parachain_id: id },
 		collator_selection: CollatorSelectionConfig {

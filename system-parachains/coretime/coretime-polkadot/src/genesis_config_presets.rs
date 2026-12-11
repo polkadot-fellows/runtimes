@@ -42,6 +42,7 @@ fn coretime_polkadot_genesis(
 					CORETIME_POLKADOT_ED,
 				)))
 				.collect(),
+			dev_accounts: None,
 		},
 		parachain_info: ParachainInfoConfig { parachain_id: id },
 		collator_selection: CollatorSelectionConfig {

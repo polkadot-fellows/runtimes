@@ -42,6 +42,7 @@ fn encointer_kusama_genesis(
 					ENCOINTER_KUSAMA_ED,
 				)))
 				.collect(),
+			dev_accounts: None,
 		},
 		parachain_info: ParachainInfoConfig { parachain_id: id },
 		collator_selection: CollatorSelectionConfig {
@@ -59,6 +60,7 @@ fn encointer_kusama_genesis(
 					)
 				})
 				.collect(),
+			non_authority_keys: vec![],
 		},
 		polkadot_xcm: PolkadotXcmConfig { safe_xcm_version: Some(SAFE_XCM_VERSION) },
 		encointer_scheduler: EncointerSchedulerConfig {

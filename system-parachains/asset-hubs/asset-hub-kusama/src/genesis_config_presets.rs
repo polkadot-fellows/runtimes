@@ -42,6 +42,7 @@ fn asset_hub_kusama_genesis(
 				.cloned()
 				.map(|k| (k, ASSET_HUB_KUSAMA_ED * 4096 * 4096))
 				.collect(),
+			dev_accounts: None,
 		},
 		parachain_info: ParachainInfoConfig { parachain_id: id },
 		collator_selection: CollatorSelectionConfig {
@@ -78,6 +79,8 @@ fn asset_hub_kusama_genesis(
 				.filter(|x| !<Runtime as pallet_revive::Config>::AddressMapper::is_mapped(x))
 				.cloned()
 				.collect(),
+			accounts: Vec::new(),
+			debug_settings: None,
 		},
 		// no need to pass anything to aura, in fact it will panic if we do. Session will take care
 		// of this. `aura: Default::default()`

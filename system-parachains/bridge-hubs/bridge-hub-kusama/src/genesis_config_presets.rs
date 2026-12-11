@@ -41,6 +41,7 @@ fn bridge_hub_kusama_genesis(
 					BRIDGE_HUB_KUSAMA_ED,
 				)))
 				.collect(),
+			dev_accounts: None,
 		},
 		parachain_info: ParachainInfoConfig { parachain_id: id },
 		collator_selection: CollatorSelectionConfig {
