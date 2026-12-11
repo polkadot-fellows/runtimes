@@ -466,6 +466,7 @@ pub fn unheld_issuance_rc() -> u128 {
 
 /// Walk both chains from `Pending` to `MigrationDone` over their real queues.
 ///
+/// Submit `asset_traps` while the relay chain waits for them.
 /// After each data block, deliver the relay chain's messages to Coretime and hand messages for
 /// each of `others` to that para's delivery.
 ///
@@ -475,6 +476,7 @@ pub fn unheld_issuance_rc() -> u128 {
 pub fn walk_migration(
 	rc: &mut TestExternalities,
 	ct: &mut TestExternalities,
+	asset_traps: Vec<pallet_rc2_migrator::AssetTrap>,
 	others: &mut [Destination],
 	probe_rc: impl Fn(),
 	probe_ct: impl Fn(),
@@ -531,6 +533,14 @@ pub fn walk_migration(
 
 		set_block_number_rc(end_at - 1);
 		next_block_rc();
+		assert_eq!(rc_stage(), RcStage::WaitingForAssetTraps);
+		probe_rc();
+
+		assert_ok!(pallet_rc2_migrator::Pallet::<RelayRuntime>::submit_asset_traps(
+			network::relay::RuntimeOrigin::root(),
+			asset_traps,
+			true,
+		));
 		assert_eq!(rc_stage(), RcStage::AccountsInit);
 	});
 
