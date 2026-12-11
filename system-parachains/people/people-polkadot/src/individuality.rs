@@ -69,7 +69,6 @@ use sp_runtime::{
 	traits::{AccountIdConversion, ConstI8},
 	DispatchError, DispatchResult,
 };
-use sp_statement_store::StatementAllowance;
 use system_parachains_constants::polkadot::{
 	consensus::elastic_scaling::{DAYS as PARA_DAYS, MINUTES as PARA_MINUTES},
 	INDIVIDUALITY_NETWORK_SUFFIX,
@@ -685,26 +684,6 @@ impl indiv_pallet_score::Config for Runtime {
 }
 
 parameter_types! {
-	// The game clients signal WebRTC over one session per peer, with a request and a response
-	// channel. Android caps a statement at 1 KiB. iOS uses the 500 KiB chat cap, but sends a
-	// compact SDP without candidates and at most 12 candidates per batch, which fit in 1 KiB. A
-	// player connects to up to 10 peers at once (its group and the next round's), so 20
-	// statements and 20 KiB, plus a margin of 4.
-	//
-	// Android:
-	// * Statement size: https://github.com/paritytech/polkadot-android-community/blob/31990f50c9a8abad8cc8fc57f9eb3dcdd8bb0de7/feature/videogame/impl/src/main/java/io/paritytech/polkadotapp/feature_videogame_impl/service/VideoGamePeerChannel.kt#L43
-	// * Connected peers: https://github.com/paritytech/polkadot-android-community/blob/31990f50c9a8abad8cc8fc57f9eb3dcdd8bb0de7/feature/videogame/impl/src/main/java/io/paritytech/polkadotapp/feature_videogame_impl/service/VideoGameSessionManager.kt#L152
-	// * Channels: https://github.com/paritytech/polkadot-android-community/blob/31990f50c9a8abad8cc8fc57f9eb3dcdd8bb0de7/feature/statement-store/impl/src/main/kotlin/io/paritytech/polkadotapp/feature_statement_store_impl/domain/sessions/codec/StatementChannels.kt#L12-L14
-	//
-	// iOS:
-	// * Statement size: https://github.com/paritytech/polkadot-ios-community/blob/78e12f8af0b2cc3a41d683014b00847d78104fc4/polkadot-app/Modules/DIMs/DIM2/Game/GameVideo/GameVideoViewFactory.swift#L117
-	// * Signal batches: https://github.com/paritytech/polkadot-ios-community/blob/78e12f8af0b2cc3a41d683014b00847d78104fc4/polkadot-app/Modules/ChatCall/Connection/PeerConnectionSignalBatcher.swift#L13-L39
-	// * Connected peers: https://github.com/paritytech/polkadot-ios-community/blob/78e12f8af0b2cc3a41d683014b00847d78104fc4/polkadot-app/Modules/DIMs/DIM2/Game/Services/GameVideo/GameVideoService.swift#L244
-	// * Channels: https://github.com/paritytech/polkadot-ios-community/blob/78e12f8af0b2cc3a41d683014b00847d78104fc4/Packages/MessageExchangeKit/Sources/Models/StatementChannelFactory.swift#L15-L23
-	pub PlayerStatementLimit: StatementAllowance = StatementAllowance {
-		max_size: 24 * 1024,
-		max_count: 24,
-	};
 	/// The tenure credits a player earns in one game at most. Each takes a credit slot after the
 	/// game's 18 report slots, out of the 128 a claimant has per game.
 	pub const MaxTenureThresholds: u32 = 8;
@@ -743,7 +722,7 @@ impl indiv_pallet_game::Config for Runtime {
 	type DefaultPhaseDurations = GamePhaseDurations;
 	type MinStepPhaseDuration = ConstU32<{ 2 * (crate::SLOT_DURATION / 1_000) as u32 }>;
 	type AccountSignature = Signature;
-	type PlayerStatementLimit = PlayerStatementLimit;
+	type PlayerStatementLimit = crate::parameters::PlayerStatementLimit;
 	type PeopleVoteWeight = ConstUint<2>;
 	type CandidateVoteWeight = ConstUint<1>;
 	// Groups have at least three players, so a game's `max_group_size` is 4 to `MaxGroupSize`.

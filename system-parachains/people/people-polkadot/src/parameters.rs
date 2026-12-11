@@ -29,7 +29,7 @@ pub const LONG_TERM_STORAGE_CLEANUP_LIMIT_CAP: u32 = 20;
 pub mod dynamic_params {
 	use super::*;
 
-	/// Per-person statement and notification storage limits.
+	/// Statement-store quotas and allowances for resources and the game.
 	#[dynamic_pallet_params]
 	#[codec(index = 0)]
 	pub mod statement_storage {
@@ -58,6 +58,27 @@ pub mod dynamic_params {
 		#[codec(index = 11)]
 		pub static PersonStatementLimit: BoundedStatementAllowance =
 			BoundedStatementAllowance { max_size: 100 * 1024, max_count: 30 };
+
+		// The game clients use one request and one response statement per peer for WebRTC
+		// signalling. A player can connect to up to 10 peers across two rounds, so allow
+		// 20 statements of 1 KiB plus a margin of 4 statements and 4 KiB.
+		//
+		// Android:
+		// * Statement size: https://github.com/paritytech/polkadot-android-community/blob/31990f50c9a8abad8cc8fc57f9eb3dcdd8bb0de7/feature/videogame/impl/src/main/java/io/paritytech/polkadotapp/feature_videogame_impl/service/VideoGamePeerChannel.kt#L43
+		// * Connected peers: https://github.com/paritytech/polkadot-android-community/blob/31990f50c9a8abad8cc8fc57f9eb3dcdd8bb0de7/feature/videogame/impl/src/main/java/io/paritytech/polkadotapp/feature_videogame_impl/service/VideoGameSessionManager.kt#L152
+		// * Channels: https://github.com/paritytech/polkadot-android-community/blob/31990f50c9a8abad8cc8fc57f9eb3dcdd8bb0de7/feature/statement-store/impl/src/main/kotlin/io/paritytech/polkadotapp/feature_statement_store_impl/domain/sessions/codec/StatementChannels.kt#L12-L14
+		//
+		// iOS uses the 500 KiB chat cap, but its compact SDP and batches of up to 12 ICE
+		// candidates are expected to fit in 1 KiB each:
+		// * Statement size: https://github.com/paritytech/polkadot-ios-community/blob/78e12f8af0b2cc3a41d683014b00847d78104fc4/polkadot-app/Modules/DIMs/DIM2/Game/GameVideo/GameVideoViewFactory.swift#L117
+		// * Signal batches: https://github.com/paritytech/polkadot-ios-community/blob/78e12f8af0b2cc3a41d683014b00847d78104fc4/polkadot-app/Modules/ChatCall/Connection/PeerConnectionSignalBatcher.swift#L13-L39
+		// * Connected peers: https://github.com/paritytech/polkadot-ios-community/blob/78e12f8af0b2cc3a41d683014b00847d78104fc4/polkadot-app/Modules/DIMs/DIM2/Game/Services/GameVideo/GameVideoService.swift#L244
+		// * Channels: https://github.com/paritytech/polkadot-ios-community/blob/78e12f8af0b2cc3a41d683014b00847d78104fc4/Packages/MessageExchangeKit/Sources/Models/StatementChannelFactory.swift#L15-L23
+		/// Per-player statement allowance for the game. Existing grants are updated during
+		/// player processing.
+		#[codec(index = 12)]
+		pub static PlayerStatementLimit: BoundedStatementAllowance =
+			BoundedStatementAllowance { max_size: 24 * 1024, max_count: 24 };
 	}
 
 	/// Bulletin destination and long-term storage allocation limits.
@@ -161,6 +182,8 @@ pub type LitePersonStatementLimit =
 	StatementAllowanceGetter<dynamic_params::statement_storage::LitePersonStatementLimit>;
 pub type PersonStatementLimit =
 	StatementAllowanceGetter<dynamic_params::statement_storage::PersonStatementLimit>;
+pub type PlayerStatementLimit =
+	StatementAllowanceGetter<dynamic_params::statement_storage::PlayerStatementLimit>;
 
 /// Statement-store slots per period, kept non-zero.
 pub type StmtStoreSlotsPerPeriod =
@@ -293,7 +316,8 @@ impl EnsureOriginWithArg<RuntimeOrigin, RuntimeParametersKey> for DynamicParamet
 				StatementStorageKey::NotificationSlotsPerPeriod(_) |
 				StatementStorageKey::LiteNotificationSlotsPerPeriod(_) |
 				StatementStorageKey::LitePersonStatementLimit(_) |
-				StatementStorageKey::PersonStatementLimit(_),
+				StatementStorageKey::PersonStatementLimit(_) |
+				StatementStorageKey::PlayerStatementLimit(_),
 			) |
 			RuntimeParametersKey::BulletinStorage(
 				BulletinStorageKey::LongTermStorageClaimsPerPeriod(_) |

@@ -947,6 +947,7 @@ fn dynamic_parameter_origin_routes_keys_by_scope() {
 		StatementStorage(statement_storage::LiteNotificationSlotsPerPeriod.into()),
 		StatementStorage(statement_storage::LitePersonStatementLimit.into()),
 		StatementStorage(statement_storage::PersonStatementLimit.into()),
+		StatementStorage(statement_storage::PlayerStatementLimit.into()),
 		BulletinStorage(bulletin_storage::LongTermStorageClaimsPerPeriod.into()),
 		BulletinStorage(bulletin_storage::LongTermStorageCleanupLimit.into()),
 		BulletinStorage(bulletin_storage::LongTermStorageAllowanceForPeople.into()),
@@ -1012,6 +1013,45 @@ fn dynamic_parameter_origin_routes_keys_by_scope() {
 			),
 			DispatchError::BadOrigin,
 		);
+	});
+}
+
+#[test]
+fn game_uses_the_configured_player_statement_limit() {
+	use crate::{
+		parameters::{dynamic_params::statement_storage, RuntimeParameters},
+		Parameters,
+	};
+	use frame_support::traits::Get;
+	use indiv_support::statement_allowance::BoundedStatementAllowance;
+	use sp_runtime::DispatchError;
+	use sp_statement_store::StatementAllowance;
+
+	type PlayerLimit = <Runtime as indiv_pallet_game::Config>::PlayerStatementLimit;
+	let parameter = |value| {
+		RuntimeParameters::StatementStorage(statement_storage::Parameters::PlayerStatementLimit(
+			statement_storage::PlayerStatementLimit,
+			value,
+		))
+	};
+
+	sp_io::TestExternalities::default().execute_with(|| {
+		let default = StatementAllowance { max_size: 24 * 1024, max_count: 24 };
+		assert_eq!(PlayerLimit::get(), default);
+
+		let updated = BoundedStatementAllowance { max_size: 32 * 1024, max_count: 30 };
+		assert_noop!(
+			Parameters::set_parameter(
+				RuntimeOrigin::signed(ALICE.into()),
+				parameter(Some(updated))
+			),
+			DispatchError::BadOrigin,
+		);
+		assert_ok!(Parameters::set_parameter(RuntimeOrigin::root(), parameter(Some(updated))));
+		assert_eq!(PlayerLimit::get(), StatementAllowance::from(updated));
+
+		assert_ok!(Parameters::set_parameter(RuntimeOrigin::root(), parameter(None)));
+		assert_eq!(PlayerLimit::get(), default);
 	});
 }
 
