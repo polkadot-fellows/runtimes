@@ -2576,7 +2576,8 @@ mod validator_collators {
 			assert!(
 				asset_hub_polkadot_runtime::VERSION.spec_version <=
 					ValidatorCollationMigrationVersion::get(),
-				"set `ValidatorCollationMigrationVersion` to the released `spec_version`"
+				"set `ValidatorCollationMigrationVersion` to the released `spec_version`, or remove these \
+				 migrations if a release already shipped them"
 			);
 		}
 

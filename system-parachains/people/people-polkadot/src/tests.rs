@@ -869,6 +869,14 @@ mod validator_collators {
 	}
 
 	#[test]
+	fn blocks_are_filtered_by_the_draw_at_report_time() {
+		system_parachains_test_utils::validator_collators::blocks_are_filtered_by_the_draw_at_report_time::<
+			Runtime,
+			XcmpQueue,
+		>(AssetHubLocation::get(), ReportBlocksToAssetHub::encoded_call);
+	}
+
+	#[test]
 	fn failed_report_keeps_the_counts() {
 		system_parachains_test_utils::validator_collators::failed_report_keeps_the_counts::<Runtime>(
 			AssetHubLocation::get(),
@@ -881,7 +889,8 @@ mod validator_collators {
 		// THEN this runtime's spec is not above it, else they never run on chain
 		assert!(
 			crate::VERSION.spec_version <= crate::ValidatorCollationMigrationVersion::get(),
-			"set `ValidatorCollationMigrationVersion` to the released `spec_version`"
+			"set `ValidatorCollationMigrationVersion` to the released `spec_version`, or remove these \
+			 migrations if a release already shipped them"
 		);
 	}
 

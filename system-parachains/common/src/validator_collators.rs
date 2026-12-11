@@ -148,6 +148,13 @@ where
 /// Invulnerables and candidates collate from their own slot in every era, so an undrawn validator
 /// that is also a candidate earns nothing, also when it leaves candidacy before the report. A
 /// drawn validator that is also a candidate is paid as drawn.
+///
+/// Counts are filtered by the draw at report time, not the one they were authored under. A redraw
+/// happens on a new set or a cap change. After it, a validator not drawn again loses its blocks
+/// since the last report, and a newly drawn candidate is paid for the blocks it collated as a
+/// candidate. At a new set that is the blocks after the early report, at a cap change up to
+/// `ReportPeriod`.
+/// See <https://github.com/paritytech/polkadot-sdk/issues/14281>.
 pub struct OnlyDrawnCollators<Runtime, Reporter>(PhantomData<(Runtime, Reporter)>);
 
 impl<Runtime, Reporter> ReportAuthoredBlocks<Runtime::AccountId>
@@ -184,11 +191,14 @@ where
 	/// Draws the whole stored set, so that the benchmark reaches `Reporter` and reads the largest
 	/// `DrawnCollators`. The reported validators are in the set. Without a stored set it draws
 	/// them.
+	///
+	/// The set is drawn in reverse order. In the set's order the draw encodes to the same bytes as
+	/// `ExternalValidatorSet`, and the proof recorder would count the value once for both reads.
 	#[cfg(feature = "runtime-benchmarks")]
 	fn ensure_successful_report(blocks: &[(Runtime::AccountId, u32)]) {
 		let (era, drawn) = match pallet_validator_collators::ExternalValidatorSet::<Runtime>::get()
 		{
-			Some(set) => (set.era, set.validators.into_iter().collect()),
+			Some(set) => (set.era, set.validators.into_iter().rev().collect()),
 			None => (0, blocks.iter().map(|(who, _)| who.clone()).collect()),
 		};
 		DrawnCollators::<Runtime>::put(pallet_validator_collators::EraCollators {

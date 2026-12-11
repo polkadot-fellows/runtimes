@@ -671,38 +671,9 @@ pub fn only_drawn_collators_earn_points<Runtime, OutboundMessages>(
 	let Some(Parachain(asset_hub_id)) = asset_hub.last().cloned() else {
 		panic!("Asset Hub is a sibling parachain")
 	};
-	let author = |who: &AccountIdOf<Runtime>, blocks: u32| {
-		for _ in 0..blocks {
-			<ValidatorCollators<Runtime> as pallet_authorship::EventHandler<_, _>>::note_author(
-				who.clone(),
-			);
-		}
-	};
-	let report = || {
-		ValidatorCollators::<Runtime>::on_poll(
-			pallet_validator_collators::ReportPeriod::<Runtime>::get(),
-			&mut frame_support::weights::WeightMeter::new(),
-		)
-	};
-	// The reports sent, as the blocks they carry.
-	let sent = || -> Vec<Vec<u8>> {
-		OutboundMessages::take_outbound_messages(usize::MAX, &[])
-			.into_iter()
-			.filter(|(_, page)| page.len() > 1)
-			.map(|(_, page)| {
-				let mut data = &page[1..];
-				let xcm: Xcm<()> =
-					VersionedXcm::<()>::decode_with_depth_limit(MAX_XCM_DECODE_DEPTH, &mut data)
-						.unwrap()
-						.try_into()
-						.unwrap();
-				match xcm.0.as_slice() {
-					[_, Transact { call, .. }, ..] => call.encoded().to_vec(),
-					other => panic!("unexpected report {other:?}"),
-				}
-			})
-			.collect()
-	};
+	let author = author::<Runtime>;
+	let report = report::<Runtime>;
+	let sent = sent_reports::<OutboundMessages>;
 	ExtBuilder::<Runtime>::default()
 		.with_safe_xcm_version(xcm::latest::VERSION)
 		.build()
@@ -762,8 +733,102 @@ pub fn only_drawn_collators_earn_points<Runtime, OutboundMessages>(
 		});
 }
 
-/// A failed report keeps every count of the stored set, drawn or not, so the next report retries
-/// the drawn ones and drops the rest.
+/// Counts `blocks` blocks authored by `who`.
+fn author<Runtime: pallet_validator_collators::Config>(who: &AccountIdOf<Runtime>, blocks: u32) {
+	for _ in 0..blocks {
+		<ValidatorCollators<Runtime> as pallet_authorship::EventHandler<_, _>>::note_author(
+			who.clone(),
+		);
+	}
+}
+
+/// Runs the report block.
+fn report<Runtime: pallet_validator_collators::Config>() {
+	ValidatorCollators::<Runtime>::on_poll(
+		pallet_validator_collators::ReportPeriod::<Runtime>::get(),
+		&mut frame_support::weights::WeightMeter::new(),
+	)
+}
+
+/// The reports sent, as the encoded calls they carry.
+fn sent_reports<OutboundMessages: XcmpMessageSource>() -> Vec<Vec<u8>> {
+	OutboundMessages::take_outbound_messages(usize::MAX, &[])
+		.into_iter()
+		.filter(|(_, page)| page.len() > 1)
+		.map(|(_, page)| {
+			let mut data = &page[1..];
+			let xcm: Xcm<()> =
+				VersionedXcm::<()>::decode_with_depth_limit(MAX_XCM_DECODE_DEPTH, &mut data)
+					.unwrap()
+					.try_into()
+					.unwrap();
+			match xcm.0.as_slice() {
+				[_, Transact { call, .. }, ..] => call.encoded().to_vec(),
+				other => panic!("unexpected report {other:?}"),
+			}
+		})
+		.collect()
+}
+
+/// Pins the current behaviour until the pallet filters counts by the draw they were authored
+/// under (<https://github.com/paritytech/polkadot-sdk/issues/14281>). Counts accrue across redraws and a report keeps those of the validators drawn at report
+/// time. So after a redraw a validator not drawn again loses its blocks since the last report, and
+/// a newly drawn candidate is paid for the blocks it collated as a candidate.
+pub fn blocks_are_filtered_by_the_draw_at_report_time<Runtime, OutboundMessages>(
+	asset_hub: Location,
+	encoded_report: impl Fn(&[(AccountIdOf<Runtime>, u32)]) -> Vec<u8>,
+) where
+	Runtime: BasicParachainRuntime + pallet_validator_collators::Config,
+	OutboundMessages: XcmpMessageSource,
+	<Runtime as frame_system::Config>::RuntimeOrigin: From<pallet_xcm::Origin>,
+	ValidatorIdOf<Runtime>: From<AccountIdOf<Runtime>>,
+	AccountIdOf<Runtime>: From<[u8; 32]>,
+{
+	use pallet_validator_collators::AuthoredBlocks;
+	let validator = AccountIdOf::<Runtime>::from([1u8; 32]);
+	let candidate = AccountIdOf::<Runtime>::from([2u8; 32]);
+	let invulnerable = AccountIdOf::<Runtime>::from([4u8; 32]);
+	let Some(Parachain(asset_hub_id)) = asset_hub.last().cloned() else {
+		panic!("Asset Hub is a sibling parachain")
+	};
+	ExtBuilder::<Runtime>::default()
+		.with_safe_xcm_version(xcm::latest::VERSION)
+		.build()
+		.execute_with(|| {
+			cumulus_pallet_parachain_system::Pallet::<Runtime>::open_outbound_hrmp_channel_for_benchmarks_or_tests(
+				asset_hub_id.into(),
+			);
+			// GIVEN a stored set of a validator and a candidate, with the validator drawn
+			assert_ok!(ValidatorCollators::<Runtime>::set_validators(
+				pallet_xcm::Origin::Xcm(asset_hub.clone()).into(),
+				1,
+				[validator.clone(), candidate.clone()]
+					.into_iter()
+					.collect::<BTreeSet<_>>()
+					.try_into()
+					.unwrap_or_else(|_| panic!("two validators fit `MaxValidators`")),
+			));
+			set_collator_selection::<Runtime>(&invulnerable, &[&candidate]);
+			set_drawn::<Runtime>(&[&validator]);
+			// AND both author 2 blocks, the validator as drawn and the candidate from its slot
+			author::<Runtime>(&validator, 2);
+			author::<Runtime>(&candidate, 2);
+
+			// WHEN a redraw draws the candidate instead of the validator before the report block
+			set_drawn::<Runtime>(&[&candidate]);
+			report::<Runtime>();
+
+			// THEN only the candidate's blocks are sent, the validator's are gone
+			assert_eq!(
+				sent_reports::<OutboundMessages>(),
+				vec![encoded_report(&[(candidate.clone(), 2)])]
+			);
+			assert_eq!(AuthoredBlocks::<Runtime>::iter().count(), 0);
+		});
+}
+
+/// A failed report keeps every count of the stored set, drawn or not. The next report filters them
+/// by the draw at that time, which may have changed since.
 pub fn failed_report_keeps_the_counts<Runtime>(asset_hub: Location)
 where
 	Runtime: BasicParachainRuntime + pallet_validator_collators::Config,
