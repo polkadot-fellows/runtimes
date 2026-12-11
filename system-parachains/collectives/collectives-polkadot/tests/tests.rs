@@ -239,6 +239,39 @@ fn dust_accumulates_instead_of_being_burned() {
 }
 
 #[test]
+fn legacy_treasuries_drain_to_the_accumulation_account() {
+	use collectives_polkadot_runtime::migrations::{
+		LegacyRelayTreasuryAccount, LegacyTreasuryAccount, Unreleased,
+	};
+	sp_io::TestExternalities::default().execute_with(|| {
+		system_parachains_test_utils::legacy_treasuries_drain_to_the_accumulation_account::<
+			Runtime,
+			Unreleased,
+		>(vec![LegacyTreasuryAccount::get(), LegacyRelayTreasuryAccount::get()])
+	});
+}
+
+#[test]
+fn fees_accumulate_and_tips_go_to_collators() {
+	sp_io::TestExternalities::default().execute_with(|| {
+		system_parachains_test_utils::fees_accumulate_and_tips_go_to_collators::<
+			Runtime,
+			collectives_polkadot_runtime::DealWithFeesAccumulate,
+		>(collectives_polkadot_runtime::xcm_config::StakingPot::get())
+	});
+}
+
+#[test]
+fn xcm_execution_fees_go_to_the_accumulation_account() {
+	sp_io::TestExternalities::default().execute_with(|| {
+		system_parachains_test_utils::xcm_execution_fees_go_to_the_accumulation_account::<
+			Runtime,
+			collectives_polkadot_runtime::xcm_config::XcmConfig,
+		>(collectives_polkadot_runtime::xcm_config::DotLocation::get())
+	});
+}
+
+#[test]
 fn forward_period_counts_relay_blocks() {
 	sp_io::TestExternalities::default().execute_with(|| {
 		system_parachains_test_utils::forward_period_counts_relay_blocks::<Runtime>(

@@ -129,9 +129,32 @@ pub type UncheckedExtrinsic =
 pub mod migrations {
 	use super::*;
 
+	parameter_types! {
+		/// The local `py/trsry` account.
+		pub LegacyTreasuryAccount: AccountId =
+			sp_runtime::traits::AccountIdConversion::into_account_truncating(&system_parachains_constants::TREASURY_PALLET_ID);
+		/// The Relay Chain treasury's account here, which collected XCM delivery fees before the
+		/// DAP.
+		pub LegacyRelayTreasuryAccount: AccountId =
+			<xcm_config::LocationToAccountId as xcm_executor::traits::ConvertLocation<_>>::convert_location(
+				&Location::new(1, PalletInstance(polkadot_runtime_constants::TREASURY_PALLET_ID)),
+			)
+			.unwrap_or(LegacyTreasuryAccount::get());
+	}
+
+	/// Drains a legacy treasury account to the DAP, via the accumulation account.
+	pub type DrainLegacyTreasury<Source> = system_parachains_common::migrations::DrainAccount<
+		Runtime,
+		Balances,
+		Source,
+		AccumulateForward,
+	>;
+
 	/// Unreleased migrations. Add new ones here:
 	pub type Unreleased = (
 		pallet_broker::migration::MigrateV4ToV5<Runtime, BrokerFirstSaleRegion>,
+		DrainLegacyTreasury<LegacyTreasuryAccount>,
+		DrainLegacyTreasury<LegacyRelayTreasuryAccount>,
 		// polkadot-sdk#12876: `LastProcessedHrmpMessage` gains the HRMP sender.
 		cumulus_pallet_parachain_system::migration::MigrateV3ToV4<crate::Runtime>,
 	);
@@ -347,12 +370,21 @@ impl pallet_accumulate_and_forward::Config for Runtime {
 parameter_types! {
 	/// Relay Chain `TransactionByteFee` / 10
 	pub const TransactionByteFee: Balance = system_parachains_constants::polkadot::fee::TRANSACTION_BYTE_FEE;
+	/// Share of tx and XCM execution fees for the DAP; tips go to the collators.
+	pub const AccumulateForwardFeePercent: sp_runtime::Percent = sp_runtime::Percent::from_percent(100);
 }
+
+/// Sends fees to the DAP, via the accumulation account, and tips to the collators.
+pub type DealWithFeesAccumulate = pallet_accumulate_and_forward::DealWithFeesSplit<
+	Runtime,
+	AccumulateForwardFeePercent,
+	ResolveTo<StakingPot, Balances>,
+>;
 
 impl pallet_transaction_payment::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
 	type OnChargeTransaction =
-		pallet_transaction_payment::FungibleAdapter<Balances, ResolveTo<StakingPot, Balances>>;
+		pallet_transaction_payment::FungibleAdapter<Balances, DealWithFeesAccumulate>;
 	type OperationalFeeMultiplier = ConstU8<5>;
 	type WeightToFee = WeightToFee<Self>;
 	type LengthToFee = ConstantMultiplier<Balance, TransactionByteFee>;

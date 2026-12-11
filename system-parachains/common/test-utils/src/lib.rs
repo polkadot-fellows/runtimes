@@ -22,9 +22,9 @@ use codec::Decode;
 use frame_support::{
 	assert_noop, assert_ok,
 	traits::{
-		fungible::{Inspect, InspectHold, Mutate},
+		fungible::{Balanced, Credit, Inspect, InspectHold, Mutate},
 		tokens::Preservation,
-		Get, Hooks,
+		Get, Hooks, OnRuntimeUpgrade, OnUnbalanced,
 	},
 	weights::Weight,
 };
@@ -216,4 +216,127 @@ where
 	assert_eq!(LastForwardBlock::<Runtime>::get(), Some(1000));
 	// AND the period is one hour of relay chain blocks
 	assert_eq!(<Runtime as Config>::TransferPeriod::get(), relay_hour);
+}
+
+/// `Drain` moves everything above the ED from each of `sources` to the accumulation account, burns
+/// nothing, and does nothing on a second run.
+pub fn legacy_treasuries_drain_to_the_accumulation_account<Runtime, Drain>(
+	sources: Vec<AccountIdOf<Runtime>>,
+) where
+	Runtime: pallet_balances::Config + pallet_accumulate_and_forward::Config,
+	Drain: OnRuntimeUpgrade,
+{
+	type Balances<Runtime> = pallet_balances::Pallet<Runtime>;
+
+	// GIVEN distinct sources each holding the ED plus a balance, and a funded accumulation account
+	let mut distinct = sources.clone();
+	distinct.sort();
+	distinct.dedup();
+	assert_eq!(distinct.len(), sources.len(), "every source is a distinct account");
+	let ed = <Runtime as pallet_balances::Config>::ExistentialDeposit::get();
+	let balance = ed * 1_000u32.into();
+	let accumulation_account =
+		pallet_accumulate_and_forward::Pallet::<Runtime>::accumulation_account();
+	assert_ok!(Balances::<Runtime>::mint_into(&accumulation_account, ed));
+	for source in &sources {
+		assert_ok!(Balances::<Runtime>::mint_into(source, ed + balance));
+	}
+	let issuance_before = Balances::<Runtime>::total_issuance();
+	let accumulated_before = Balances::<Runtime>::balance(&accumulation_account);
+	let drained = balance * (sources.len() as u32).into();
+
+	// WHEN the migration runs
+	Drain::on_runtime_upgrade();
+
+	// THEN each source keeps only the ED, the rest accumulates and nothing is burned
+	for source in &sources {
+		assert_eq!(Balances::<Runtime>::balance(source), ed);
+	}
+	assert_eq!(Balances::<Runtime>::balance(&accumulation_account), accumulated_before + drained);
+	assert_eq!(Balances::<Runtime>::total_issuance(), issuance_before);
+
+	// WHEN it runs again
+	Drain::on_runtime_upgrade();
+
+	// THEN nothing moves
+	assert_eq!(Balances::<Runtime>::balance(&accumulation_account), accumulated_before + drained);
+}
+
+/// `Handler`, which takes transaction fees, sends fees to the accumulation account and tips to the
+/// collators' `staking_pot`.
+pub fn fees_accumulate_and_tips_go_to_collators<Runtime, Handler>(staking_pot: AccountIdOf<Runtime>)
+where
+	Runtime: pallet_balances::Config + pallet_accumulate_and_forward::Config,
+	Handler: OnUnbalanced<Credit<AccountIdOf<Runtime>, pallet_balances::Pallet<Runtime>>>,
+{
+	type Balances<Runtime> = pallet_balances::Pallet<Runtime>;
+
+	// GIVEN a funded accumulation account and staking pot
+	let ed = <Runtime as pallet_balances::Config>::ExistentialDeposit::get();
+	let accumulation_account =
+		pallet_accumulate_and_forward::Pallet::<Runtime>::accumulation_account();
+	assert_ok!(Balances::<Runtime>::mint_into(&accumulation_account, ed));
+	assert_ok!(Balances::<Runtime>::mint_into(&staking_pot, ed));
+	let issuance_before = Balances::<Runtime>::total_issuance();
+	let accumulated_before = Balances::<Runtime>::balance(&accumulation_account);
+	let pot_before = Balances::<Runtime>::balance(&staking_pot);
+	let (fee, tip) = (ed * 100u32.into(), ed * 10u32.into());
+
+	// WHEN a fee and a tip are paid
+	Handler::on_unbalanceds(
+		[Balances::<Runtime>::issue(fee), Balances::<Runtime>::issue(tip)].into_iter(),
+	);
+
+	// THEN the fee accumulates for the DAP and the tip goes to the collators
+	assert_eq!(Balances::<Runtime>::balance(&accumulation_account), accumulated_before + fee);
+	assert_eq!(Balances::<Runtime>::balance(&staking_pot), pot_before + tip);
+	assert_eq!(Balances::<Runtime>::total_issuance(), issuance_before + fee + tip);
+}
+
+/// The XCM trader of `XcmConfig` sends execution fees to the accumulation account. Drives it like
+/// the executor: buys weight with the quoted fee, then drops it.
+pub fn xcm_execution_fees_go_to_the_accumulation_account<Runtime, XcmConfig>(
+	fee_asset: xcm::latest::Location,
+) where
+	Runtime: pallet_balances::Config<Balance = u128> + pallet_accumulate_and_forward::Config,
+	XcmConfig: xcm_executor::Config,
+{
+	use xcm::latest::{AssetId, Fungibility, XcmContext};
+	use xcm_executor::{traits::WeightTrader, AssetsInHolding};
+	type Balances<Runtime> = pallet_balances::Pallet<Runtime>;
+
+	// GIVEN a funded accumulation account
+	let ed = <Runtime as pallet_balances::Config>::ExistentialDeposit::get();
+	let accumulation_account =
+		pallet_accumulate_and_forward::Pallet::<Runtime>::accumulation_account();
+	assert_ok!(Balances::<Runtime>::mint_into(&accumulation_account, ed));
+	let issuance_before = Balances::<Runtime>::total_issuance();
+	let accumulated_before = Balances::<Runtime>::balance(&accumulation_account);
+
+	// AND the fee the trader charges for some weight
+	let weight = Weight::from_parts(1_000_000_000, 64 * 1024);
+	let context = XcmContext::with_message_id([0; 32]);
+	let mut trader = <XcmConfig as xcm_executor::Config>::Trader::new();
+	let quote = trader
+		.quote_weight(weight, AssetId(fee_asset.clone()), &context)
+		.expect("the trader prices weight in the native asset");
+	let Fungibility::Fungible(fee) = quote.fun else { panic!("the fee is fungible") };
+	assert!(fee > 0, "weight is not free");
+
+	// WHEN the weight is bought with exactly that fee and the trader is dropped
+	let payment = AssetsInHolding::new_from_fungible_credit(
+		AssetId(fee_asset),
+		Box::new(Balances::<Runtime>::issue(fee)),
+	);
+	let unused = trader.buy_weight(weight, payment, &context).expect("the fee covers the weight");
+	assert!(unused.is_empty(), "the whole fee is spent");
+	drop(trader);
+
+	// THEN the fee accumulates for the DAP instead of being burned
+	assert_eq!(Balances::<Runtime>::balance(&accumulation_account), accumulated_before + fee);
+	assert_eq!(
+		Balances::<Runtime>::total_issuance(),
+		issuance_before + fee,
+		"the fee is not burned"
+	);
 }
