@@ -1667,8 +1667,6 @@ impl Default for RuntimeParameters {
 	}
 }
 
-// Keeps the relay chain randomness in storage, so `Society` can read it in `on_initialize`, before
-// the inherent has set the validation data of the block.
 impl indiv_pallet_relay_randomness::Config for Runtime {
 	type WeightInfo = weights::indiv_pallet_relay_randomness::WeightInfo<Runtime>;
 }
