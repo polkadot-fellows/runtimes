@@ -61,6 +61,7 @@ use indiv_support::{
 	},
 	utils::TypedGetToGet,
 };
+use polkadot_parachain_primitives::primitives::Sibling;
 use polkadot_runtime_constants::system_parachain::ASSET_HUB_ID;
 use scale_info::TypeInfo;
 #[cfg(feature = "runtime-benchmarks")]
@@ -95,10 +96,16 @@ use crate::parameters::dynamic_params;
 /// functionality supplied by `pallet-assets-holder`.
 pub type AssetsWithHolder = CombineAssetsWithHolder<Assets, AssetsHolder>;
 
-/// The asset that score payouts are denominated in: DOT, by its location as a `pallet-assets` id.
-///
-/// The score pot is not funded, so Root cannot schedule payouts and they stay disabled.
-pub type ScoreAssetLocation = xcm_config::RelayLocation;
+parameter_types! {
+	/// The asset that score payouts are denominated in: dotUSD, asset 7873 of the `Assets` pallet
+	/// on Asset Hub Polkadot, by its location as a `pallet-assets` id.
+	///
+	/// The score pot is not funded, so Root cannot schedule payouts and they stay disabled.
+	pub ScoreAssetLocation: Location = Location::new(
+		1,
+		[Junction::Parachain(ASSET_HUB_ID), PalletInstance(50), Junction::GeneralIndex(7873)],
+	);
+}
 
 /// The score payout asset as a single fungible.
 pub type ScoreFungibleAsset = ItemOf<AssetsWithHolder, ScoreAssetLocation, AccountId>;
@@ -375,14 +382,20 @@ impl indiv_pallet_coinage::Config for Runtime {
 	type BenchmarkHelper = benchmark_utils::CoinageBenchHelper;
 }
 
-/// Origin check that validates the caller is a sibling parachain and extracts its `ParaId`.
+/// Resolves the `ParaId` of a sibling parachain from its native origin or its signed sovereign
+/// account. A `Transact` with `OriginKind::SovereignAccount`, which `MembersSubscriber` sends,
+/// arrives as the signed sovereign account.
 pub struct EnsureSiblingParachain;
 impl frame_support::traits::EnsureOrigin<RuntimeOrigin> for EnsureSiblingParachain {
 	type Success = ParaId;
 
 	fn try_origin(o: RuntimeOrigin) -> Result<Self::Success, RuntimeOrigin> {
+		if let Ok(cumulus_pallet_xcm::Origin::SiblingParachain(id)) = o.clone().into() {
+			return Ok(id);
+		}
 		match o.clone().into() {
-			Ok(cumulus_pallet_xcm::Origin::SiblingParachain(id)) => Ok(id),
+			Ok(frame_system::RawOrigin::Signed(who)) =>
+				Sibling::try_from_account(&who).map(Into::into).ok_or(o),
 			_ => Err(o),
 		}
 	}
@@ -726,8 +739,8 @@ impl indiv_pallet_game::Config for Runtime {
 	type PeopleVoteWeight = ConstUint<2>;
 	type CandidateVoteWeight = ConstUint<1>;
 	// Groups have at least three players, so a game's `max_group_size` is 4 to `MaxGroupSize`.
-	// Some game benchmarks schedule games with `max_group_size = 2`, so the benchmarking build
-	// keeps the pallet minimum of 2. The weights do not depend on this value.
+	// The benchmarking build keeps the pallet minimum of 2. The game benchmarks take their group
+	// sizes from `MinGroupSize` and `MaxGroupSize`, and the weights were measured with this value.
 	#[cfg(not(feature = "runtime-benchmarks"))]
 	type MinGroupSize = ConstUint<3>;
 	#[cfg(feature = "runtime-benchmarks")]

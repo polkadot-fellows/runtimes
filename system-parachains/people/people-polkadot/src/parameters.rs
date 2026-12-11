@@ -342,8 +342,7 @@ impl EnsureOriginWithArg<RuntimeOrigin, RuntimeParametersKey> for DynamicParamet
 				origin.clone(),
 			)
 			.map(|_| ()),
-			// Where the chain sends data, the coinage settings, what score pays out in, and which
-			// account funds airdrop prizes.
+			// Where the chain sends data and the coinage settings.
 			RuntimeParametersKey::BulletinStorage(
 				BulletinStorageKey::BulletinChainLocation(_) |
 				BulletinStorageKey::BulletinTransactionStoragePalletIndex(_),
