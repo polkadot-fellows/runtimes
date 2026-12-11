@@ -698,6 +698,25 @@ fn session_key_deposit_works() {
 }
 
 #[test]
+fn purge_stale_session_keys_works() {
+	system_parachains_test_utils::purge_stale_session_keys_works::<Runtime>(|owner| {
+		let generated = SessionKeys::generate(&owner.encode(), None);
+		(generated.keys, generated.proof.encode())
+	});
+}
+
+#[test]
+fn purge_stale_session_keys_runs_at_the_release_that_ships_it() {
+	// GIVEN the gate of the one-off purge
+	// THEN this runtime's spec is not above it, else the purge never runs on chain
+	assert!(
+		crate::VERSION.spec_version <= crate::PurgeStaleSessionKeysVersion::get(),
+		"set `PurgeStaleSessionKeysVersion` to the released `spec_version`, or remove the purge \
+		 from the migrations if it already ran",
+	);
+}
+
+#[test]
 fn identity_slashes_accumulate_instead_of_being_burned() {
 	use crate::people::IdentityInfo;
 	use frame_support::traits::{

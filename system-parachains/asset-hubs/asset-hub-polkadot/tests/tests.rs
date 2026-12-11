@@ -1576,6 +1576,65 @@ fn session_key_deposit_works() {
 	});
 }
 
+#[test]
+fn purge_stale_session_keys_works() {
+	system_parachains_test_utils::purge_stale_session_keys_works::<Runtime>(|owner| {
+		let generated = SessionKeys::generate(&owner.encode(), None);
+		(generated.keys, generated.proof.encode())
+	});
+}
+
+#[test]
+fn purge_stale_session_keys_runs_at_the_release_that_ships_it() {
+	// GIVEN the gate of the one-off purge
+	// THEN this runtime's spec is not above it, else the purge never runs on chain
+	assert!(
+		asset_hub_polkadot_runtime::VERSION.spec_version <=
+			asset_hub_polkadot_runtime::PurgeStaleSessionKeysVersion::get(),
+		"set `PurgeStaleSessionKeysVersion` to the released `spec_version`, or remove the purge \
+		 from the migrations if it already ran",
+	);
+}
+
+#[test]
+fn stale_session_key_purge_covers_intentions_and_the_active_era() {
+	use asset_hub_polkadot_runtime::migrations::StakingValidators;
+	use system_parachains_common::session_keys::ValidatorAccounts;
+
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		let intention = AccountId::from([1u8; 32]);
+		let chilled = AccountId::from([2u8; 32]);
+		let previous_era = AccountId::from([3u8; 32]);
+		// GIVEN an intention, a validator exposed in the active era that has chilled since, and
+		// one exposed only in the era before
+		pallet_staking_async::Validators::<Runtime>::insert(
+			&intention,
+			pallet_staking_async::ValidatorPrefs::default(),
+		);
+		pallet_staking_async::ActiveEra::<Runtime>::put(pallet_staking_async::ActiveEraInfo {
+			index: 5,
+			start: Some(0),
+		});
+		pallet_staking_async::ErasStakersOverview::<Runtime>::insert(
+			5,
+			&chilled,
+			sp_staking::PagedExposureMetadata::default(),
+		);
+		pallet_staking_async::ErasStakersOverview::<Runtime>::insert(
+			4,
+			&previous_era,
+			sp_staking::PagedExposureMetadata::default(),
+		);
+
+		// WHEN the purge asks for the validators it always covers
+		let (validators, weight) = StakingValidators::validator_accounts();
+
+		// THEN they are the intentions and the validators of the active era
+		assert_eq!(validators, [intention, chilled].into_iter().collect());
+		assert!(weight.ref_time() > 0);
+	});
+}
+
 /// The addresses that emitted an ERC-20 `Transfer` log in the current block.
 fn erc20_transfer_log_emitters() -> Vec<sp_core::H160> {
 	let transfer = sp_core::H256(sp_io::hashing::keccak_256(b"Transfer(address,address,uint256)"));
