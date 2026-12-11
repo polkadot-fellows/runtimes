@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
-- Asset Hub Kusama: improve the randomness for `pallet-society` ([#PRNUMBER](https://github.com/polkadot-fellows/runtimes/pull/PRNUMBER)).
+- Asset Hub Kusama: improve the randomness for `pallet-society` ([#1419](https://github.com/polkadot-fellows/runtimes/pull/1419)).
 
 ## [2.7.2] 10.12.2026
 
