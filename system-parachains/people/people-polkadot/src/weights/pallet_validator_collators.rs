@@ -19,7 +19,7 @@
 //! THIS FILE WAS AUTO-GENERATED USING THE SUBSTRATE BENCHMARK CLI VERSION 65.0.0
 //! DATE: 2026-12-11, STEPS: `50`, REPEAT: `20`, LOW RANGE: `[]`, HIGH RANGE: `[]`
 //! WORST CASE MAP SIZE: `1000000`
-//! HOSTNAME: `2405de104b78`, CPU: `Intel(R) Core(TM) i9-14900`
+//! HOSTNAME: `a7f33e3bd68d`, CPU: `Intel(R) Core(TM) i9-14900`
 //! WASM-EXECUTION: `Compiled`, CHAIN: `None`, DB CACHE: 1024
 
 // Executed Command:
@@ -64,11 +64,11 @@ impl<T: frame_system::Config> pallet_validator_collators::WeightInfo for WeightI
 		// Proof Size summary in bytes:
 		//  Measured:  `32129`
 		//  Estimated: `33491`
-		// Minimum execution time: 48_795_000 picoseconds.
-		Weight::from_parts(51_448_304, 0)
+		// Minimum execution time: 49_651_000 picoseconds.
+		Weight::from_parts(52_147_453, 0)
 			.saturating_add(Weight::from_parts(0, 33491))
-			// Standard Error: 93
-			.saturating_add(Weight::from_parts(11_634, 0).saturating_mul(n.into()))
+			// Standard Error: 91
+			.saturating_add(Weight::from_parts(11_644, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(3))
 	}
@@ -82,8 +82,8 @@ impl<T: frame_system::Config> pallet_validator_collators::WeightInfo for WeightI
 		// Proof Size summary in bytes:
 		//  Measured:  `108`
 		//  Estimated: `33491`
-		// Minimum execution time: 6_788_000 picoseconds.
-		Weight::from_parts(7_683_000, 0)
+		// Minimum execution time: 6_759_000 picoseconds.
+		Weight::from_parts(7_621_000, 0)
 			.saturating_add(Weight::from_parts(0, 33491))
 			.saturating_add(T::DbWeight::get().reads(1))
 			.saturating_add(T::DbWeight::get().writes(2))
@@ -94,8 +94,8 @@ impl<T: frame_system::Config> pallet_validator_collators::WeightInfo for WeightI
 		// Proof Size summary in bytes:
 		//  Measured:  `60`
 		//  Estimated: `1517`
-		// Minimum execution time: 2_856_000 picoseconds.
-		Weight::from_parts(3_182_000, 0)
+		// Minimum execution time: 2_853_000 picoseconds.
+		Weight::from_parts(3_150_000, 0)
 			.saturating_add(Weight::from_parts(0, 1517))
 			.saturating_add(T::DbWeight::get().reads(1))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -106,8 +106,8 @@ impl<T: frame_system::Config> pallet_validator_collators::WeightInfo for WeightI
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_980_000 picoseconds.
-		Weight::from_parts(3_464_000, 0)
+		// Minimum execution time: 2_998_000 picoseconds.
+		Weight::from_parts(3_554_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			.saturating_add(T::DbWeight::get().writes(1))
 	}
@@ -117,8 +117,8 @@ impl<T: frame_system::Config> pallet_validator_collators::WeightInfo for WeightI
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_968_000 picoseconds.
-		Weight::from_parts(3_482_000, 0)
+		// Minimum execution time: 3_013_000 picoseconds.
+		Weight::from_parts(3_570_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			.saturating_add(T::DbWeight::get().writes(1))
 	}
@@ -128,8 +128,8 @@ impl<T: frame_system::Config> pallet_validator_collators::WeightInfo for WeightI
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_999_000 picoseconds.
-		Weight::from_parts(3_441_000, 0)
+		// Minimum execution time: 3_058_000 picoseconds.
+		Weight::from_parts(3_531_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			.saturating_add(T::DbWeight::get().writes(1))
 	}
@@ -141,8 +141,8 @@ impl<T: frame_system::Config> pallet_validator_collators::WeightInfo for WeightI
 		// Proof Size summary in bytes:
 		//  Measured:  `4`
 		//  Estimated: `3509`
-		// Minimum execution time: 3_389_000 picoseconds.
-		Weight::from_parts(3_730_000, 0)
+		// Minimum execution time: 3_401_000 picoseconds.
+		Weight::from_parts(3_797_000, 0)
 			.saturating_add(Weight::from_parts(0, 3509))
 			.saturating_add(T::DbWeight::get().reads(2))
 			.saturating_add(T::DbWeight::get().writes(2))
@@ -163,8 +163,8 @@ impl<T: frame_system::Config> pallet_validator_collators::WeightInfo for WeightI
 		// Proof Size summary in bytes:
 		//  Measured:  `161`
 		//  Estimated: `1493`
-		// Minimum execution time: 7_947_000 picoseconds.
-		Weight::from_parts(8_624_000, 0)
+		// Minimum execution time: 8_334_000 picoseconds.
+		Weight::from_parts(8_884_000, 0)
 			.saturating_add(Weight::from_parts(0, 1493))
 			.saturating_add(T::DbWeight::get().reads(6))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -175,8 +175,6 @@ impl<T: frame_system::Config> pallet_validator_collators::WeightInfo for WeightI
 	/// Proof: `ValidatorCollators::AuthoredBlocks` (`max_values`: None, `max_size`: Some(44), added: 2519, mode: `MaxEncodedLen`)
 	/// Storage: `ValidatorCollators::CounterForAuthoredBlocks` (r:1 w:1)
 	/// Proof: `ValidatorCollators::CounterForAuthoredBlocks` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `MaxEncodedLen`)
-	/// Storage: `ValidatorCollators::DrawnCollators` (r:1 w:0)
-	/// Proof: `ValidatorCollators::DrawnCollators` (`max_values`: Some(1), `max_size`: Some(32006), added: 32501, mode: `MaxEncodedLen`)
 	/// Storage: `XcmpQueue::DeliveryFeeFactor` (r:1 w:0)
 	/// Proof: `XcmpQueue::DeliveryFeeFactor` (`max_values`: None, `max_size`: Some(28), added: 2503, mode: `MaxEncodedLen`)
 	/// Storage: `PolkadotXcm::SupportedVersion` (r:1 w:0)
@@ -191,16 +189,16 @@ impl<T: frame_system::Config> pallet_validator_collators::WeightInfo for WeightI
 	/// The range of component `o` is `[0, 150]`.
 	fn report_blocks(v: u32, o: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `64570 + o * (48 ±0) + v * (49 ±0)`
-		//  Estimated: `67958 + o * (2519 ±0) + v * (2519 ±0)`
-		// Minimum execution time: 852_202_000 picoseconds.
-		Weight::from_parts(138_007_976, 0)
-			.saturating_add(Weight::from_parts(0, 67958))
-			// Standard Error: 1_892
-			.saturating_add(Weight::from_parts(5_282_812, 0).saturating_mul(v.into()))
-			// Standard Error: 12_568
-			.saturating_add(Weight::from_parts(4_793_428, 0).saturating_mul(o.into()))
-			.saturating_add(T::DbWeight::get().reads(8))
+		//  Measured:  `32539 + o * (48 ±0) + v * (49 ±0)`
+		//  Estimated: `35927 + o * (2519 ±0) + v * (2519 ±0)`
+		// Minimum execution time: 830_371_000 picoseconds.
+		Weight::from_parts(76_865_502, 0)
+			.saturating_add(Weight::from_parts(0, 35927))
+			// Standard Error: 1_707
+			.saturating_add(Weight::from_parts(5_316_163, 0).saturating_mul(v.into()))
+			// Standard Error: 11_339
+			.saturating_add(Weight::from_parts(4_988_454, 0).saturating_mul(o.into()))
+			.saturating_add(T::DbWeight::get().reads(7))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(v.into())))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(o.into())))
 			.saturating_add(T::DbWeight::get().writes(3))
