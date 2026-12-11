@@ -25,6 +25,7 @@
 //! Each stage adds its checker as one module here and one entry in the test's checker tuple.
 
 pub mod accounts;
+pub mod asset_traps;
 pub mod dust;
 pub mod issuance;
 pub mod manager;
@@ -76,7 +77,7 @@ fn hypothetical_fn<R>(f: impl FnOnce() -> R) -> R {
 }
 
 #[allow(clippy::unused_unit)]
-#[impl_trait_for_tuples::impl_for_tuples(8)]
+#[impl_trait_for_tuples::impl_for_tuples(9)]
 impl RcMigrationCheck for Tuple {
 	for_tuples! { type RcPrePayload = ( #( Tuple::RcPrePayload ),* ); }
 	for_tuples! { type RcPostPayload = ( #( Tuple::RcPostPayload ),* ); }
@@ -91,7 +92,7 @@ impl RcMigrationCheck for Tuple {
 }
 
 #[allow(clippy::unused_unit)]
-#[impl_trait_for_tuples::impl_for_tuples(8)]
+#[impl_trait_for_tuples::impl_for_tuples(9)]
 impl<P: Para> ParaMigrationCheck<P> for Tuple {
 	for_tuples! { type RcPrePayload = ( #( Tuple::RcPrePayload ),* ); }
 	for_tuples! { type RcPostPayload = ( #( Tuple::RcPostPayload ),* ); }

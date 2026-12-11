@@ -17,6 +17,7 @@
 //! Test runtime for `pallet-rc2-migrator`.
 
 use crate as pallet_rc2_migrator;
+use crate::{AssetTrap, AssetTraps};
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use frame_support::{
 	derive_impl, ord_parameter_types, parameter_types,
@@ -39,6 +40,7 @@ use runtime_parachains::{
 	shared,
 };
 use scale_info::TypeInfo;
+use sp_core::H256;
 use sp_runtime::{
 	traits::{AccountIdConversion, BlakeTwo256, Hash, IdentityLookup},
 	transaction_validity::TransactionPriority,
@@ -355,6 +357,8 @@ pub const AH_PARA_ID: u32 = 1000;
 pub const AH_ED: u128 = 5;
 /// Free balance that follows a deposit to the Coretime chain.
 pub const CT_FREE_BUFFER: u128 = 100;
+/// The account on Asset Hub that receives the asset traps worth less than `AH_ED`.
+pub const DUST_BENEFICIARY: AccountId = AccountId32::new([20; 32]);
 pub const WARM_UP: u64 = 4;
 pub const COOL_OFF: u64 = 10;
 /// The most TI Correction may burn, for tests that schedule the migration.
@@ -424,6 +428,7 @@ parameter_types! {
 		vec![pallet_account(), other_pot(), TreasuryAccount::get(), OnDemand::account_id()];
 	pub const SweepBeneficiary: AccountId = SWEEP_BENEFICIARY;
 	pub static MaxManagerReapRetries: u32 = 1;
+	pub const DustBeneficiary: AccountId = DUST_BENEFICIARY;
 }
 
 impl pallet_rc2_migrator::Config for Test {
@@ -442,6 +447,7 @@ impl pallet_rc2_migrator::Config for Test {
 	type SweptAccounts = MockPots;
 	type MaxManagerReapRetries = MaxManagerReapRetries;
 	type SweepBeneficiary = SweepBeneficiary;
+	type AssetTrapDustBeneficiary = DustBeneficiary;
 }
 
 /// Tags for [`TaggedRemark`], one per call set.
@@ -550,6 +556,23 @@ pub fn teleport(deposits: &[(AccountId, u128)]) -> (Location, Xcm<()>) {
 		),
 	}));
 	(ah_dest(), Xcm(message))
+}
+
+/// Trap `trap` `times` more times, under the key `pallet-xcm` gives a trap: the hash of the
+/// claimer, in the current XCM version, and the assets as they are. Returns the key.
+pub fn make_trap(trap: &AssetTrap, times: u32) -> H256 {
+	let claimer = Location::try_from(trap.claimer.clone()).expect("claimer converts");
+	let hash = BlakeTwo256::hash_of(&(&claimer, &trap.assets));
+	AssetTraps::mutate(hash, |n| *n += times);
+	hash
+}
+
+/// The trap a failed message from `claimer` leaves behind when it held `amount` of the native
+/// token.
+pub fn native_trap(claimer: impl Into<Location>, amount: u128) -> AssetTrap {
+	let claimer: Location = claimer.into();
+	let assets: Assets = (Here, amount).into();
+	AssetTrap { claimer: claimer.into(), assets: assets.into(), xcm_v1: false }
 }
 
 /// Give `who` exactly `amount` of free balance.

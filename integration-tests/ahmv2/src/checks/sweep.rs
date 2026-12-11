@@ -166,16 +166,16 @@ impl ParaMigrationCheck<AssetHubPara> for SweepChecker {
 		swept: &Self::RcPostPayload,
 		ah_pre: Self::PrePayload,
 	) {
-		// The beneficiary gains exactly the pots, the dust sent to it, and Asset Hub's sovereign's
-		// share.
+		// The beneficiary gains the pots, dust, Asset Hub's sovereign share and asset trap payouts.
+		let trapped = super::asset_traps::payouts().get(&rc_pre.beneficiary).copied().unwrap_or(0);
 		let arrived = total::<Ah>(&rc_pre.beneficiary)
 			.checked_sub(ah_pre)
 			.expect("the beneficiary did not shrink");
 		assert_eq!(
 			arrived,
-			swept + rc_pre.dust + rc_pre.ah_sovereign_share,
-			"the beneficiary got something other than the {swept} swept, {} of dust and the {} \
-			 from Asset Hub's sovereign",
+			swept + rc_pre.dust + rc_pre.ah_sovereign_share + trapped,
+			"the beneficiary got something other than the {swept} swept, {} of dust, the {} \
+			 from Asset Hub's sovereign, and {trapped} of asset traps",
 			rc_pre.dust,
 			rc_pre.ah_sovereign_share
 		);

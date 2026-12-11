@@ -17,7 +17,7 @@
 //! Checks of the accounts stage over all three chains.
 
 use crate::{
-	checks::{issuance::ah_checking_account, ParaMigrationCheck, RcMigrationCheck},
+	checks::{asset_traps, issuance::ah_checking_account, ParaMigrationCheck, RcMigrationCheck},
 	mock::{network, AssetHubPara, CoretimePara},
 };
 use migrator_types::translate_destination;
@@ -275,10 +275,12 @@ impl ParaMigrationCheck<AssetHubPara> for AccountsChecker {
 	fn pre_check(rc_pre: &Self::RcPrePayload) -> Self::PrePayload {
 		let beneficiary = <Rc as pallet_rc2_migrator::Config>::SweepBeneficiary::get();
 		let manager_payee = rc_pre.manager.as_ref().map(AccountsMigrator::<Rc>::ah_destination);
+		let traps = asset_traps::payouts();
 		let balances = rc_pre
 			.ah_destinations
 			.keys()
 			.chain(rc_pre.dust.keys())
+			.chain(traps.keys())
 			.chain([&beneficiary])
 			.chain(manager_payee.as_ref())
 			.map(|dest| (dest.clone(), account_data::<Ah>(dest).total()))
@@ -291,22 +293,24 @@ impl ParaMigrationCheck<AssetHubPara> for AccountsChecker {
 		// `ManagerChecker` checks what the manager's payee gets. A destination can also receive
 		// dust from another account, which Sweep Dust sends.
 		let beneficiary = <Rc as pallet_rc2_migrator::Config>::SweepBeneficiary::get();
+		let traps = asset_traps::payouts();
 		let mut arrived = 0u128;
 		for (dest, before) in &ah_pre.balances {
 			let delta = grown(dest, *before, account_data::<Ah>(dest).total());
 			arrived += delta;
 			let dust = rc_pre.dust.get(dest).copied().unwrap_or_default();
+			let trapped = traps.get(dest).copied().unwrap_or_default();
 
 			let Some(expected) = rc_pre.ah_destinations.get(dest) else { continue };
 			if expected.all_plain && *dest != beneficiary {
 				assert_eq!(
 					delta,
-					expected.total + dust,
+					expected.total + dust + trapped,
 					"plain account {dest:?} must land on AH whole"
 				);
 			}
 			if expected.all_pure_like {
-				assert_eq!(delta, dust, "pure-like {dest:?} must not land on AH");
+				assert_eq!(delta, dust + trapped, "pure-like {dest:?} must not land on AH");
 			}
 		}
 
