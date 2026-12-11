@@ -1043,11 +1043,14 @@ fn game_uses_the_configured_player_statement_limit() {
 		assert_noop!(
 			Parameters::set_parameter(
 				RuntimeOrigin::signed(ALICE.into()),
-				parameter(Some(updated))
+				parameter(Some(updated.clone()))
 			),
 			DispatchError::BadOrigin,
 		);
-		assert_ok!(Parameters::set_parameter(RuntimeOrigin::root(), parameter(Some(updated))));
+		assert_ok!(Parameters::set_parameter(
+			RuntimeOrigin::root(),
+			parameter(Some(updated.clone()))
+		));
 		assert_eq!(PlayerLimit::get(), StatementAllowance::from(updated));
 
 		assert_ok!(Parameters::set_parameter(RuntimeOrigin::root(), parameter(None)));
