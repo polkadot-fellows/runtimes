@@ -4,11 +4,7 @@ Changelog for the runtimes governed by the Polkadot Fellowship.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [2.7.2] 10.12.2026
-
-### Added
-
-- Asset Hub Polkadot: add `pallet-kill-switch` and `pallet-tx-pause`. Governance can pause the PSM, swaps, asset transfers, XCM transfers, staking or a single call in steps: the Fellowship's bots for an hour, two Fellowship fast tracks for 12 hours and 2 days, the Fellowship for 7 days, and Root until it's lifted. Each step can only take a pause over from a lower one, except that the Fellowship can renew its own. A pause that runs out can't be started again by the same steps for 7 days, and one that is lifted can't be started again by the steps below whoever lifted it. Every step can pause a group or a single call. The bots and fast tracks need new tracks on Collectives, so until those land only the Fellowship and Root can pause. A pause blocks extrinsics and XCM `Transact`, not contracts, incoming XCM or swaps for fees yet ([#1344](https://github.com/polkadot-fellows/runtimes/pull/1344)).
+## [Unreleased]
 
 ### Changed
 
@@ -19,6 +15,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Removed
 
 - Polkadot system chains: remove the unused treasury accounts and `RelayTreasuryLocation` matchers ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+
+## [2.7.2] 10.12.2026
+
+### Added
+
+- Asset Hub Polkadot: add `pallet-kill-switch` and `pallet-tx-pause`. Governance can pause the PSM, swaps, asset transfers, XCM transfers, staking or a single call in steps: the Fellowship's bots for an hour, two Fellowship fast tracks for 12 hours and 2 days, the Fellowship for 7 days, and Root until it's lifted. Each step can only take a pause over from a lower one, except that the Fellowship can renew its own. A pause that runs out can't be started again by the same steps for 7 days, and one that is lifted can't be started again by the steps below whoever lifted it. Every step can pause a group or a single call. The bots and fast tracks need new tracks on Collectives, so until those land only the Fellowship and Root can pause. A pause blocks extrinsics and XCM `Transact`, not contracts, incoming XCM or swaps for fees yet ([#1344](https://github.com/polkadot-fellows/runtimes/pull/1344)).
+
+### Changed
+
 - All runtimes: 20 `polkadot-sdk` crates are taken from a patched `stable2611` branch.
 - Asset Hub Polkadot and Kusama: `pallet-revive` runs three multi-block migrations (v4, v5, and v6). From the block that enacts the upgrade until they complete, contract calls, instantiations, code uploads and removals, `set_code`, and their dry runs fail with `MigrationsOngoing`. This includes calls sent by XCM, and `eth_call`, `eth_estimateGas`, and `debug_traceCall` through the Ethereum RPC. Until v5 has moved an account's row, the `code`, `balance`, and `get_storage` runtime APIs can read the account as absent. v5 moves `AccountInfoOf` and `NativeDepositOf` to `Blake2_128Concat` keys, so tooling that builds raw storage keys for these maps needs updating ([SDK #14063](https://github.com/paritytech/polkadot-sdk/pull/14063), [SDK #14151](https://github.com/paritytech/polkadot-sdk/pull/14151), [SDK #14234](https://github.com/paritytech/polkadot-sdk/pull/14234)).
 - Asset Hub Polkadot and Kusama: changes for contract developers and Ethereum tooling in `pallet-revive` ([SDK #14234](https://github.com/paritytech/polkadot-sdk/pull/14234)):
