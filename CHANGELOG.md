@@ -4,7 +4,7 @@ Changelog for the runtimes governed by the Polkadot Fellowship.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Unreleased]
+## [2.7.2] 10.12.2026
 
 ### Added
 
@@ -19,6 +19,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Removed
 
 - Polkadot system chains: remove the unused treasury accounts and `RelayTreasuryLocation` matchers ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+- All runtimes: 20 `polkadot-sdk` crates are taken from a patched `stable2611` branch.
+- Asset Hub Polkadot and Kusama: `pallet-revive` runs three multi-block migrations (v4, v5, and v6). From the block that enacts the upgrade until they complete, contract calls, instantiations, code uploads and removals, `set_code`, and their dry runs fail with `MigrationsOngoing`. This includes calls sent by XCM, and `eth_call`, `eth_estimateGas`, and `debug_traceCall` through the Ethereum RPC. Until v5 has moved an account's row, the `code`, `balance`, and `get_storage` runtime APIs can read the account as absent. v5 moves `AccountInfoOf` and `NativeDepositOf` to `Blake2_128Concat` keys, so tooling that builds raw storage keys for these maps needs updating ([SDK #14063](https://github.com/paritytech/polkadot-sdk/pull/14063), [SDK #14151](https://github.com/paritytech/polkadot-sdk/pull/14151), [SDK #14234](https://github.com/paritytech/polkadot-sdk/pull/14234)).
+- Asset Hub Polkadot and Kusama: changes for contract developers and Ethereum tooling in `pallet-revive` ([SDK #14234](https://github.com/paritytech/polkadot-sdk/pull/14234)):
+  - Cold/hot pricing now also covers calls, value transfers, code loads, and contract creation, following EIP-2929. `call` and `instantiate` now charge the reads of the contract's code to their `weight_limit`, so a limit that was just enough before can be too low and should be estimated again with a dry run ([SDK #12673](https://github.com/paritytech/polkadot-sdk/pull/12673)).
+  - The callee of a call shaped like Solidity's `transfer()` or `send()`, and every contract it calls, can no longer write persistent storage, move value, or create or terminate a contract. A delegate call with a gas limit of exactly 2300 gets the same limits. The receiver may call back into the sender under these limits. The `ERC20`, XCM, asset conversion, and vesting precompiles refuse state changes in such a call ([SDK #12673](https://github.com/paritytech/polkadot-sdk/pull/12673)).
+  - A new contract account holds no native balance until value is sent to it. A contract's base deposit includes an account deposit equal to the existential deposit, so storage deposit limits have to cover it for every contract that a call creates. The first value transfer to an account that does not exist, or that is kept alive without the existential deposit, such as a contract account, charges the origin one existential deposit as a storage deposit and costs additional weight ([SDK #14151](https://github.com/paritytech/polkadot-sdk/pull/14151)).
+  - Transactions from the zero address are rejected ([SDK #14104](https://github.com/paritytech/polkadot-sdk/pull/14104)).
+  - The gas used by calls to the modexp precompile (address `0x05`) now follows benchmarked weights for the modulus length, the exponent bit length, and the parity of the modulus; the base length does not change it. Contracts that forward a fixed gas amount to the precompile should estimate that amount again ([SDK #14177](https://github.com/paritytech/polkadot-sdk/pull/14177)).
 
 ## [2.7.1] 06.12.2026
 
