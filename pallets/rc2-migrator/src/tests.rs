@@ -16,13 +16,16 @@
 
 use crate::{
 	mock::*, xcm_config::NothingOnceDataMigrationStarts, AssetTrap, AssetTrapRejection, AssetTraps,
-	BlockLimits, CtMigratorCall, CtRuntimeCall, Error, Event, Manager, MaxTiCorrection,
-	MigratedBalances, MigrationPhase, Paused, RcMigratedBalance, RcMigrationStage, TakenAssetTraps,
+	BlockLimits, CtMigratorCall, CtRuntimeCall, DenySignedOnceMigrationStarts, Error, Event,
+	Limits, Manager, MaxTiCorrection, MigratedBalances, MigrationPhase, Paused, RcMigratedBalance,
+	RcMigrationStage, TakenAssetTraps,
 };
 use codec::{Encode, MaxEncodedLen};
 use frame_support::{
 	assert_noop, assert_ok,
-	traits::{ContainsPair, Everything},
+	dispatch::{DispatchResultWithPostInfo, GetDispatchInfo, Pays},
+	hypothetically,
+	traits::{ContainsPair, Everything, GetCallName, UnfilteredDispatchable},
 };
 use migrator_types::{
 	PortableAccount, PortableHold, PortableHoldReason, PortableProxy, PortableProxyDelegate,
@@ -30,7 +33,11 @@ use migrator_types::{
 };
 use runtime_parachains::configuration;
 use sp_core::H256;
-use sp_runtime::{traits::Dispatchable, DispatchError::BadOrigin};
+use sp_runtime::{
+	traits::{Dispatchable, TransactionExtension, TxBaseImplication},
+	transaction_validity::{InvalidTransaction, TransactionSource, TransactionValidityError},
+	DispatchError::BadOrigin,
+};
 use xcm::prelude::*;
 
 fn stage() -> Stage {
@@ -201,7 +208,8 @@ fn the_admin_origin_or_the_manager_schedules_and_only_into_the_future() {
 				WARM_UP,
 				COOL_OFF,
 				MAX_TI_CORRECTION
-			),
+			)
+			.map_err(|e| e.error),
 			Error::<Test>::StartInPast
 		);
 
@@ -259,7 +267,8 @@ fn the_manager_drives_the_migration_but_cannot_appoint_one() {
 		// WHEN the manager appoints a manager. THEN it is refused, so the appointment stays with
 		// the admin origin alone.
 		assert_noop!(
-			Rc2Migrator::set_manager(RuntimeOrigin::signed(ALICE), Some(CORETIME)),
+			Rc2Migrator::set_manager(RuntimeOrigin::signed(ALICE), Some(CORETIME))
+				.map_err(|e| e.error),
 			BadOrigin
 		);
 
@@ -977,6 +986,133 @@ fn teleport_trust_ends_when_the_data_migration_starts() {
 	});
 }
 
+/// What [`DenySignedOnceMigrationStarts`] says about `call` sent from `origin`.
+fn validate_tx(origin: RuntimeOrigin, call: &RuntimeCall) -> Result<(), TransactionValidityError> {
+	DenySignedOnceMigrationStarts::<Test>::new()
+		.validate(
+			origin,
+			call,
+			&call.get_dispatch_info(),
+			0,
+			(),
+			&TxBaseImplication(call),
+			TransactionSource::External,
+		)
+		.map(|_| ())
+}
+
+#[test]
+fn signed_transactions_are_refused_once_the_migration_starts() {
+	new_test_ext().execute_with(|| {
+		// A call the call filter lets through during the migration, and a migrator call.
+		let remark = tagged_remark(INTRA_MIGRATION);
+		let migrator_call = RuntimeCall::Rc2Migrator(crate::Call::pause_migration {});
+		for stage in all_stages() {
+			// GIVEN the machine at `stage`.
+			set_stage(stage.clone());
+
+			// THEN a signed account's transaction is valid only before the start, whatever it
+			// calls.
+			let expected =
+				if stage.has_started() { Err(InvalidTransaction::Call.into()) } else { Ok(()) };
+			for call in [&remark, &migrator_call] {
+				assert_eq!(
+					validate_tx(RuntimeOrigin::signed(ALICE), call),
+					expected,
+					"{call:?} at {stage:?}"
+				);
+			}
+
+			// THEN an unsigned transaction passes.
+			assert_ok!(validate_tx(RuntimeOrigin::none(), &remark));
+		}
+	});
+}
+
+#[test]
+fn the_manager_and_the_admin_origin_still_send_migrator_calls() {
+	new_test_ext().execute_with(|| {
+		// GIVEN Bob is the manager. The mock's admin origin is a signed account too.
+		Manager::<Test>::put(BOB);
+
+		let remark = tagged_remark(INTRA_MIGRATION);
+		let migrator_call = RuntimeCall::Rc2Migrator(crate::Call::pause_migration {});
+		for stage in all_stages() {
+			// GIVEN the machine at `stage`.
+			set_stage(stage.clone());
+
+			for who in [BOB, ADMIN] {
+				// THEN their migrator calls are valid at every stage.
+				assert_ok!(validate_tx(RuntimeOrigin::signed(who.clone()), &migrator_call));
+				// THEN their other calls are refused from the start, like anyone's.
+				assert_eq!(
+					validate_tx(RuntimeOrigin::signed(who.clone()), &remark).is_ok(),
+					!stage.has_started(),
+					"{who:?} at {stage:?}"
+				);
+			}
+		}
+	});
+}
+
+/// One of each call of this pallet.
+fn every_migrator_call() -> Vec<crate::Call<Test>> {
+	vec![
+		crate::Call::schedule_migration {
+			start: now_ms() + BLOCK_TIME_MS,
+			warm_up: WARM_UP,
+			cool_off: COOL_OFF,
+			max_ti_correction: MAX_TI_CORRECTION,
+		},
+		crate::Call::force_set_stage { stage: Stage::WarmUp { end_at: 10 } },
+		crate::Call::ct_ready {},
+		crate::Call::cancel_migration {},
+		crate::Call::set_manager { new: None },
+		crate::Call::pause_migration {},
+		crate::Call::resume_migration {},
+		crate::Call::set_limits { limits: Limits::<Test>::get() },
+		crate::Call::set_max_ti_correction { max: MAX_TI_CORRECTION },
+		crate::Call::submit_asset_traps { traps: vec![], finished: false },
+	]
+}
+
+#[test]
+fn the_manager_pays_no_fee_whether_its_call_succeeds_or_fails() {
+	new_test_ext().execute_with(|| {
+		// GIVEN Bob is the manager and the machine waits for the Coretime chain.
+		Manager::<Test>::put(BOB);
+		set_stage(Stage::WaitingForCt);
+
+		let calls = every_migrator_call();
+		let names: Vec<_> = calls.iter().map(|call| call.get_call_name()).collect();
+		assert_eq!(names, crate::Call::<Test>::get_call_names(), "a call is missing");
+
+		let mut manager_succeeded = vec![];
+		for call in calls {
+			for who in [BOB, ADMIN, ALICE] {
+				// WHEN `who` sends `call`.
+				let result = hypothetically!(call
+					.clone()
+					.dispatch_bypass_filter(RuntimeOrigin::signed(who.clone())));
+				let pays = match &result {
+					Ok(info) => info.pays_fee,
+					Err(e) => e.post_info.pays_fee,
+				};
+
+				// THEN the manager pays no fee, and anyone else pays.
+				let expected = if who == BOB { Pays::No } else { Pays::Yes };
+				assert_eq!(pays, expected, "{call:?} from {who:?}");
+				if who == BOB {
+					manager_succeeded.push(result.is_ok());
+				}
+			}
+		}
+
+		// The manager's calls above include ones that succeed and ones that fail.
+		assert!(manager_succeeded.contains(&true) && manager_succeeded.contains(&false));
+	});
+}
+
 /// The events of the asset traps submitted so far, oldest first.
 fn trap_events() -> Vec<Event<Test>> {
 	System::events()
@@ -991,7 +1127,7 @@ fn trap_events() -> Vec<Event<Test>> {
 }
 
 /// Submit `traps` as root, without finishing.
-fn submit(traps: Vec<AssetTrap>) -> sp_runtime::DispatchResult {
+fn submit(traps: Vec<AssetTrap>) -> DispatchResultWithPostInfo {
 	Rc2Migrator::submit_asset_traps(RuntimeOrigin::root(), traps, false)
 }
 
@@ -1028,11 +1164,16 @@ fn the_manager_or_the_admin_submits_asset_traps_and_only_while_they_are_awaited(
 			);
 		}
 
-		// WHEN the manager, the admin origin and root submit. THEN each is accepted.
-		for origin in
-			[RuntimeOrigin::signed(ALICE), RuntimeOrigin::signed(ADMIN), RuntimeOrigin::root()]
-		{
-			assert_ok!(Rc2Migrator::submit_asset_traps(origin, vec![], false));
+		// WHEN the manager, the admin origin and root submit. THEN each is accepted, and only
+		// the manager's call waives its fee.
+		for (origin, expected) in [
+			(RuntimeOrigin::signed(ALICE), Pays::No),
+			(RuntimeOrigin::signed(ADMIN), Pays::Yes),
+			(RuntimeOrigin::root(), Pays::Yes),
+		] {
+			let info = Rc2Migrator::submit_asset_traps(origin, vec![], false)
+				.expect("authorized to submit asset traps");
+			assert_eq!(info.pays_fee, expected);
 		}
 		assert_stage(Stage::WaitingForAssetTraps);
 
