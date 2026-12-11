@@ -427,6 +427,7 @@ parameter_types! {
 	pub MockPots: Vec<AccountId> =
 		vec![pallet_account(), other_pot(), TreasuryAccount::get(), OnDemand::account_id()];
 	pub const SweepBeneficiary: AccountId = SWEEP_BENEFICIARY;
+	pub static MaxManagerReapRetries: u32 = 1;
 	pub const DustBeneficiary: AccountId = DUST_BENEFICIARY;
 }
 
@@ -444,6 +445,7 @@ impl pallet_rc2_migrator::Config for Test {
 	type IntraMigrationCalls = TaggedRemark<INTRA_MIGRATION>;
 	type PostMigrationCalls = TaggedRemark<POST_MIGRATION>;
 	type SweptAccounts = MockPots;
+	type MaxManagerReapRetries = MaxManagerReapRetries;
 	type SweepBeneficiary = SweepBeneficiary;
 	type AssetTrapDustBeneficiary = DustBeneficiary;
 }
@@ -470,6 +472,7 @@ pub fn tagged_remark(tag: u8) -> RuntimeCall {
 pub fn new_test_ext() -> sp_io::TestExternalities {
 	SentXcm::set(vec![]);
 	SendFails::set(false);
+	MaxManagerReapRetries::reset();
 	MockNow::set(BLOCK_TIME_MS);
 
 	let storage = frame_system::GenesisConfig::<Test>::default().build_storage().unwrap();
@@ -536,6 +539,23 @@ pub fn sent_call(n: usize) -> crate::CtRuntimeCall {
 		}
 	}
 	panic!("message {n} carried no Transact");
+}
+
+/// The expected teleport message to Asset Hub, with one deposit per `(account, amount)`.
+pub fn teleport(deposits: &[(AccountId, u128)]) -> (Location, Xcm<()>) {
+	let total: u128 = deposits.iter().map(|(_, amount)| amount).sum();
+	let mut message = vec![
+		UnpaidExecution { weight_limit: WeightLimit::Unlimited, check_origin: None },
+		ReceiveTeleportedAsset((Location::parent(), total).into()),
+	];
+	message.extend(deposits.iter().map(|(who, amount)| DepositAsset {
+		assets: AssetFilter::Definite((Location::parent(), *amount).into()),
+		beneficiary: Location::new(
+			0,
+			[Junction::AccountId32 { network: None, id: who.clone().into() }],
+		),
+	}));
+	(ah_dest(), Xcm(message))
 }
 
 /// Trap `trap` `times` more times, under the key `pallet-xcm` gives a trap: the hash of the
