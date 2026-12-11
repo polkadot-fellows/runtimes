@@ -236,7 +236,7 @@ parameter_types! {
 	/// upgrade from a lower version. A literal, not `VERSION.spec_version`: the purge must not run
 	/// again at a later upgrade, where it would remove keys registered after it. A test fails while
 	/// `VERSION.spec_version` is above it, since the purge would then never run.
-	pub const PurgeStaleSessionKeysVersion: u32 = 2_007_002;
+	pub const PurgeStaleSessionKeysVersion: u32 = 2_008_000;
 	pub RuntimeBlockLength: BlockLength =
 		BlockLength::builder()
 			.max_length(5 * 1024 * 1024)

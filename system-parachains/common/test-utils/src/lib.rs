@@ -153,23 +153,31 @@ pub fn session_key_deposit_works<Runtime>(
 	});
 }
 
-/// The validators of [`purge_stale_session_keys_works`]: one with keys, one without.
+/// The validators of [`purge_stale_session_keys_works`]: the invulnerable and the candidate, which
+/// are collators too, one more with keys and one without.
 pub struct TestValidators;
 
 impl<AccountId: From<[u8; 32]> + Ord>
 	system_parachains_common::session_keys::ValidatorAccounts<AccountId> for TestValidators
 {
 	fn validator_accounts() -> (std::collections::BTreeSet<AccountId>, Weight) {
-		([[3u8; 32].into(), [6u8; 32].into()].into_iter().collect(), Weight::zero())
+		(
+			[[1u8; 32], [2u8; 32], [3u8; 32], [6u8; 32]]
+				.into_iter()
+				.map(Into::into)
+				.collect(),
+			Weight::zero(),
+		)
 	}
 }
 
 /// Checks the one-shot purge of stale session keys.
 ///
-/// Collators keep their keys. Every other account loses them, with the deposit released and the
-/// consumer reference dropped, including keys whose account or consumer reference is already gone.
-/// Past `MaxEntries` accounts with keys, only the validators lose them. It runs only on the
-/// upgrade from a spec below `SHIPS_IN_SPEC`, so keys registered after it stay.
+/// Collators keep their keys, including those that are validators too. Every other account loses
+/// them, with the deposit released and the consumer reference dropped, including keys whose account
+/// or consumer reference is already gone. Past `MaxEntries` accounts with keys, only the validators
+/// lose them. It runs only on the upgrade from a spec below `SHIPS_IN_SPEC`, so keys registered
+/// after it stay.
 ///
 /// `generate_keys` returns fresh session keys and the proof that `owner` controls them.
 pub fn purge_stale_session_keys_works<Runtime>(
@@ -191,7 +199,7 @@ pub fn purge_stale_session_keys_works<Runtime>(
 
 	type Balances<R> = pallet_balances::Pallet<R>;
 	type System<R> = frame_system::Pallet<R>;
-	const SHIPS_IN_SPEC: u32 = 2_007_002;
+	const SHIPS_IN_SPEC: u32 = 2_008_000;
 	// Five accounts have keys below: all of them are read with room to spare, or not.
 	type Purge<R> = PurgeStaleSessionKeys<R, ConstU32<SHIPS_IN_SPEC>, TestValidators, ConstU32<5>>;
 	type PurgeOverCap<R> =
@@ -253,7 +261,7 @@ pub fn purge_stale_session_keys_works<Runtime>(
 			spec_name: "test".into(),
 		});
 	};
-	// GIVEN an invulnerable with genesis keys and a candidate with keys
+	// GIVEN an invulnerable with genesis keys and a candidate with keys, both also validators
 	// AND a validator that set keys with an extrinsic: deposit held, consumers taken by the keys
 	// and by the hold
 	// AND keys whose account was reaped, and keys that lost their consumer reference
@@ -295,7 +303,7 @@ pub fn purge_stale_session_keys_works<Runtime>(
 		last_upgrade(SHIPS_IN_SPEC - 1);
 		let weight = Purge::<Runtime>::on_runtime_upgrade();
 
-		// THEN the collators keep their keys, unchanged
+		// THEN the collators keep their keys, unchanged, though they are validators too
 		assert_eq!(NextKeys::<Runtime>::get(&invulnerable), invulnerable_keys);
 		assert_eq!(NextKeys::<Runtime>::get(&candidate), candidate_keys);
 		assert!(owns_a_key(&invulnerable) && owns_a_key(&candidate));
@@ -323,6 +331,8 @@ pub fn purge_stale_session_keys_works<Runtime>(
 
 	new_ext().execute_with(|| {
 		let validator_consumers = set_up();
+		let (invulnerable_keys, candidate_keys) =
+			(NextKeys::<Runtime>::get(&invulnerable), NextKeys::<Runtime>::get(&candidate));
 
 		// WHEN more accounts have keys than the purge reads
 		last_upgrade(SHIPS_IN_SPEC - 1);
@@ -330,7 +340,11 @@ pub fn purge_stale_session_keys_works<Runtime>(
 
 		// THEN the validator still loses its keys
 		assert_validator_purged(validator_consumers);
-		// AND the other accounts keep theirs, collators or not
+		// AND the collators keep theirs, though they are validators too
+		assert_eq!(NextKeys::<Runtime>::get(&invulnerable), invulnerable_keys);
+		assert_eq!(NextKeys::<Runtime>::get(&candidate), candidate_keys);
+		assert_eq!(held(&candidate), deposit);
+		// AND the accounts that are not validators keep theirs too
 		for who in [&invulnerable, &candidate, &reaped, &no_consumer] {
 			assert!(has_keys(who) && owns_a_key(who));
 		}
