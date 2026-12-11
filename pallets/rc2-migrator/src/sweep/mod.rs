@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with Polkadot. If not, see <http://www.gnu.org/licenses/>.
 
-//! The Sweep stage sends balances from listed Relay Chain pallet accounts to Asset Hub.
+//! The Sweep and Sweep Dust stages send the balances the accounts stage leaves to Asset Hub.
 //!
 //! The accounts stage leaves the pots in [`Config::SweptAccounts`] for Sweep. Sweep burns each
 //! pot's balance on the Relay Chain and teleports the total to [`Config::SweepBeneficiary`] on
@@ -22,20 +22,39 @@
 //!
 //! Sweep attempts the whole list once. If a burn or the teleport send fails, the burns roll back,
 //! the pallet emits [`Event::SweepFailed`], and the migration continues to Sweep Dust.
+//!
+//! Sweep Dust then goes through the accounts left, a block's worth at a time, and empties those
+//! below the existential deposit, sending the balance to its owner on Asset Hub or to the sweep
+//! beneficiary. See [`SweepMigrator::sweep_dust`].
 
 #[cfg(test)]
 mod tests;
 
-use crate::{Config, Event, Pallet, LOG_TARGET};
+use crate::{
+	accounts::AccountsMigrator, Config, DrainedAnyDelegators, Event, Limits, Pallet, LOG_TARGET,
+};
+use alloc::vec::Vec;
 use core::marker::PhantomData;
 use frame_support::traits::{
 	fungible::{Inspect, Mutate},
 	tokens::{Fortitude, Precision, Preservation},
 	Get,
 };
-use sp_runtime::{traits::Zero, DispatchError};
+use sp_runtime::{traits::Zero, AccountId32, DispatchError};
 
 type NativeCurrency<T> = pallet_balances::Pallet<T>;
+
+/// The dust one block swept.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct BlockDust {
+	/// Balance to teleport to Asset Hub: one entry per owner, then the beneficiary's dust in one
+	/// entry.
+	pub to_ah: Vec<(AccountId32, u128)>,
+	/// The last system account visited.
+	pub last_key: Option<AccountId32>,
+	/// All system accounts were visited and the temporary proxy records have been removed.
+	pub finished: bool,
+}
 
 pub struct SweepMigrator<T>(PhantomData<T>);
 
@@ -74,5 +93,146 @@ impl<T: Config> SweepMigrator<T> {
 
 		Pallet::<T>::deposit_event(Event::PotSwept { who: pot.clone(), amount: burned });
 		Ok(burned)
+	}
+
+	/// Burn everything `who` holds, drop the balances pallet's references to it, and return the
+	/// amount.
+	///
+	/// Writes the account's storage directly: the balances pallet can refuse to release a hold,
+	/// or destroy a balance below the existential deposit as dust, and this must not fail.
+	fn burn_account(who: &T::AccountId) -> u128 {
+		let before = frame_system::Account::<T>::get(who).data;
+		let total = before.free.saturating_add(before.reserved);
+
+		// so the reference counts below follow the balances pallet's current rules. Upgrading an
+		// account in the old format can raise its free balance to the existential deposit, or
+		// remove a record nothing references, which is why `total` is read before.
+		NativeCurrency::<T>::ensure_upgraded(who);
+		let account = frame_system::Account::<T>::get(who);
+		let balance = account.data;
+		// the balances pallet's references: a provider while free is at least the existential
+		// deposit, a consumer while anything is reserved or frozen
+		let balances_provides =
+			balance.free >= <NativeCurrency<T> as Inspect<T::AccountId>>::minimum_balance();
+		let balances_consumes = !balance.reserved.is_zero() || !balance.frozen.is_zero();
+
+		// empty the account and its balance records, and burn what it held
+		frame_system::Account::<T>::mutate_exists(who, |account| {
+			if let Some(account) = account {
+				account.data.free = Zero::zero();
+				account.data.reserved = Zero::zero();
+				account.data.frozen = Zero::zero();
+			}
+		});
+		pallet_balances::Holds::<T>::remove(who);
+		pallet_balances::Reserves::<T>::remove(who);
+		pallet_balances::Locks::<T>::remove(who);
+		pallet_balances::Freezes::<T>::remove(who);
+		pallet_balances::TotalIssuance::<T>::mutate(|issuance| {
+			*issuance = issuance.saturating_sub(total)
+		});
+
+		// drop the balances pallet's references; dropping the last provider removes the account
+		if balances_consumes && account.consumers > 0 {
+			frame_system::Pallet::<T>::dec_consumers(who);
+		}
+		if balances_provides {
+			// fails only if another pallet still references the account, which then stays
+			let _ = frame_system::Pallet::<T>::dec_providers(who);
+		}
+
+		total
+	}
+
+	/// Sweep the dust of the accounts after `last_key`, as many as [`items_per_block`] allows.
+	///
+	/// An account below the existential deposit, other than the `manager`, is emptied. Its balance
+	/// goes to its owner on Asset Hub if it is at least Asset Hub's existential deposit, and to
+	/// the [`SweepBeneficiary`] otherwise. A pot's always goes to the sweep beneficiary, like the
+	/// rest of the pots, and so does a pure proxy's, since nobody controls a pure proxy on Asset
+	/// Hub. The account is then removed, unless it is a pot or something else still needs it.
+	///
+	/// Pots are the accounts in [`Config::SweptAccounts`], not every `modl…` address: anyone can
+	/// create an address with that prefix.
+	///
+	/// [`items_per_block`]: crate::BlockLimits::items_per_block
+	/// [`SweepBeneficiary`]: Config::SweepBeneficiary
+	pub fn sweep_dust(last_key: Option<AccountId32>, manager: Option<&AccountId32>) -> BlockDust {
+		let rc_ed = <NativeCurrency<T> as Inspect<T::AccountId>>::minimum_balance();
+		let ah_ed = T::AhExistentialDeposit::get();
+		let pots = T::SweptAccounts::get();
+		let beneficiary = T::SweepBeneficiary::get();
+
+		let mut iter = last_key
+			.as_ref()
+			.map(frame_system::Account::<T>::iter_from_key)
+			.unwrap_or_else(frame_system::Account::<T>::iter);
+
+		let mut out = BlockDust { last_key, ..Default::default() };
+		let mut to_beneficiary = 0u128;
+		let limit = Limits::<T>::get().items_per_block() as usize;
+		for visited in 0..limit {
+			let Some((who, info)) = iter.next() else {
+				// Use the rest of this block to clear proxy records, including those for
+				// accounts already reaped. Keep the account cursor until cleanup finishes.
+				let remaining = limit - visited;
+				out.finished =
+					DrainedAnyDelegators::<T>::iter_keys().drain().take(remaining).count() <
+						remaining;
+				break;
+			};
+			// Always skip the account if it's the manager; it's not handled in this step.
+			if manager == Some(&who) {
+				out.last_key = Some(who);
+				continue;
+			}
+			// An account at or above the existential deposit can still be here, if the accounts
+			// stage failed to withdraw it or fees refilled it. It is not dust.
+			if info.data.total() < rc_ed {
+				let amount = Self::burn_account(&who);
+				let pot = pots.contains(&who);
+				if !amount.is_zero() {
+					let pure = info.nonce.is_zero() &&
+						DrainedAnyDelegators::<T>::contains_key(&who) ||
+						AccountsMigrator::<T>::is_pure_proxy(&who, &info);
+					let owned = !pot && !pure;
+					let to = if owned && amount >= ah_ed {
+						AccountsMigrator::<T>::ah_destination(&who)
+					} else {
+						beneficiary.clone()
+					};
+					// the beneficiary's dust is sent in one deposit at the end of the block
+					if to == beneficiary {
+						to_beneficiary = to_beneficiary.saturating_add(amount);
+					} else {
+						out.to_ah.push((to.clone(), amount));
+					}
+					Pallet::<T>::deposit_event(Event::DustSwept { who: who.clone(), amount, to });
+				}
+				if !pot {
+					Self::remove_if_unreferenced(&who);
+				}
+			}
+			out.last_key = Some(who);
+		}
+		if !to_beneficiary.is_zero() {
+			out.to_ah.push((beneficiary, to_beneficiary));
+		}
+		out
+	}
+
+	/// Remove `who` if at most one provider reference keeps it. An account with more, or with a
+	/// consumer or sufficient reference, stays.
+	fn remove_if_unreferenced(who: &T::AccountId) {
+		let account = frame_system::Account::<T>::get(who);
+		match (account.providers, account.consumers, account.sufficients) {
+			(1, 0, 0) => {
+				// cannot fail with these references
+				let _ = frame_system::Pallet::<T>::dec_providers(who);
+			},
+			// `dec_providers` would remove it too, but log an underflow
+			(0, 0, 0) => frame_system::Account::<T>::remove(who),
+			_ => {},
+		}
 	}
 }

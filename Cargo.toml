@@ -6,6 +6,7 @@ repository = "https://github.com/polkadot-fellows/runtimes.git"
 license = "GPL-3.0-only"                                        # TODO <https://github.com/polkadot-fellows/runtimes/issues/29>
 
 [workspace.dependencies]
+pallet-kill-switch = { path = "pallets/kill-switch", default-features = false }
 pallet-rc-migrator = { path = "pallets/rc-migrator", default-features = false }
 pallet-ah-ops = { path = "pallets/ah-ops", default-features = false }
 pallet-election-provider-multi-block = { version = "0.14.0", default-features = false }
@@ -217,6 +218,7 @@ pallet-timestamp = { version = "50.0.0", default-features = false }
 pallet-transaction-payment = { version = "51.0.0", default-features = false }
 pallet-transaction-payment-rpc-runtime-api = { version = "51.0.0", default-features = false }
 pallet-treasury = { version = "50.0.0", default-features = false }
+pallet-tx-pause = { version = "32.0.0", default-features = false }
 pallet-uniques = { version = "52.0.0", default-features = false }
 pallet-utility = { version = "51.0.0", default-features = false }
 pallet-validator-collators = { version = "0.2.0", default-features = false }
@@ -329,13 +331,26 @@ ss58-registry = { version = "1.47.0" }
 serial_test = { version = "3" }
 
 [patch.crates-io]
-cumulus-pallet-parachain-system = { git = "https://github.com/paritytech/polkadot-sdk", rev = "00e1348a3f01fd6e7857ac6b68d08329982fdf36" }
-pallet-multisig = { git = "https://github.com/paritytech/polkadot-sdk", rev = "00e1348a3f01fd6e7857ac6b68d08329982fdf36" }
-pallet-sudo = { git = "https://github.com/paritytech/polkadot-sdk", rev = "00e1348a3f01fd6e7857ac6b68d08329982fdf36" }
-pallet-utility = { git = "https://github.com/paritytech/polkadot-sdk", rev = "00e1348a3f01fd6e7857ac6b68d08329982fdf36" }
-pallet-whitelist = { git = "https://github.com/paritytech/polkadot-sdk", rev = "00e1348a3f01fd6e7857ac6b68d08329982fdf36" }
-polkadot-runtime-common = { git = "https://github.com/paritytech/polkadot-sdk", rev = "00e1348a3f01fd6e7857ac6b68d08329982fdf36" }
-polkadot-runtime-parachains = { git = "https://github.com/paritytech/polkadot-sdk", rev = "00e1348a3f01fd6e7857ac6b68d08329982fdf36" }
+cumulus-pallet-parachain-system = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
+frame-executive = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
+frame-support = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
+frame-system = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
+frame-system-benchmarking = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
+pallet-asset-conversion-precompiles = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
+pallet-assets-precompiles = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
+pallet-collective = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
+pallet-multisig = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
+pallet-proxy = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
+pallet-recovery = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
+pallet-revive = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
+pallet-sudo = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
+pallet-utility = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
+pallet-vesting-precompiles = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
+pallet-whitelist = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
+pallet-xcm-precompiles = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
+polkadot-primitives = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
+polkadot-runtime-common = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
+polkadot-runtime-parachains = { git = "https://github.com/paritytech/polkadot-sdk", rev = "b71d4edae336060ead10664d4e6bc8d78ddc1924" }
 
 [workspace]
 resolver = "2"
@@ -378,6 +393,7 @@ members = [
 	"integration-tests/zombienet",
 	"pallets/ah-ops",
 	"pallets/ct-migrator",
+	"pallets/kill-switch",
 	"pallets/rc-migrator",
 	"pallets/rc2-migrator",
 	"pallets/rc2-migrator/primitives",
