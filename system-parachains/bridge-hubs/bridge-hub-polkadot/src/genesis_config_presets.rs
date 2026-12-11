@@ -18,6 +18,7 @@
 
 use crate::*;
 use alloc::vec::Vec;
+use frame_support::build_struct_json_patch;
 use sp_genesis_builder::PresetId;
 use system_parachains_constants::genesis_presets::*;
 
@@ -29,49 +30,40 @@ fn bridge_hub_polkadot_genesis(
 	id: ParaId,
 	opened_bridges: Vec<(Location, InteriorLocation, Option<bp_messages::LegacyLaneId>)>,
 ) -> serde_json::Value {
-	serde_json::json!({
-		"balances": BalancesConfig {
+	build_struct_json_patch!(RuntimeGenesisConfig {
+		balances: BalancesConfig {
 			balances: endowed_accounts
 				.iter()
 				.cloned()
 				.map(|k| (k, BRIDGE_HUB_POLKADOT_ED * 4096 * 4096))
 				.chain(core::iter::once((
 					AccumulateForward::accumulation_account(),
-					BRIDGE_HUB_POLKADOT_ED
+					BRIDGE_HUB_POLKADOT_ED,
 				)))
 				.collect(),
-			dev_accounts: None,
 		},
-		"parachainInfo": ParachainInfoConfig {
-			parachain_id: id,
-			..Default::default()
-		},
-		"collatorSelection": CollatorSelectionConfig {
+		parachain_info: ParachainInfoConfig { parachain_id: id },
+		collator_selection: CollatorSelectionConfig {
 			invulnerables: invulnerables.iter().cloned().map(|(acc, _)| acc).collect(),
 			candidacy_bond: BRIDGE_HUB_POLKADOT_ED * 16,
-			..Default::default()
 		},
-		"session": SessionConfig {
+		session: SessionConfig {
 			keys: invulnerables
 				.into_iter()
 				.map(|(acc, aura)| {
 					(
-						acc.clone(),                            // account id
-						acc,                                    // validator id
+						acc.clone(),          // account id
+						acc,                  // validator id
 						SessionKeys { aura }, // session keys
 					)
 				})
 				.collect(),
-			..Default::default()
 		},
-		"polkadotXcm": {
-			"safeXcmVersion": Some(SAFE_XCM_VERSION),
-		},
-		"xcmOverBridgeHubKusama": XcmOverBridgeHubKusamaConfig { opened_bridges, ..Default::default() },
-		"ethereumSystem": EthereumSystemConfig {
+		polkadot_xcm: PolkadotXcmConfig { safe_xcm_version: Some(SAFE_XCM_VERSION) },
+		xcm_over_bridge_hub_kusama: XcmOverBridgeHubKusamaConfig { opened_bridges },
+		ethereum_system: EthereumSystemConfig {
 			para_id: id,
 			asset_hub_para_id: polkadot_runtime_constants::system_parachain::AssetHubParaId::get(),
-			..Default::default()
 		},
 		// no need to pass anything to aura, in fact it will panic if we do. Session will take care
 		// of this. `aura: Default::default()`
