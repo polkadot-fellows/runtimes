@@ -142,11 +142,6 @@ pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalle
 
 		// THEN two forced rotations draw no validator and the invulnerables collate unchanged
 		assert_eq!(Session::<Runtime>::current_index(), session_before + 2);
-		// AND both blocks counted their author
-		assert_eq!(
-			pallet_validator_collators::AuthoredBlocks::<Runtime>::iter_values().sum::<u32>(),
-			2
-		);
 		assert_eq!(PendingRotation::<Runtime>::get(), RotationState::Idle);
 		assert_eq!(
 			DrawnCollators::<Runtime>::get().map(|drawn| (drawn.era, drawn.collators.len())),
@@ -268,22 +263,6 @@ pub fn governance_stops_validator_collation<Runtime, AllPalletsWithoutSystem>(
 		assert_eq!(drawn(), Some((1, vec![])));
 		assert_eq!(Session::<Runtime>::validators(), collator_selection());
 	});
-}
-
-/// Takes the messages queued in `OutboundMessages` and tells whether one is a report, which is the
-/// only `Transact` the chain sends. Version discovery queues other messages after a first send.
-pub fn report_sent<OutboundMessages: XcmpMessageSource>() -> bool {
-	OutboundMessages::take_outbound_messages(usize::MAX, &[])
-		.into_iter()
-		.any(|(_, page)| {
-			let mut data = page.get(1..).unwrap_or_default();
-			VersionedXcm::<()>::decode_with_depth_limit(MAX_XCM_DECODE_DEPTH, &mut data)
-				.ok()
-				.and_then(|xcm| Xcm::<()>::try_from(xcm).ok())
-				.is_some_and(|xcm| {
-					xcm.0.iter().any(|instruction| matches!(instruction, Transact { .. }))
-				})
-		})
 }
 
 /// Each case is a cap and the expected threshold.
@@ -505,7 +484,7 @@ pub fn report_reaches_asset_hub_as_an_unpaid_transact<Runtime, OutboundMessages>
 	AccountIdOf<Runtime>: From<[u8; 32]>,
 {
 	let alice = AccountIdOf::<Runtime>::from([1u8; 32]);
-	let invulnerable = AccountIdOf::<Runtime>::from([9u8; 32]);
+	let outside_the_set = AccountIdOf::<Runtime>::from([9u8; 32]);
 	let Some(Parachain(asset_hub_id)) = asset_hub.last().cloned() else {
 		panic!("Asset Hub is a sibling parachain")
 	};
@@ -513,7 +492,8 @@ pub fn report_reaches_asset_hub_as_an_unpaid_transact<Runtime, OutboundMessages>
 		.with_safe_xcm_version(xcm::latest::VERSION)
 		.build()
 		.execute_with(|| {
-			// GIVEN a set with Alice, who is drawn, and blocks of Alice and of an invulnerable
+			// GIVEN a set with Alice, and blocks of Alice and of a validator outside the set, both
+			// drawn when they authored, as after a new set without the second
 			cumulus_pallet_parachain_system::Pallet::<Runtime>::open_outbound_hrmp_channel_for_benchmarks_or_tests(
 				asset_hub_id.into(),
 			);
@@ -526,8 +506,8 @@ pub fn report_reaches_asset_hub_as_an_unpaid_transact<Runtime, OutboundMessages>
 					.try_into()
 					.unwrap_or_else(|_| panic!("one validator fits `MaxValidators`")),
 			));
-			set_drawn::<Runtime>(&[&alice]);
-			for who in [&alice, &alice, &alice, &invulnerable] {
+			set_drawn::<Runtime>(&[&alice, &outside_the_set]);
+			for who in [&alice, &alice, &alice, &outside_the_set] {
 				<ValidatorCollators<Runtime> as pallet_authorship::EventHandler<_, _>>::note_author(
 					who.clone(),
 				);
@@ -770,11 +750,11 @@ fn sent_reports<OutboundMessages: XcmpMessageSource>() -> Vec<Vec<u8>> {
 		.collect()
 }
 
-/// Pins the current behaviour until the pallet filters counts by the draw they were authored
-/// under (<https://github.com/paritytech/polkadot-sdk/issues/14281>). Counts accrue across redraws and a report keeps those of the validators drawn at report
-/// time. So after a redraw a validator not drawn again loses its blocks since the last report, and
-/// a newly drawn candidate is paid for the blocks it collated as a candidate.
-pub fn blocks_are_filtered_by_the_draw_at_report_time<Runtime, OutboundMessages>(
+/// Blocks count for the draw they were authored under, since the pallet counts a block only if
+/// its author is drawn at that time (<https://github.com/paritytech/polkadot-sdk/pull/14282>).
+/// Blocks authored while drawn are credited after a redraw that does not draw the author again,
+/// and blocks authored from a candidate slot before the draw are not.
+pub fn blocks_count_for_the_draw_they_were_authored_under<Runtime, OutboundMessages>(
 	asset_hub: Location,
 	encoded_report: impl Fn(&[(AccountIdOf<Runtime>, u32)]) -> Vec<u8>,
 ) where
@@ -818,17 +798,18 @@ pub fn blocks_are_filtered_by_the_draw_at_report_time<Runtime, OutboundMessages>
 			set_drawn::<Runtime>(&[&candidate]);
 			report::<Runtime>();
 
-			// THEN only the candidate's blocks are sent, the validator's are gone
+			// THEN only the validator's blocks are sent, authored while it was drawn
 			assert_eq!(
 				sent_reports::<OutboundMessages>(),
-				vec![encoded_report(&[(candidate.clone(), 2)])]
+				vec![encoded_report(&[(validator.clone(), 2)])]
 			);
+			// AND the candidate's blocks were never counted
 			assert_eq!(AuthoredBlocks::<Runtime>::iter().count(), 0);
 		});
 }
 
-/// A failed report keeps every count of the stored set, drawn or not. The next report filters them
-/// by the draw at that time, which may have changed since.
+/// A failed report keeps every count of the stored set for the next report, also of a validator no
+/// longer drawn.
 pub fn failed_report_keeps_the_counts<Runtime>(asset_hub: Location)
 where
 	Runtime: BasicParachainRuntime + pallet_validator_collators::Config,
@@ -841,7 +822,7 @@ where
 	let undrawn = AccountIdOf::<Runtime>::from([2u8; 32]);
 	ExtBuilder::<Runtime>::default().build().execute_with(|| {
 		// GIVEN no channel to Asset Hub, so the report cannot be sent
-		// AND a stored set of a drawn and an undrawn validator, both with counted blocks
+		// AND a stored set of two validators that both authored while drawn, one no longer drawn
 		assert_ok!(ValidatorCollators::<Runtime>::set_validators(
 			pallet_xcm::Origin::Xcm(asset_hub).into(),
 			1,
@@ -851,12 +832,13 @@ where
 				.try_into()
 				.unwrap_or_else(|_| panic!("two validators fit `MaxValidators`")),
 		));
-		set_drawn::<Runtime>(&[&drawn]);
+		set_drawn::<Runtime>(&[&drawn, &undrawn]);
 		for who in [&drawn, &undrawn] {
 			<ValidatorCollators<Runtime> as pallet_authorship::EventHandler<_, _>>::note_author(
 				who.clone(),
 			);
 		}
+		set_drawn::<Runtime>(&[&drawn]);
 
 		// WHEN the report block comes
 		ValidatorCollators::<Runtime>::on_poll(
@@ -864,7 +846,7 @@ where
 			&mut frame_support::weights::WeightMeter::new(),
 		);
 
-		// THEN both counts are kept, the drawn one is not lost
+		// THEN both counts are kept
 		let mut kept: Vec<_> = AuthoredBlocks::<Runtime>::iter().collect();
 		kept.sort();
 		assert_eq!(kept, vec![(drawn, 1), (undrawn, 1)]);

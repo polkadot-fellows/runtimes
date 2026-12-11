@@ -16,7 +16,7 @@
 
 //! Helpers for the chains where validators collate through `pallet-validator-collators`.
 
-use alloc::{collections::BTreeSet, vec, vec::Vec};
+use alloc::{vec, vec::Vec};
 use codec::Encode;
 use core::marker::PhantomData;
 use cumulus_primitives_core::ParaId;
@@ -25,9 +25,7 @@ use frame_support::{
 	weights::Weight,
 };
 use frame_system::{pallet_prelude::BlockNumberFor, RawOrigin};
-use pallet_validator_collators::{
-	CollatorDraw, DrawnCollators, MaxCollators, ReportAuthoredBlocks,
-};
+use pallet_validator_collators::{CollatorDraw, MaxCollators, ReportAuthoredBlocks};
 
 const LOG_TARGET: &str = "runtime::validator-collators";
 
@@ -137,75 +135,6 @@ where
 		ParachainSystem::<Runtime>::open_outbound_hrmp_channel_for_benchmarks_or_tests(
 			AssetHubParaId::get(),
 		);
-	}
-}
-
-/// Block reporter that passes on only the blocks of the validators drawn as collators.
-///
-/// Before calling `Reporter`, which credits the blocks on Asset Hub or sends them there, drops
-/// every author that is not in `DrawnCollators` at report time.
-///
-/// Invulnerables and candidates collate from their own slot in every era, so an undrawn validator
-/// that is also a candidate earns nothing, also when it leaves candidacy before the report. A
-/// drawn validator that is also a candidate is paid as drawn.
-///
-/// Counts are filtered by the draw at report time, not the one they were authored under. A redraw
-/// happens on a new set or a cap change. After it, a validator not drawn again loses its blocks
-/// since the last report, and a newly drawn candidate is paid for the blocks it collated as a
-/// candidate. At a new set that is the blocks after the early report, at a cap change up to
-/// `ReportPeriod`.
-/// See <https://github.com/paritytech/polkadot-sdk/issues/14281>.
-pub struct OnlyDrawnCollators<Runtime, Reporter>(PhantomData<(Runtime, Reporter)>);
-
-impl<Runtime, Reporter> ReportAuthoredBlocks<Runtime::AccountId>
-	for OnlyDrawnCollators<Runtime, Reporter>
-where
-	Runtime: pallet_validator_collators::Config,
-	Reporter: ReportAuthoredBlocks<Runtime::AccountId>,
-{
-	fn report(blocks: &[(Runtime::AccountId, u32)]) -> Result<(), ()> {
-		let drawn: BTreeSet<_> = DrawnCollators::<Runtime>::get()
-			.map(|drawn| drawn.collators.into_iter().collect())
-			.unwrap_or_default();
-		let blocks: Vec<_> =
-			blocks.iter().filter(|(who, _)| drawn.contains(who)).cloned().collect();
-		match blocks.is_empty() {
-			true => Ok(()),
-			false => Reporter::report(&blocks),
-		}
-	}
-
-	#[cfg(feature = "std")]
-	fn message_size(blocks: &[(Runtime::AccountId, u32)]) -> usize
-	where
-		Runtime::AccountId: Encode,
-	{
-		Reporter::message_size(blocks)
-	}
-
-	#[cfg(feature = "std")]
-	fn max_message_size() -> Option<usize> {
-		Reporter::max_message_size()
-	}
-
-	/// Draws the whole stored set, so that the benchmark reaches `Reporter` and reads the largest
-	/// `DrawnCollators`. The reported validators are in the set. Without a stored set it draws
-	/// them.
-	///
-	/// The set is drawn in reverse order. In the set's order the draw encodes to the same bytes as
-	/// `ExternalValidatorSet`, and the proof recorder would count the value once for both reads.
-	#[cfg(feature = "runtime-benchmarks")]
-	fn ensure_successful_report(blocks: &[(Runtime::AccountId, u32)]) {
-		let (era, drawn) = match pallet_validator_collators::ExternalValidatorSet::<Runtime>::get()
-		{
-			Some(set) => (set.era, set.validators.into_iter().rev().collect()),
-			None => (0, blocks.iter().map(|(who, _)| who.clone()).collect()),
-		};
-		DrawnCollators::<Runtime>::put(pallet_validator_collators::EraCollators {
-			era,
-			collators: frame_support::BoundedVec::truncate_from(drawn),
-		});
-		Reporter::ensure_successful_report(blocks)
 	}
 }
 

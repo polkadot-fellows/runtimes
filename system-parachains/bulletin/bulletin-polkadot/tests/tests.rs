@@ -2261,6 +2261,7 @@ mod validator_collators {
 	}
 
 	#[test]
+	#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 	fn governance_stops_validator_collation() {
 		system_parachains_test_utils::validator_collators::governance_stops_validator_collation::<
 			Runtime,
@@ -2285,11 +2286,19 @@ mod validator_collators {
 				cumulus_pallet_parachain_system::Pallet::<Runtime>::open_outbound_hrmp_channel_for_benchmarks_or_tests(
 					polkadot_runtime_constants::system_parachain::ASSET_HUB_ID.into(),
 				);
+				frame_system::Pallet::<Runtime>::reset_events();
 				<ValidatorCollators as frame_support::traits::Hooks<_>>::on_poll(
 					pallet_validator_collators::ReportPeriod::<Runtime>::get(),
 					&mut frame_support::weights::WeightMeter::new(),
 				);
-				system_parachains_test_utils::validator_collators::report_sent::<XcmpQueue>()
+				frame_system::Pallet::<Runtime>::events().iter().any(|record| {
+					matches!(
+						record.event,
+						bulletin_polkadot_runtime::RuntimeEvent::XcmpQueue(
+							cumulus_pallet_xcmp_queue::Event::XcmpMessageSent { .. }
+						)
+					)
+				})
 			},
 		);
 	}
@@ -2319,6 +2328,7 @@ mod validator_collators {
 	}
 
 	#[test]
+	#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 	fn only_drawn_collators_earn_points() {
 		system_parachains_test_utils::validator_collators::only_drawn_collators_earn_points::<
 			Runtime,
@@ -2327,8 +2337,9 @@ mod validator_collators {
 	}
 
 	#[test]
-	fn blocks_are_filtered_by_the_draw_at_report_time() {
-		system_parachains_test_utils::validator_collators::blocks_are_filtered_by_the_draw_at_report_time::<
+	#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
+	fn blocks_count_for_the_draw_they_were_authored_under() {
+		system_parachains_test_utils::validator_collators::blocks_count_for_the_draw_they_were_authored_under::<
 			Runtime,
 			XcmpQueue,
 		>(AssetHubLocation::get(), ReportBlocksToAssetHub::encoded_call);

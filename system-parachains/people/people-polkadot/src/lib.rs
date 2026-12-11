@@ -587,10 +587,7 @@ impl pallet_validator_collators::Config for Runtime {
 	type MaxValidators = ConstU32<MAX_VALIDATOR_SET>;
 	type MaxEntriesPerReport = MaxEntriesPerReport;
 	type PeriodicSession = pallet_session::PeriodicSessions<ConstU32<PERIOD>, ConstU32<OFFSET>>;
-	type BlockReporter = system_parachains_common::validator_collators::OnlyDrawnCollators<
-		Runtime,
-		ReportBlocksToAssetHub,
-	>;
+	type BlockReporter = ReportBlocksToAssetHub;
 	type DefaultMaxCollators = DefaultMaxCollators;
 	type DefaultReportPeriod = ConstU32<{ 10 * MINUTES * BLOCK_PROCESSING_VELOCITY }>;
 	type UnixTime = Timestamp;

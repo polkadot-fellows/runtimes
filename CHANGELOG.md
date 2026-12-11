@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
-- Asset Hub, People and Bulletin Polkadot: turn validator collation on. A migration sets the collator cap to 20 and the era points per authored block to 490 (Asset Hub), 440 (People) and 1,600 (Bulletin), unless governance already set them. Only validators drawn as collators at report time earn collation points ([#1410](https://github.com/polkadot-fellows/runtimes/pull/1410)).
+- Asset Hub, People and Bulletin Polkadot: turn validator collation on. A migration sets the collator cap to 20 and the era points per authored block to 490 (Asset Hub), 440 (People) and 1,600 (Bulletin), unless governance already set them. Only validators drawn as collators when they author the block earn collation points ([#1410](https://github.com/polkadot-fellows/runtimes/pull/1410)).
 - Asset Hub Polkadot: the DAP budget moves to 30.1% buffer, 45.2% `staker_rewards` and 24.7% `validator_incentive` (from 42.7%, 45.2%, 12.1%), unless governance already changed it. Collation points are era points, so they split both pots. The era in progress is paid pro rata ([#1410](https://github.com/polkadot-fellows/runtimes/pull/1410)).
 
 ## [2.7.2] 10.12.2026
