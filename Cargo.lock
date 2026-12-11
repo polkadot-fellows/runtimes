@@ -1543,6 +1543,7 @@ dependencies = [
  "cumulus-primitives-aura",
  "cumulus-primitives-core",
  "cumulus-primitives-utility",
+ "cumulus-test-relay-sproof-builder",
  "frame-benchmarking",
  "frame-election-provider-support",
  "frame-executive",
@@ -1553,6 +1554,7 @@ dependencies = [
  "frame-system-rpc-runtime-api",
  "frame-try-runtime",
  "hex-literal",
+ "indiv-pallet-relay-randomness",
  "kusama-runtime-constants",
  "log",
  "pallet-ah-ops",
@@ -21078,7 +21080,6 @@ dependencies = [
  "scale-info",
  "sp-api 45.0.0",
  "sp-runtime 50.0.0",
- "sp-state-machine 0.55.0",
  "staging-xcm",
 ]
 

@@ -4,6 +4,12 @@ Changelog for the runtimes governed by the Polkadot Fellowship.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Asset Hub Kusama: `pallet-society` picks its skeptics and challenge defenders with the relay chain's one-epoch-ago randomness. It read the relay chain state in `on_initialize`, before the inherent provides it, so every rotation was seeded with the same constant. `pallet-relay-randomness` (new, index 59) now keeps the randomness in storage, and a block whose relay chain state proof leaves it out is invalid. `system_parachains_common::randomness` is removed ([#PRNUMBER](https://github.com/polkadot-fellows/runtimes/pull/PRNUMBER)).
+
 ## [2.7.2] 10.12.2026
 
 ### Added

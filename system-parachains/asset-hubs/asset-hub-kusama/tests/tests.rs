@@ -1367,3 +1367,35 @@ fn asset_balance_changes_are_mirrored_as_erc20_transfer_logs() {
 			);
 		});
 }
+
+/// Society draws its randomness in `on_initialize`: after `ParachainSystem::on_initialize` cleared
+/// the validation data of the previous block and before the inherent sets the new one.
+#[test]
+fn society_randomness_in_on_initialize_is_the_relay_chain_one() {
+	use cumulus_pallet_parachain_system::{OnSystemEvent, RelayChainStateProof};
+	use cumulus_test_relay_sproof_builder::RelayStateSproofBuilder;
+	use frame_support::traits::{OnInitialize, Randomness};
+	use sp_core::H256;
+	use sp_runtime::traits::{BlakeTwo256, Hash};
+
+	type OnSystemEventOf<T> = <T as cumulus_pallet_parachain_system::Config>::OnSystemEvent;
+	type SocietyRandomness = <Runtime as pallet_society::Config>::Randomness;
+
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		let subject = b"society_rotation";
+		let relay_randomness = H256::repeat_byte(7);
+		// GIVEN a block whose relay chain state proof carries the one-epoch-ago randomness
+		let (root, proof) =
+			RelayStateSproofBuilder { randomness: relay_randomness, ..Default::default() }
+				.into_state_root_and_proof();
+		let proof = RelayChainStateProof::new(1000.into(), root, proof)
+			.expect("the proof is built from the root it is checked against");
+		OnSystemEventOf::<Runtime>::on_relay_state_proof(&proof);
+		// WHEN the next block initializes, which clears the validation data
+		ParachainSystem::on_initialize(2);
+		// THEN society still draws from the relay chain randomness
+		let (seed, _) = <SocietyRandomness as Randomness<H256, u32>>::random(subject);
+		let expected = BlakeTwo256::hash(&[&subject[..], relay_randomness.as_bytes()].concat());
+		assert_eq!(seed, expected);
+	});
+}
