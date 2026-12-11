@@ -1801,7 +1801,7 @@ mod validator_collators {
 						.unwrap(),
 				);
 				// AND the set of era 1 drew Alice and two rotations made her a collator
-				AnnounceValidatorSet::on_era_start(1, &[alice.clone()]);
+				AnnounceValidatorSet::on_era_start(1, core::slice::from_ref(&alice));
 				Session::<Runtime>::rotate_session();
 				Session::<Runtime>::rotate_session();
 				assert_eq!(drawn(), Some((1, vec![alice.clone()])));
