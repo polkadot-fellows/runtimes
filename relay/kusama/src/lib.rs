@@ -1105,6 +1105,8 @@ where
 			frame_system::CheckWeight::<Runtime>::new(),
 			pallet_transaction_payment::ChargeTransactionPayment::<Runtime>::from(tip),
 			frame_metadata_hash_extension::CheckMetadataHash::new(false),
+			#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
+			pallet_rc2_migrator::DenySignedOnceMigrationStarts::<Runtime>::new(),
 		);
 		let raw_payload = SignedPayload::new(call, tx_ext)
 			.map_err(|e| {
@@ -2025,7 +2027,26 @@ pub type Block = generic::Block<Header, UncheckedExtrinsic>;
 pub type SignedBlock = generic::SignedBlock<Block>;
 /// `BlockId` type as expected by this runtime.
 pub type BlockId = generic::BlockId<Block>;
-/// The `TransactionExtension` to the basic transaction logic.
+/// The transaction extensions used without AHM v2.
+#[cfg(any(test, not(feature = "ahm-v2"), feature = "on-chain-release-build"))]
+type RegularTxExtension = (
+	frame_system::AuthorizeCall<Runtime>,
+	frame_system::CheckNonZeroSender<Runtime>,
+	frame_system::CheckSpecVersion<Runtime>,
+	frame_system::CheckTxVersion<Runtime>,
+	frame_system::CheckGenesis<Runtime>,
+	frame_system::CheckMortality<Runtime>,
+	frame_system::CheckNonce<Runtime>,
+	frame_system::CheckWeight<Runtime>,
+	pallet_transaction_payment::ChargeTransactionPayment<Runtime>,
+	frame_metadata_hash_extension::CheckMetadataHash<Runtime>,
+);
+/// The transaction extensions for this runtime.
+#[cfg(not(all(feature = "ahm-v2", not(feature = "on-chain-release-build"))))]
+pub type TxExtension = RegularTxExtension;
+/// The `TransactionExtension` to the basic transaction logic. Once the AHM v2 migration starts,
+/// the last one refuses signed transactions before they pay a fee.
+#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 pub type TxExtension = (
 	frame_system::AuthorizeCall<Runtime>,
 	frame_system::CheckNonZeroSender<Runtime>,
@@ -2037,6 +2058,7 @@ pub type TxExtension = (
 	frame_system::CheckWeight<Runtime>,
 	pallet_transaction_payment::ChargeTransactionPayment<Runtime>,
 	frame_metadata_hash_extension::CheckMetadataHash<Runtime>,
+	pallet_rc2_migrator::DenySignedOnceMigrationStarts<Runtime>,
 );
 
 /// The runtime migrations per release.
