@@ -486,7 +486,8 @@ const STMT_STORE_HOLDER_RECOVERY_RELAY_BLOCKS: u32 = 150;
 ///
 /// `replace_statement_store_account` pays no transaction fee, so the origin restriction charges
 /// its weight and length fee against the slot holder's allowance instead. The estimate uses an
-/// ECDSA signature, as it has a slightly higher cost than sr/ed25519, and a mortal era.
+/// ECDSA signature, as it has a slightly higher cost than sr/ed25519, a mortal era, and the
+/// latest extension pipeline (version 2), which clients build against.
 fn stmt_store_replacement_fee() -> Balance {
 	use frame_support::{dispatch::GetDispatchInfo, weights::WeightToFee as _};
 	use sp_runtime::traits::ExtensionVariant;
@@ -500,11 +501,11 @@ fn stmt_store_replacement_fee() -> Balance {
 		});
 	let signature =
 		sp_runtime::MultiSignature::Ecdsa(sp_core::ecdsa::Signature::from_raw([0u8; 65]));
-	let tx_ext: TxExtensionV1 = (
+	let tx_ext: TxExtensionV2 = (
 		(
-			(),
 			pallet_verify_signature::VerifySignature::<Runtime>::Disabled,
 			indiv_pallet_people::extension::AsPerson::<Runtime>::new(None),
+			indiv_pallet_score::ScoreAsParticipant::<Runtime>::new(None),
 			indiv_pallet_people_lite::extension::PeopleLiteAuth::<Runtime>::new(None),
 			indiv_pallet_members::extension::AsMember::<Runtime>::new(None),
 			indiv_pallet_coinage::extension::AsCoinage::<Runtime>::new(None),
@@ -513,6 +514,7 @@ fn stmt_store_replacement_fee() -> Balance {
 					signature,
 				),
 			)),
+			indiv_pallet_honour::extension::VoterAuth::<Runtime>::new(None),
 			frame_system::AuthorizeCall::<Runtime>::new(),
 		),
 		indiv_pallet_origin_restriction::RestrictOrigin::<Runtime>::new(true),
@@ -529,7 +531,7 @@ fn stmt_store_replacement_fee() -> Balance {
 		.into();
 	let extrinsic = UncheckedExtrinsic::from_parts(
 		call,
-		generic::Preamble::General(ExtensionVariant::Other(TxExtensionOtherVersions::A(
+		generic::Preamble::General(ExtensionVariant::Other(TxExtensionOtherVersions::B(
 			sp_runtime::traits::PipelineAtVers::new(tx_ext),
 		))),
 	);
