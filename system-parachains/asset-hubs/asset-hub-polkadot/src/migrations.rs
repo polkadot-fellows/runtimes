@@ -39,7 +39,7 @@ pub type Unreleased = (
 		crate::AdMigrationVersion,
 		ad_migration::KeysTranslator,
 	>,
-	// Turns validator collation on with the launch values.
+	// Turns validator collation on with the initial values.
 	EnableValidatorCollation,
 );
 
@@ -58,26 +58,26 @@ pub type RemoveChildBountyCount = frame_support::migrations::RemoveStorage<
 const LOG_TARGET: &str = "runtime::validator-collators";
 
 /// Collation points per authored block on each collating chain.
-pub const LAUNCH_POINTS: [(u32, u32); 3] = [
+pub const INITIAL_COLLATION_POINTS: [(u32, u32); 3] = [
 	(polkadot_runtime_constants::system_parachain::ASSET_HUB_ID, 490),
 	(polkadot_runtime_constants::system_parachain::PEOPLE_ID, 440),
 	(polkadot_runtime_constants::system_parachain::BULLETIN_ID, 1_600),
 ];
 
 /// DAP split, in parts per billion of `buffer`, `staker_rewards` and `validator_incentive`.
-pub const LAUNCH_BUDGET: [u32; 3] = [301_000_000, 452_000_000, 247_000_000];
+pub const INITIAL_COLLATION_BUDGET: [u32; 3] = [301_000_000, 452_000_000, 247_000_000];
 
 /// DAP split on chain when the release was made. The upgrade replaces only this one.
-pub const PRE_LAUNCH_BUDGET: [u32; 3] = [427_000_000, 452_000_000, 121_000_000];
+pub const BUDGET_BEFORE_COLLATION: [u32; 3] = [427_000_000, 452_000_000, 121_000_000];
 
-/// The DAP split of [`LAUNCH_BUDGET`].
-pub fn launch_budget_allocation() -> pallet_dap::BudgetAllocationMap {
-	budget_allocation(LAUNCH_BUDGET)
+/// The DAP split of [`INITIAL_COLLATION_BUDGET`].
+pub fn initial_collation_budget_allocation() -> pallet_dap::BudgetAllocationMap {
+	budget_allocation(INITIAL_COLLATION_BUDGET)
 }
 
-/// The DAP split of [`PRE_LAUNCH_BUDGET`].
-pub fn pre_launch_budget_allocation() -> pallet_dap::BudgetAllocationMap {
-	budget_allocation(PRE_LAUNCH_BUDGET)
+/// The DAP split of [`BUDGET_BEFORE_COLLATION`].
+pub fn budget_allocation_before_collation() -> pallet_dap::BudgetAllocationMap {
+	budget_allocation(BUDGET_BEFORE_COLLATION)
 }
 
 fn budget_allocation(parts: [u32; 3]) -> pallet_dap::BudgetAllocationMap {
@@ -107,8 +107,8 @@ fn validator_collation_key() -> crate::RuntimeParametersKey {
 /// `ValidatorCollation` switch, last. Calls each dispatchable with Root.
 ///
 /// A nonzero points value, cap or switch that governance already stored is kept. The DAP split is
-/// set only if it still is [`PRE_LAUNCH_BUDGET`]. A split governance changed since is kept and
-/// logged as an error, and `pre_upgrade` fails on it.
+/// set only if it still is [`BUDGET_BEFORE_COLLATION`]. A split governance changed since is kept
+/// and logged as an error, and `pre_upgrade` fails on it.
 pub struct EnableValidatorCollation;
 
 impl OnRuntimeUpgrade for EnableValidatorCollation {
@@ -124,7 +124,7 @@ impl OnRuntimeUpgrade for EnableValidatorCollation {
 		}
 		let log_error = |step: &str, error| log::error!(target: LOG_TARGET, "failed to set the {step}: {error:?}");
 
-		for (para, points) in LAUNCH_POINTS {
+		for (para, points) in INITIAL_COLLATION_POINTS {
 			weight.saturating_accrue(db.reads(1));
 			if PointsPerService::<Runtime>::contains_key(
 				cumulus_primitives_core::ParaId::from(para),
@@ -147,19 +147,22 @@ impl OnRuntimeUpgrade for EnableValidatorCollation {
 
 		weight.saturating_accrue(set_max_collators_unless_stored::<Runtime>(
 			pallet_validator_collators::CollatorDraw::UpTo(
-				system_parachains_constants::polkadot::staking::LAUNCH_MAX_COLLATORS,
+				system_parachains_common::validator_collators::INITIAL_MAX_COLLATORS,
 			),
 		));
 
 		weight.saturating_accrue(db.reads(1));
 		let split = pallet_dap::BudgetAllocation::<Runtime>::get();
-		if split == pre_launch_budget_allocation() {
-			crate::Dap::set_budget_allocation(RawOrigin::Root.into(), launch_budget_allocation())
-				.unwrap_or_else(|error| log_error("DAP split", error));
+		if split == budget_allocation_before_collation() {
+			crate::Dap::set_budget_allocation(
+				RawOrigin::Root.into(),
+				initial_collation_budget_allocation(),
+			)
+			.unwrap_or_else(|error| log_error("DAP split", error));
 			weight.saturating_accrue(
 				<<Runtime as pallet_dap::Config>::WeightInfo as pallet_dap::WeightInfo>::set_budget_allocation(),
 			);
-		} else if split != launch_budget_allocation() {
+		} else if split != initial_collation_budget_allocation() {
 			log::error!(target: LOG_TARGET, "DAP split changed since the release, kept: {split:?}");
 		}
 
@@ -188,7 +191,7 @@ impl OnRuntimeUpgrade for EnableValidatorCollation {
 		use pallet_staking_async_points_converter::PointsPerService;
 		use pallet_validator_collators::MaxCollators;
 
-		let points: Vec<Option<u32>> = LAUNCH_POINTS
+		let points: Vec<Option<u32>> = INITIAL_COLLATION_POINTS
 			.iter()
 			.map(|(para, _)| {
 				let para = cumulus_primitives_core::ParaId::from(*para);
@@ -203,9 +206,9 @@ impl OnRuntimeUpgrade for EnableValidatorCollation {
 		let split = pallet_dap::BudgetAllocation::<Runtime>::get();
 		frame_support::ensure!(
 			!gated_in ||
-				split == pre_launch_budget_allocation() ||
-				split == launch_budget_allocation(),
-			"DAP split changed since the release, the upgrade would not set the launch split"
+				split == budget_allocation_before_collation() ||
+				split == initial_collation_budget_allocation(),
+			"DAP split changed since the release, the upgrade would not set the initial split"
 		);
 		let switch =
 			pallet_parameters::Parameters::<Runtime>::contains_key(validator_collation_key())
@@ -229,19 +232,19 @@ impl OnRuntimeUpgrade for EnableValidatorCollation {
 		if !gated_in {
 			return Ok(());
 		}
-		for ((para, launch), stored) in LAUNCH_POINTS.into_iter().zip(points) {
+		for ((para, initial), stored) in INITIAL_COLLATION_POINTS.into_iter().zip(points) {
 			ensure!(
 				pallet_staking_async_points_converter::PointsPerService::<Runtime>::get(
 					cumulus_primitives_core::ParaId::from(para),
 					sp_staking::ServiceKind::Collation,
-				) == stored.unwrap_or(launch),
+				) == stored.unwrap_or(initial),
 				"unexpected points per block"
 			);
 		}
 		ensure!(
 			MaxCollators::<Runtime>::get() ==
 				cap.unwrap_or(CollatorDraw::UpTo(
-					system_parachains_constants::polkadot::staking::LAUNCH_MAX_COLLATORS
+					system_parachains_common::validator_collators::INITIAL_MAX_COLLATORS
 				)),
 			"unexpected cap"
 		);
@@ -251,7 +254,7 @@ impl OnRuntimeUpgrade for EnableValidatorCollation {
 		);
 
 		let allocation = pallet_dap::BudgetAllocation::<Runtime>::get();
-		ensure!(allocation == launch_budget_allocation(), "unexpected DAP split");
+		ensure!(allocation == initial_collation_budget_allocation(), "unexpected DAP split");
 		let registered: Vec<_> =
 			<<Runtime as pallet_dap::Config>::BudgetRecipients as sp_staking::budget::BudgetRecipientList<
 				crate::AccountId,

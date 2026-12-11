@@ -91,9 +91,6 @@ pub mod staking {
 
 	/// One era of Asset Hub's staking, in milliseconds.
 	pub const EXPECTED_ERA_DURATION_MILLIS: u64 = 24 * 60 * 60 * 1000;
-
-	/// Collator cap the upgrade that turns validator collation on sets on each collating chain.
-	pub const LAUNCH_MAX_COLLATORS: u32 = 20;
 }
 
 /// Constants relating to DOT.

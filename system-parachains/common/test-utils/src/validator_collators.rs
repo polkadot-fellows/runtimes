@@ -676,7 +676,7 @@ where
 	});
 }
 
-/// `Migration` sets the launch cap `max` at the upgrade to `version`, keeps a cap governance set,
+/// `Migration` sets the initial cap `max` at the upgrade to `version`, keeps a cap governance set,
 /// and draws again from a stored set, so a chain upgraded after Asset Hub does not wait an era.
 pub fn set_max_collators_respects_governance<Runtime, Migration>(
 	max: CollatorDraw,

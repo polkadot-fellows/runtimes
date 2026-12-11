@@ -24,12 +24,12 @@ use asset_hub_polkadot_runtime::{
 };
 use codec::{Decode, DecodeAll, Encode};
 use emulated_integration_tests_common::xcm_emulator::{
-	assert_expected_events, bx, Chain, Parachain, TestExt,
+	assert_expected_events, bx, Chain, ParaId, Parachain, TestExt,
 };
 use frame_support::{
 	assert_ok,
 	sp_runtime::traits::{Dispatchable, TrailingZeroInput},
-	traits::{Hooks, OnRuntimeUpgrade},
+	traits::Hooks,
 	weights::WeightMeter,
 };
 use frame_system::Pallet as System;
@@ -96,6 +96,31 @@ fn full_report() -> Vec<(AccountId, u32)> {
 		.collect()
 }
 
+fn enable_validator_collation_on_asset_hub() {
+	use asset_hub_polkadot_runtime::dynamic_params::validator_collation;
+	AssetHub::execute_with(|| {
+		assert_ok!(asset_hub_polkadot_runtime::Parameters::set_parameter(
+			<AssetHub as Chain>::RuntimeOrigin::root(),
+			asset_hub_polkadot_runtime::RuntimeParameters::ValidatorCollation(
+				validator_collation::Parameters::Enabled(validator_collation::Enabled, Some(true)),
+			),
+		));
+	});
+}
+
+fn set_points_per_block_on_asset_hub(para_id: ParaId, points: u32) {
+	AssetHub::execute_with(|| {
+		assert_ok!(
+			pallet_staking_async_points_converter::Pallet::<AssetHubRuntime>::set_points_per_service(
+				<AssetHub as Chain>::RuntimeOrigin::root(),
+				para_id,
+				ServiceKind::Collation,
+				points,
+			)
+		);
+	});
+}
+
 fn send_transact_from_asset_hub(
 	origin: <AssetHub as Chain>::RuntimeOrigin,
 	destination: Location,
@@ -140,15 +165,9 @@ where
 	});
 
 	// WHEN validator collation is on and Asset Hub starts era 1
+	enable_validator_collation_on_asset_hub();
 	AssetHub::execute_with(|| {
-		use asset_hub_polkadot_runtime::dynamic_params::validator_collation;
 		type RuntimeEvent = <AssetHub as Chain>::RuntimeEvent;
-		assert_ok!(asset_hub_polkadot_runtime::Parameters::set_parameter(
-			<AssetHub as Chain>::RuntimeOrigin::root(),
-			asset_hub_polkadot_runtime::RuntimeParameters::ValidatorCollation(
-				validator_collation::Parameters::Enabled(validator_collation::Enabled, Some(true)),
-			),
-		));
 		AnnounceValidatorSet::on_era_start(1, &validators);
 		// THEN it sends the set to the chain
 		assert_expected_events!(
@@ -261,14 +280,7 @@ where
 	assert_eq!(collation_points_on_asset_hub(), vec![]);
 
 	// WHEN governance sets 5 points per block and the chain reports again
-	AssetHub::execute_with(|| {
-		assert_ok!(pallet_staking_async_points_converter::Pallet::<AssetHubRuntime>::set_points_per_service(
-			<AssetHub as Chain>::RuntimeOrigin::root(),
-			para_id,
-			ServiceKind::Collation,
-			5,
-		));
-	});
+	set_points_per_block_on_asset_hub(para_id, 5);
 	report_three_blocks_of_alice();
 	// THEN Asset Hub credits Alice
 	assert_eq!(collation_points_on_asset_hub(), vec![(alice, 15)]);
@@ -376,47 +388,26 @@ fn set_drawn<Runtime: pallet_validator_collators::Config<AccountId = AccountId>>
 	});
 }
 
-/// Runs the migrations of the upgrade that turns validator collation on, as from the previous
-/// release.
-fn upgrade<Para: Chain, Migrations: OnRuntimeUpgrade>(version: u32) {
-	Para::execute_with(|| {
-		frame_system::LastRuntimeUpgrade::<RuntimeOf<Para>>::put(
-			frame_system::LastRuntimeUpgradeInfo {
-				spec_version: (version - 1).into(),
-				spec_name: Default::default(),
-			},
-		);
-		Migrations::on_runtime_upgrade();
-	});
-}
-
-fn upgrade_asset_hub() {
-	upgrade::<AssetHub, asset_hub_polkadot_runtime::migrations::SingleBlockMigrations>(
-		asset_hub_polkadot_runtime::ValidatorCollationMigrationVersion::get(),
-	);
-}
-
-/// Once the chain and Asset Hub ran the upgrade, the next era start draws a validator that
-/// registered keys after the upgrade, under the launch cap.
-pub fn after_the_upgrade_an_era_start_draws_a_validator_with_keys<CollatingChain, Migrations>(
-	version: u32,
-) where
+/// An era start on Asset Hub draws a validator that has keys on the chain, under a cap.
+pub fn an_era_start_draws_a_validator_with_keys_under_a_cap<CollatingChain>()
+where
 	CollatingChain: Parachain<Network = PolkadotMockNet>,
 	RuntimeOf<CollatingChain>: pallet_validator_collators::Config
 		+ pallet_session::Config<ValidatorId = AccountId>
 		+ frame_system::Config<AccountId = AccountId>,
-	Migrations: OnRuntimeUpgrade,
 {
 	assert_listed_by_asset_hub::<CollatingChain>();
 	let alice = Sr25519Keyring::Alice.to_account_id();
 	let bob = Sr25519Keyring::Bob.to_account_id();
 
-	// GIVEN the chain and Asset Hub ran the upgrade
-	upgrade::<CollatingChain, Migrations>(version);
-	upgrade_asset_hub();
-	// AND Alice registered keys on the chain after it, Bob did not
+	// GIVEN validator collation is on
+	enable_validator_collation_on_asset_hub();
+	// AND the chain has a cap with room for Alice and Bob, and Alice has keys there, Bob not
 	let session_index = CollatingChain::execute_with(|| {
-		assert_eq!(MaxCollators::<RuntimeOf<CollatingChain>>::get(), CollatorDraw::UpTo(20));
+		assert_ok!(ValidatorCollators::<RuntimeOf<CollatingChain>>::set_max_collators(
+			frame_system::RawOrigin::Root.into(),
+			CollatorDraw::UpTo(2),
+		));
 		let keys = <RuntimeOf<CollatingChain> as pallet_session::Config>::Keys::decode(
 			&mut TrailingZeroInput::new(Sr25519Keyring::Alice.public().as_ref()),
 		)
@@ -444,10 +435,10 @@ pub fn after_the_upgrade_an_era_start_draws_a_validator_with_keys<CollatingChain
 	});
 }
 
-/// After the upgrade a drawn validator earns `points_per_block` on Asset Hub for each block it
-/// authors on the chain, while an undrawn validator that is a candidate there earns nothing, since
-/// it collates in every era from its candidate slot.
-pub fn after_the_upgrade_only_drawn_validators_earn_points<CollatingChain>(points_per_block: u32)
+/// A drawn validator earns points on Asset Hub for each block it authors on the chain, while an
+/// undrawn validator that is a candidate there earns nothing, since it collates in every era from
+/// its candidate slot.
+pub fn only_drawn_validators_earn_points<CollatingChain>()
 where
 	CollatingChain: Parachain<Network = PolkadotMockNet>,
 	RuntimeOf<CollatingChain>: pallet_validator_collators::Config
@@ -460,8 +451,9 @@ where
 	let alice = Sr25519Keyring::Alice.to_account_id();
 	let candidate = Sr25519Keyring::Ferdie.to_account_id();
 
-	// GIVEN Asset Hub ran the upgrade, with Alice and the candidate exposed in era 1
-	upgrade_asset_hub();
+	// GIVEN 5 points per block of the chain on Asset Hub, with Alice and the candidate exposed in
+	// era 1
+	set_points_per_block_on_asset_hub(CollatingChain::para_id(), 5);
 	activate_era_one_on_asset_hub_with(&alice);
 	activate_era_one_on_asset_hub_with(&candidate);
 	// AND the chain stores a set with both, and the candidate is a candidate there
@@ -502,6 +494,6 @@ where
 		);
 	});
 
-	// THEN Asset Hub credits Alice at the launch points and the candidate gets nothing
-	assert_eq!(collation_points_on_asset_hub(), vec![(alice, 3 * points_per_block)]);
+	// THEN Asset Hub credits Alice and the candidate gets nothing
+	assert_eq!(collation_points_on_asset_hub(), vec![(alice, 15)]);
 }

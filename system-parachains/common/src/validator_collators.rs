@@ -140,19 +140,21 @@ where
 	}
 }
 
-/// Hands `Inner` only the counts of the validators in `DrawnCollators` at report time. The rest
-/// are dropped.
+/// Block reporter that passes on only the blocks of the validators drawn as collators.
 ///
-/// Only drawn validators earn collation points. Invulnerables and candidates collate from their
-/// own slot in every era, so an undrawn validator that is also a candidate earns nothing, also when
-/// it leaves candidacy before the report. A drawn validator that is also a candidate is paid as
-/// drawn.
-pub struct OnlyDrawnCollators<Runtime, Inner>(PhantomData<(Runtime, Inner)>);
+/// Before calling `Reporter`, which credits the blocks on Asset Hub or sends them there, drops
+/// every author that is not in `DrawnCollators` at report time.
+///
+/// Invulnerables and candidates collate from their own slot in every era, so an undrawn validator
+/// that is also a candidate earns nothing, also when it leaves candidacy before the report. A
+/// drawn validator that is also a candidate is paid as drawn.
+pub struct OnlyDrawnCollators<Runtime, Reporter>(PhantomData<(Runtime, Reporter)>);
 
-impl<Runtime, Inner> ReportAuthoredBlocks<Runtime::AccountId> for OnlyDrawnCollators<Runtime, Inner>
+impl<Runtime, Reporter> ReportAuthoredBlocks<Runtime::AccountId>
+	for OnlyDrawnCollators<Runtime, Reporter>
 where
 	Runtime: pallet_validator_collators::Config,
-	Inner: ReportAuthoredBlocks<Runtime::AccountId>,
+	Reporter: ReportAuthoredBlocks<Runtime::AccountId>,
 {
 	fn report(blocks: &[(Runtime::AccountId, u32)]) -> Result<(), ()> {
 		let drawn: BTreeSet<_> = DrawnCollators::<Runtime>::get()
@@ -162,7 +164,7 @@ where
 			blocks.iter().filter(|(who, _)| drawn.contains(who)).cloned().collect();
 		match blocks.is_empty() {
 			true => Ok(()),
-			false => Inner::report(&blocks),
+			false => Reporter::report(&blocks),
 		}
 	}
 
@@ -171,15 +173,15 @@ where
 	where
 		Runtime::AccountId: Encode,
 	{
-		Inner::message_size(blocks)
+		Reporter::message_size(blocks)
 	}
 
 	#[cfg(feature = "std")]
 	fn max_message_size() -> Option<usize> {
-		Inner::max_message_size()
+		Reporter::max_message_size()
 	}
 
-	/// Draws the whole stored set, so that the benchmark reaches `Inner` and reads the largest
+	/// Draws the whole stored set, so that the benchmark reaches `Reporter` and reads the largest
 	/// `DrawnCollators`. The reported validators are in the set. Without a stored set it draws
 	/// them.
 	#[cfg(feature = "runtime-benchmarks")]
@@ -193,7 +195,7 @@ where
 			era,
 			collators: frame_support::BoundedVec::truncate_from(drawn),
 		});
-		Inner::ensure_successful_report(blocks)
+		Reporter::ensure_successful_report(blocks)
 	}
 }
 
@@ -224,6 +226,10 @@ pub fn set_max_collators_unless_stored<Runtime: pallet_validator_collators::Conf
 		<<Runtime as pallet_validator_collators::Config>::WeightInfo as pallet_validator_collators::WeightInfo>::set_max_collators(),
 	)
 }
+
+/// Cap set on each collating chain when validator collation is first turned on. Goes away with the
+/// migrations that set it.
+pub const INITIAL_MAX_COLLATORS: u32 = 20;
 
 /// Sets the cap to `UpTo(Max)` at the upgrade to `Version`, unless governance already set one.
 pub struct SetMaxCollators<Runtime, Max, Version>(PhantomData<(Runtime, Max, Version)>);

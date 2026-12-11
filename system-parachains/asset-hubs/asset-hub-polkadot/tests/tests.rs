@@ -2427,7 +2427,8 @@ mod validator_collators {
 		use asset_hub_polkadot_runtime::{
 			dynamic_params::validator_collation,
 			migrations::{
-				launch_budget_allocation, pre_launch_budget_allocation, SingleBlockMigrations,
+				budget_allocation_before_collation, initial_collation_budget_allocation,
+				SingleBlockMigrations,
 			},
 			Parameters, ValidatorCollationMigrationVersion,
 		};
@@ -2468,24 +2469,24 @@ mod validator_collators {
 			set_last_upgrade::<Runtime>(ValidatorCollationMigrationVersion::get() - 1);
 		}
 
-		fn pre_launch_split() {
+		fn split_before_collation() {
 			assert_ok!(Dap::set_budget_allocation(
 				RuntimeOrigin::root(),
-				pre_launch_budget_allocation()
+				budget_allocation_before_collation()
 			));
 		}
 
 		#[test]
-		fn turns_validator_collation_on_with_the_launch_values() {
+		fn turns_validator_collation_on_with_the_initial_values() {
 			ExtBuilder::<Runtime>::default().build().execute_with(|| {
 				// GIVEN nothing set by governance, the DAP split on chain at the release and the
 				// previous release
-				pre_launch_split();
+				split_before_collation();
 				previous_release();
 				frame_system::Pallet::<Runtime>::reset_events();
 				// WHEN the upgrade runs
 				Upgrade::on_runtime_upgrade();
-				// THEN the launch values of the design are in place
+				// THEN the initial values of the design are in place
 				assert_eq!(
 					[1000, 1004, 1010].map(points),
 					[490, 440, 1_600],
@@ -2494,7 +2495,7 @@ mod validator_collators {
 				assert_eq!(MaxCollators::<Runtime>::get(), CollatorDraw::UpTo(20));
 				assert_eq!(
 					pallet_dap::BudgetAllocation::<Runtime>::get(),
-					launch_budget_allocation()
+					initial_collation_budget_allocation()
 				);
 				assert!(validator_collation::Enabled::get());
 				// AND each comes from its dispatchable, with the pallet's own event
@@ -2567,7 +2568,7 @@ mod validator_collators {
 						),
 					),
 				));
-				let other_split = launch_budget_allocation()
+				let other_split = initial_collation_budget_allocation()
 					.into_iter()
 					.zip([500_000_000, 400_000_000, 100_000_000])
 					.map(|((key, _), part)| (key, Perbill::from_parts(part)))
@@ -2590,7 +2591,7 @@ mod validator_collators {
 		fn does_nothing_once_the_upgrade_ran() {
 			ExtBuilder::<Runtime>::default().build().execute_with(|| {
 				// GIVEN the upgrade already ran and the DAP split is the one at the release
-				pre_launch_split();
+				split_before_collation();
 				set_last_upgrade::<Runtime>(ValidatorCollationMigrationVersion::get());
 				// WHEN the migrations run again, in a later release
 				Upgrade::on_runtime_upgrade();
