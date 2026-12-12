@@ -40,6 +40,7 @@ use asset_test_utils::{
 };
 use assets_common::local_and_foreign_assets::ForeignAssetReserveData;
 use codec::{Decode, Encode};
+use cumulus_primitives_core::relay_chain::AuthorityDiscoveryId;
 use frame_support::{
 	assert_err, assert_ok,
 	traits::{fungibles::InspectEnumerable, ContainsPair},
@@ -77,7 +78,12 @@ fn collator_session_key(account: [u8; 32]) -> CollatorSessionKey<Runtime> {
 	CollatorSessionKey::new(
 		AccountId::from(account),
 		AccountId::from(account),
-		SessionKeys { aura: AuraId::from(sp_core::sr25519::Public::from_raw(account)) },
+		SessionKeys {
+			aura: AuraId::from(sp_core::sr25519::Public::from_raw(account)),
+			authority_discovery: AuthorityDiscoveryId::from(sp_core::sr25519::Public::from_raw(
+				account,
+			)),
+		},
 	)
 }
 
@@ -100,7 +106,12 @@ fn test_ed_is_one_hundredth_of_relay() {
 		.with_session_keys(vec![(
 			AccountId::from(ALICE),
 			AccountId::from(ALICE),
-			SessionKeys { aura: AuraId::from(sp_core::sr25519::Public::from_raw(ALICE)) },
+			SessionKeys {
+				aura: AuraId::from(sp_core::sr25519::Public::from_raw(ALICE)),
+				authority_discovery: AuthorityDiscoveryId::from(
+					sp_core::sr25519::Public::from_raw(ALICE),
+				),
+			},
 		)])
 		.build()
 		.execute_with(|| {
@@ -120,7 +131,12 @@ fn test_assets_balances_api_works() {
 		.with_session_keys(vec![(
 			AccountId::from(ALICE),
 			AccountId::from(ALICE),
-			SessionKeys { aura: AuraId::from(sp_core::sr25519::Public::from_raw(ALICE)) },
+			SessionKeys {
+				aura: AuraId::from(sp_core::sr25519::Public::from_raw(ALICE)),
+				authority_discovery: AuthorityDiscoveryId::from(
+					sp_core::sr25519::Public::from_raw(ALICE),
+				),
+			},
 		)])
 		.build()
 		.execute_with(|| {
@@ -800,7 +816,12 @@ fn authorized_aliases_work() {
 		.with_session_keys(vec![(
 			AccountId::from(ALICE),
 			AccountId::from(ALICE),
-			SessionKeys { aura: AuraId::from(sp_core::sr25519::Public::from_raw(ALICE)) },
+			SessionKeys {
+				aura: AuraId::from(sp_core::sr25519::Public::from_raw(ALICE)),
+				authority_discovery: AuthorityDiscoveryId::from(
+					sp_core::sr25519::Public::from_raw(ALICE),
+				),
+			},
 		)])
 		.build()
 		.execute_with(|| {
@@ -916,7 +937,12 @@ fn staking_proxy_can_manage_staking_operator() {
 		.with_session_keys(vec![(
 			AccountId::from(ALICE),
 			AccountId::from(ALICE),
-			SessionKeys { aura: AuraId::from(sp_core::sr25519::Public::from_raw(ALICE)) },
+			SessionKeys {
+				aura: AuraId::from(sp_core::sr25519::Public::from_raw(ALICE)),
+				authority_discovery: AuthorityDiscoveryId::from(
+					sp_core::sr25519::Public::from_raw(ALICE),
+				),
+			},
 		)])
 		.build()
 		.execute_with(|| {
@@ -1103,7 +1129,12 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 		.with_session_keys(vec![(
 			AccountId::from(ALICE),
 			AccountId::from(ALICE),
-			SessionKeys { aura: AuraId::from(sp_core::sr25519::Public::from_raw(ALICE)) },
+			SessionKeys {
+				aura: AuraId::from(sp_core::sr25519::Public::from_raw(ALICE)),
+				authority_discovery: AuthorityDiscoveryId::from(
+					sp_core::sr25519::Public::from_raw(ALICE),
+				),
+			},
 		)])
 		.build()
 		.execute_with(|| {
@@ -1197,107 +1228,6 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 }
 
 #[test]
-fn migrate_bounty_account_assets_moves_ksm_dot_and_usdt() {
-	use asset_hub_kusama_runtime::{
-		migrations::MigrateBountyAccountAssets, treasury::TreasuryPalletId, ForeignAssets,
-	};
-	use frame_support::traits::{
-		fungible::Mutate as _, tokens::fungibles::Mutate as _, Get as _, OnRuntimeUpgrade,
-		PalletInfoAccess,
-	};
-	use pallet_multi_asset_bounties::{Bounty, BountyStatus};
-	use polkadot_runtime_common::impls::VersionedLocatableAsset;
-	use sp_core::H256;
-	use sp_runtime::traits::AccountIdConversion;
-
-	const BOUNTY_ID: u32 = 42;
-	const USDT_ASSET_ID: u32 = 1984;
-	const UNRELATED_ASSET_ID: u32 = 99; // NOT used by multi-asset bounties, must NOT move
-	const KSM_AMOUNT: Balance = 100 * UNITS;
-	const DOT_AMOUNT: Balance = 50 * UNITS;
-	const USDT_AMOUNT: Balance = 300_000 * 1_000_000; // 6 decimals
-	const UNRELATED_AMOUNT: Balance = 999 * 1_000_000;
-
-	ExtBuilder::<Runtime>::default().build().execute_with(|| {
-		// Insert a `MultiAssetBounties::Bounties` entry so the migration's
-		// `iter_keys()` finds it. We bypass `propose_bounty` since the
-		// migration only iterates keys; the value's contents don't affect it.
-		let bounty = Bounty::<
-			AccountId,
-			Balance,
-			VersionedLocatableAsset,
-			H256,
-			xcm::v5::QueryId,
-			parachains_common::pay::VersionedLocatableAccount,
-		> {
-			asset_kind: VersionedLocatableAsset::V5 {
-				location: Location::new(0, []),
-				asset_id: AssetId(Location::new(
-					0,
-					[
-						PalletInstance(<Assets as PalletInfoAccess>::index() as u8),
-						GeneralIndex(USDT_ASSET_ID.into()),
-					],
-				)),
-			},
-			value: USDT_AMOUNT,
-			metadata: H256::zero(),
-			status: BountyStatus::CuratorUnassigned,
-		};
-		pallet_multi_asset_bounties::Bounties::<Runtime>::insert(BOUNTY_ID, bounty);
-
-		// Old derivation (`&str` prefix, used up to v2.2.2 via the local
-		// wrapper) vs new derivation (`[u8; 3]` prefix, from SDK PR 11052).
-		let pallet_id = TreasuryPalletId::get();
-		let old: AccountId = pallet_id.into_sub_account_truncating(("mbt", BOUNTY_ID));
-		let new: AccountId = pallet_id.into_sub_account_truncating((
-			pallet_multi_asset_bounties::BountyAccountPrefix::get(),
-			BOUNTY_ID,
-		));
-		assert_ne!(old, new);
-
-		// Native KSM (Balances).
-		Balances::mint_into(&old, KSM_AMOUNT).unwrap();
-		// Foreign DOT (registered in `ForeignAssets` by its location).
-		let dot_location =
-			asset_hub_kusama_runtime::xcm_config::bridging::to_polkadot::DotLocation::get();
-		assert_ok!(ForeignAssets::force_create(
-			RuntimeHelper::root_origin(),
-			dot_location.clone(),
-			AccountId::from(SOME_ASSET_ADMIN).into(),
-			true,
-			1,
-		));
-		ForeignAssets::mint_into(dot_location.clone(), &old, DOT_AMOUNT).unwrap();
-		// Trust-backed assets the multi-asset bounties pallet supports.
-		for id in [USDT_ASSET_ID, UNRELATED_ASSET_ID] {
-			assert_ok!(Assets::force_create(
-				RuntimeHelper::root_origin(),
-				id.into(),
-				AccountId::from(SOME_ASSET_ADMIN).into(),
-				true,
-				1,
-			));
-		}
-		Assets::mint_into(USDT_ASSET_ID, &old, USDT_AMOUNT).unwrap();
-		Assets::mint_into(UNRELATED_ASSET_ID, &old, UNRELATED_AMOUNT).unwrap();
-
-		MigrateBountyAccountAssets::on_runtime_upgrade();
-
-		// KSM (native), DOT (foreign), and USDT moved.
-		assert_eq!(Balances::free_balance(&old), 0);
-		assert_eq!(Balances::free_balance(&new), KSM_AMOUNT);
-		assert_eq!(ForeignAssets::balance(dot_location.clone(), &old), 0);
-		assert_eq!(ForeignAssets::balance(dot_location, &new), DOT_AMOUNT);
-		assert_eq!(Assets::balance(USDT_ASSET_ID, &old), 0);
-		assert_eq!(Assets::balance(USDT_ASSET_ID, &new), USDT_AMOUNT);
-		// An asset not used by the multi-asset bounties pallet stays at the old account.
-		assert_eq!(Assets::balance(UNRELATED_ASSET_ID, &old), UNRELATED_AMOUNT);
-		assert_eq!(Assets::balance(UNRELATED_ASSET_ID, &new), 0);
-	});
-}
-
-#[test]
 fn session_keys_are_compatible_between_ah_and_rc() {
 	use asset_hub_kusama_runtime::staking::RelayChainSessionKeys;
 	use sp_runtime::traits::OpaqueKeys;
@@ -1310,4 +1240,130 @@ fn session_keys_are_compatible_between_ah_and_rc() {
 		kusama_runtime::SessionKeys::key_ids(),
 		"Session key type IDs must match between AssetHub and Kusama"
 	);
+}
+
+#[test]
+fn session_key_deposit_works() {
+	system_parachains_test_utils::session_key_deposit_works::<Runtime>(|owner| {
+		let generated = SessionKeys::generate(&owner.encode(), None);
+		(generated.keys, generated.proof.encode())
+	});
+}
+
+/// The addresses that emitted an ERC-20 `Transfer` log in the current block.
+fn erc20_transfer_log_emitters() -> Vec<sp_core::H160> {
+	let transfer = sp_core::H256(sp_io::hashing::keccak_256(b"Transfer(address,address,uint256)"));
+	asset_hub_kusama_runtime::System::events()
+		.into_iter()
+		.filter_map(|record| match record.event {
+			RuntimeEvent::Revive(pallet_revive::Event::ContractEmitted {
+				contract,
+				topics,
+				..
+			}) if topics.first() == Some(&transfer) => Some(contract),
+			_ => None,
+		})
+		.collect()
+}
+
+/// The address of the `ERC20` precompile with the given `prefix` for the asset with `index`.
+fn erc20_precompile_address(index: u32, prefix: u16) -> sp_core::H160 {
+	let mut address = [0u8; 20];
+	address[..4].copy_from_slice(&index.to_be_bytes());
+	address[16..18].copy_from_slice(&prefix.to_be_bytes());
+	sp_core::H160(address)
+}
+
+/// Every `pallet-assets` instance mirrors its balance changes as ERC-20 `Transfer` logs, emitted
+/// from the address of the instance's `ERC20` precompile.
+///
+/// The `ERC20` precompile itself emits no `Transfer` log for a nonzero transfer. It relies on
+/// `Erc20TransferLogsCallback` being the `CallbackHandle` of the instance, with the address prefix
+/// of the instance's precompile.
+///
+/// A missing callback leaves the list of emitters empty, and a callback with another prefix fails
+/// the address check. The expected prefixes are literals because changing a prefix moves the
+/// address of every live token. The test does not call the precompiles, so it does not catch a
+/// precompile registered with the wrong prefix or instance.
+#[test]
+fn asset_balance_changes_are_mirrored_as_erc20_transfer_logs() {
+	use asset_hub_kusama_runtime::{PoolAssets, System};
+
+	ExtBuilder::<Runtime>::default()
+		.with_collators(collator_session_keys().collators())
+		.with_session_keys(collator_session_keys().session_keys())
+		.build()
+		.execute_with(|| {
+			let owner = AccountId::from(ALICE);
+			let recipient = AccountId::from(SOME_ASSET_ADMIN);
+			let root = RuntimeHelper::root_origin;
+			let signed = || RuntimeHelper::origin_of(owner.clone());
+
+			// Trust-backed assets: A mint and a transfer are each mirrored once.
+			let trust_backed_id: AssetIdForTrustBackedAssets = 11;
+			assert_ok!(Assets::force_create(
+				root(),
+				trust_backed_id.into(),
+				owner.clone().into(),
+				true,
+				1
+			));
+			System::reset_events();
+			assert_ok!(Assets::mint(signed(), trust_backed_id.into(), owner.clone().into(), 1_000));
+			assert_ok!(Assets::transfer(
+				signed(),
+				trust_backed_id.into(),
+				recipient.clone().into(),
+				100
+			));
+			assert_eq!(
+				erc20_transfer_log_emitters(),
+				vec![erc20_precompile_address(trust_backed_id, 0x0120); 2]
+			);
+
+			// Pool assets.
+			let pool_id = 12;
+			assert_ok!(PoolAssets::force_create(root(), pool_id, owner.clone().into(), true, 1));
+			System::reset_events();
+			assert_ok!(PoolAssets::mint(signed(), pool_id, owner.clone().into(), 1_000));
+			assert_ok!(PoolAssets::transfer(signed(), pool_id, recipient.clone().into(), 100));
+			assert_eq!(
+				erc20_transfer_log_emitters(),
+				vec![erc20_precompile_address(pool_id, 0x0320); 2]
+			);
+
+			// Foreign assets: The index is not the asset ID but is assigned on creation. Create
+			// another asset first so that the one under test does not get index zero.
+			let other_foreign_id = Location::new(1, [Parachain(2000)]);
+			let foreign_id = Location::new(1, [Parachain(2001)]);
+			for id in [&other_foreign_id, &foreign_id] {
+				assert_ok!(ForeignAssets::force_create(
+					root(),
+					id.clone(),
+					owner.clone().into(),
+					true,
+					1
+				));
+			}
+			let foreign_index =
+				pallet_assets_precompiles::pallet::Pallet::<Runtime>::asset_index_of(&foreign_id)
+					.expect("creating a foreign asset assigns it an index");
+			System::reset_events();
+			assert_ok!(ForeignAssets::mint(
+				signed(),
+				foreign_id.clone(),
+				owner.clone().into(),
+				1_000
+			));
+			assert_ok!(ForeignAssets::transfer(
+				signed(),
+				foreign_id,
+				recipient.clone().into(),
+				100
+			));
+			assert_eq!(
+				erc20_transfer_log_emitters(),
+				vec![erc20_precompile_address(foreign_index, 0x0220); 2]
+			);
+		});
 }

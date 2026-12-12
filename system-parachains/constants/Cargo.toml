@@ -11,6 +11,7 @@ license.workspace = true
 array-bytes = { workspace = true }
 smallvec = { workspace = true }
 
+authority-discovery-primitives = { workspace = true }
 frame-support = { workspace = true }
 kusama-runtime-constants = { workspace = true }
 pallet-revive = { workspace = true }
@@ -19,13 +20,13 @@ polkadot-core-primitives = { workspace = true }
 polkadot-primitives = { workspace = true }
 polkadot-runtime-constants = { workspace = true }
 sp-core = { workspace = true }
-sp-dap = { workspace = true }
 sp-runtime = { workspace = true }
 xcm = { workspace = true }
 
 [features]
 default = ["std"]
 std = [
+	"authority-discovery-primitives/std",
 	"frame-support/std",
 	"kusama-runtime-constants/std",
 	"pallet-revive/std",
@@ -34,7 +35,6 @@ std = [
 	"polkadot-primitives/std",
 	"polkadot-runtime-constants/std",
 	"sp-core/std",
-	"sp-dap/std",
 	"sp-runtime/std",
 	"xcm/std",
 ]

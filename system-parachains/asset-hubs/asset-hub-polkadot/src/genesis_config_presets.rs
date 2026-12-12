@@ -30,21 +30,24 @@ use xcm_executor::traits::ConvertLocation;
 const ASSET_HUB_POLKADOT_ED: Balance = ExistentialDeposit::get();
 
 /// Invulnerable Collators for the particular case of AssetHubPolkadot
-pub fn invulnerables_asset_hub_polkadot() -> Vec<(AccountId, AssetHubPolkadotAuraId)> {
+pub fn invulnerables_asset_hub_polkadot(
+) -> Vec<(AccountId, AssetHubPolkadotAuraId, AuthorityDiscoveryId)> {
 	vec![
 		(
 			get_account_id_from_seed::<sr25519::Public>("Alice"),
 			get_from_seed::<AssetHubPolkadotAuraId>("Alice"),
+			get_from_seed::<AuthorityDiscoveryId>("Alice"),
 		),
 		(
 			get_account_id_from_seed::<sr25519::Public>("Bob"),
 			get_from_seed::<AssetHubPolkadotAuraId>("Bob"),
+			get_from_seed::<AuthorityDiscoveryId>("Bob"),
 		),
 	]
 }
 
 fn asset_hub_polkadot_genesis(
-	invulnerables: Vec<(AccountId, AssetHubPolkadotAuraId)>,
+	invulnerables: Vec<(AccountId, AssetHubPolkadotAuraId, AuthorityDiscoveryId)>,
 	endowed_accounts: Vec<AccountId>,
 	id: ParaId,
 	foreign_assets: Vec<(Location, AccountId, Balance)>,
@@ -73,18 +76,18 @@ fn asset_hub_polkadot_genesis(
 			..Default::default()
 		},
 		"collatorSelection": CollatorSelectionConfig {
-			invulnerables: invulnerables.iter().cloned().map(|(acc, _)| acc).collect(),
+			invulnerables: invulnerables.iter().cloned().map(|(acc, _, _)| acc).collect(),
 			candidacy_bond: ASSET_HUB_POLKADOT_ED * 16,
 			..Default::default()
 		},
 		"session": SessionConfig {
 			keys: invulnerables
 				.into_iter()
-				.map(|(acc, aura)| {
+				.map(|(acc, aura, authority_discovery)| {
 					(
 						acc.clone(),                           // account id
 						acc,                                   // validator id
-						SessionKeys { aura }, 	// session keys
+						SessionKeys { aura, authority_discovery }, 	// session keys
 					)
 				})
 				.collect(),

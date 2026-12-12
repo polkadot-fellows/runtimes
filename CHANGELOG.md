@@ -4,12 +4,133 @@ Changelog for the runtimes governed by the Polkadot Fellowship.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Unreleased]
+## [2.7.2] 10.12.2026
+
+### Added
+
+- Asset Hub Polkadot: add `pallet-kill-switch` and `pallet-tx-pause`. Governance can pause the PSM, swaps, asset transfers, XCM transfers, staking or a single call in steps: the Fellowship's bots for an hour, two Fellowship fast tracks for 12 hours and 2 days, the Fellowship for 7 days, and Root until it's lifted. Each step can only take a pause over from a lower one, except that the Fellowship can renew its own. A pause that runs out can't be started again by the same steps for 7 days, and one that is lifted can't be started again by the steps below whoever lifted it. Every step can pause a group or a single call. The bots and fast tracks need new tracks on Collectives, so until those land only the Fellowship and Root can pause. A pause blocks extrinsics and XCM `Transact`, not contracts, incoming XCM or swaps for fees yet ([#1344](https://github.com/polkadot-fellows/runtimes/pull/1344)).
 
 ### Changed
 
+- All runtimes: 20 `polkadot-sdk` crates are taken from a patched `stable2611` branch.
+- Asset Hub Polkadot and Kusama: `pallet-revive` runs three multi-block migrations (v4, v5, and v6). From the block that enacts the upgrade until they complete, contract calls, instantiations, code uploads and removals, `set_code`, and their dry runs fail with `MigrationsOngoing`. This includes calls sent by XCM, and `eth_call`, `eth_estimateGas`, and `debug_traceCall` through the Ethereum RPC. Until v5 has moved an account's row, the `code`, `balance`, and `get_storage` runtime APIs can read the account as absent. v5 moves `AccountInfoOf` and `NativeDepositOf` to `Blake2_128Concat` keys, so tooling that builds raw storage keys for these maps needs updating ([SDK #14063](https://github.com/paritytech/polkadot-sdk/pull/14063), [SDK #14151](https://github.com/paritytech/polkadot-sdk/pull/14151), [SDK #14234](https://github.com/paritytech/polkadot-sdk/pull/14234)).
+- Asset Hub Polkadot and Kusama: changes for contract developers and Ethereum tooling in `pallet-revive` ([SDK #14234](https://github.com/paritytech/polkadot-sdk/pull/14234)):
+  - Cold/hot pricing now also covers calls, value transfers, code loads, and contract creation, following EIP-2929. `call` and `instantiate` now charge the reads of the contract's code to their `weight_limit`, so a limit that was just enough before can be too low and should be estimated again with a dry run ([SDK #12673](https://github.com/paritytech/polkadot-sdk/pull/12673)).
+  - The callee of a call shaped like Solidity's `transfer()` or `send()`, and every contract it calls, can no longer write persistent storage, move value, or create or terminate a contract. A delegate call with a gas limit of exactly 2300 gets the same limits. The receiver may call back into the sender under these limits. The `ERC20`, XCM, asset conversion, and vesting precompiles refuse state changes in such a call ([SDK #12673](https://github.com/paritytech/polkadot-sdk/pull/12673)).
+  - A new contract account holds no native balance until value is sent to it. A contract's base deposit includes an account deposit equal to the existential deposit, so storage deposit limits have to cover it for every contract that a call creates. The first value transfer to an account that does not exist, or that is kept alive without the existential deposit, such as a contract account, charges the origin one existential deposit as a storage deposit and costs additional weight ([SDK #14151](https://github.com/paritytech/polkadot-sdk/pull/14151)).
+  - Transactions from the zero address are rejected ([SDK #14104](https://github.com/paritytech/polkadot-sdk/pull/14104)).
+  - The gas used by calls to the modexp precompile (address `0x05`) now follows benchmarked weights for the modulus length, the exponent bit length, and the parity of the modulus; the base length does not change it. Contracts that forward a fixed gas amount to the precompile should estimate that amount again ([SDK #14177](https://github.com/paritytech/polkadot-sdk/pull/14177)).
+
+## [2.7.1] 06.12.2026
+
+### Added
+
+- Asset Hub, People and Bulletin Polkadot: validators can collate on these chains and earn era points for it. Collation stays off until governance sets the collator caps and the points per block and turns on the `ValidatorCollation` switch on Asset Hub. Collator selection's kick threshold stays one session until then, and grows with the collator cap. Aura's `MaxAuthorities` drops from 100_000 to 600, so a header carrying the authorities fits the relay chain's head data limit ([#1395](https://github.com/polkadot-fellows/runtimes/pull/1395)).
+- Asset Hub Polkadot and Kusama, People Polkadot and Kusama, Bulletin Polkadot: enable collator authority discovery. Adds `pallet-authority-discovery`, the `AuthorityDiscoveryApi` runtime API and an `authority_discovery` session key. A migration gives every collator a placeholder key derived from its Aura key (`blake2_256(aura)`). **After the upgrade, every collator on these chains must call `session.set_keys` with its authority-discovery key.** Until then the collator keeps its current connectivity but is not part of the authority-discovery mesh. A collator that still has the placeholder in `session.nextKeys(<account>)` has not rotated yet. Aura's `MaxAuthorities` also drops from 100_000 to 600 on Asset Hub Kusama and People Kusama ([#1403](https://github.com/polkadot-fellows/runtimes/pull/1403), [SDK #12489](https://github.com/paritytech/polkadot-sdk/pull/12489)).
+
+### Changed
+
+- Asset Hub Polkadot and Kusama: the deposit for setting validator session keys through `StakingRcClient::set_keys` rises from about 60.1 to 80.1 DOT and from about 2.0 to 2.67 KSM, because it is derived from Asset Hub's own session keys, which gain the authority-discovery key. A validator that sets keys again after the upgrade has the difference held, and the call fails if the account cannot cover it ([#1403](https://github.com/polkadot-fellows/runtimes/pull/1403)).
+- All runtimes: seven `polkadot-sdk` crates are taken from a patched `stable2611` branch.
+
+### Fixed
+
+- Polkadot & Kusama: a migration removes the downward message queues and queue heads that were left behind for paras that no longer exist, because DMP accepted messages for paras without a head before [paritytech/polkadot-sdk#6604](https://github.com/paritytech/polkadot-sdk/pull/6604). Paras that have a head again by the time of the upgrade are skipped ([#1302](https://github.com/polkadot-fellows/runtimes/pull/1302), [#513](https://github.com/polkadot-fellows/runtimes/issues/513)).
+
+## [2.7.0] 30.11.2026
+
+### Changed
+
+- Update all runtimes to `polkadot-sdk` `stable2611` ([#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- Update Individuality to `sdk-2611-3004014` (stable2611) ([#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- All system parachains: a migration moves `cumulus-pallet-parachain-system` to storage version 4 ([SDK #12876](https://github.com/paritytech/polkadot-sdk/pull/12876), [SDK #13602](https://github.com/paritytech/polkadot-sdk/pull/13602), [#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- Collectives Polkadot (Alliance) and Encointer (council): the proposal hash of `pallet-collective` now includes the voting threshold, with a migration for stored proposals. Off-chain tooling that computes motion hashes needs updating ([SDK #13259](https://github.com/paritytech/polkadot-sdk/pull/13259), [#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- Asset Hub Polkadot and Kusama: a migration removes the unused `ChildBounties::ChildBountyCount` storage item ([SDK #13333](https://github.com/paritytech/polkadot-sdk/pull/13333), [#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- Asset Hub Polkadot and Kusama: `chill_inactive` is disabled until governance sets its threshold. A validator counts as inactive only with zero points in every service ([SDK #13536](https://github.com/paritytech/polkadot-sdk/pull/13536), [#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- Asset Hub Polkadot and Kusama: transfers, mints, and burns in `Assets`, `ForeignAssets`, and `PoolAssets` now also deposit a `ContractEmitted` event from `pallet-revive`, next to the `pallet-assets` event. It carries an ERC-20 `Transfer` log from the asset's precompile address. This also applies to plain extrinsics and XCM, so the number and order of events change for indexers. Destroying an asset emits no log for the balances it removes, so indexers must drop the balances of a destroyed asset. The `ERC20` precompile itself now emits `Transfer` only for zero-value transfers ([SDK #12581](https://github.com/paritytech/polkadot-sdk/pull/12581), [#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)).
+- Asset Hub Polkadot and Kusama: changes for Ethereum users and tooling in `pallet-revive` ([#1384](https://github.com/polkadot-fellows/runtimes/pull/1384)):
+  - Type-4 (EIP-7702) transactions are accepted ([SDK #12229](https://github.com/paritytech/polkadot-sdk/pull/12229)).
+  - Receipts no longer carry the logs of reverted frames or failed transactions, and `receipts_root` and `logs_bloom` follow. Gas estimates for calls that emit logs rise ([SDK #12581](https://github.com/paritytech/polkadot-sdk/pull/12581)).
+  - Receipts carry the `Transfer` log of an asset balance change made inside an Ethereum transaction, for example an asset call through `eth_substrate_call`. On Asset Hub Polkadot, this includes contract storage deposits and refunds paid in PGAS, so tooling that reads a receipt's logs by position must expect them ([SDK #12581](https://github.com/paritytech/polkadot-sdk/pull/12581)).
+  - `balanceOf` of the `ERC20` precompile returns the free plus the held balance. This changes results on Asset Hub Polkadot, where trust-backed assets can be held ([SDK #12581](https://github.com/paritytech/polkadot-sdk/pull/12581)).
+  - Nested calls follow the EIP-150 63/64 rule, so a gas limit copied from an earlier `gasUsed` can now be too low. Use `eth_estimateGas` or a dry run to set limits ([SDK #11079](https://github.com/paritytech/polkadot-sdk/pull/11079)).
+- People Polkadot: more coinage settings are governance-mutable through `pallet-parameters`, all `Root` only: the maximum coin age and the free unload token allowances of people and lite people and their cap ([#1273](https://github.com/polkadot-fellows/runtimes/pull/1273)).
+
+## [2.6.0] 18.11.2026
+
+### Changed
+
+- Update all runtimes to `polkadot-sdk` `stable2609-2` ([#1355](https://github.com/polkadot-fellows/runtimes/pull/1355)).
+- Asset Hub Polkadot and Kusama: signed election submissions store their base deposit, fixed at registration; a migration derives it for stored submissions ([SDK #13722](https://github.com/paritytech/polkadot-sdk/pull/13722), [#1355](https://github.com/polkadot-fellows/runtimes/pull/1355)).
+- Collectives Polkadot: the Fellowship and Ambassador core-fellowship pallets measure time in Relay Chain blocks instead of Collectives blocks, so promotion and demotion periods keep their length in real time if the Collectives block time changes. A migration converts the stored periods and member timestamps: one 12-second Collectives block counts as two Relay Chain blocks ([SDK #6978](https://github.com/paritytech/polkadot-sdk/pull/6978), [#1355](https://github.com/polkadot-fellows/runtimes/pull/1355)).
+- People Polkadot ([#1355](https://github.com/polkadot-fellows/runtimes/pull/1355)):
+  - Update Individuality to `sdk-2609-2-3004014` (stable2609-2) ([individuality-community#244](https://github.com/paritytech/individuality-community/pull/244)).
+  - Lite people are capped at 10,000, and paid lite registrations are throttled once a threshold is
+    reached.
+  - A statement store slot holder can move its slot to a new account, at most once every 15 minutes.
+  - Person records track recognition history.
+  - Multi-block migrations count the existing lite people, add recognition history to person records
+    and record the granted allowance on existing statement store and notification entries.
+  - Account signatures over messages that are not transactions are now checked against the message in a product signing context.
+- Polkadot and Kusama relays: add `pallet-migrations` to service multi-block migrations ([#1355](https://github.com/polkadot-fellows/runtimes/pull/1355)).
+- Polkadot and Kusama relays: migrate DMP queues to paged storage ([SDK #11909](https://github.com/paritytech/polkadot-sdk/pull/11909), [#1355](https://github.com/polkadot-fellows/runtimes/pull/1355)).
+- Polkadot Relay, Bridge Hub, Collectives and People: dust, treasury burns and slashes are no longer burnt or sent to the Relay Chain treasury. They accumulate in a `pallet-accumulate-and-forward` account and are teleported to the DAP staging account on Asset Hub ([#1369](https://github.com/polkadot-fellows/runtimes/pull/1369)).
+- Polkadot and Kusama system parachains using `pallet-accumulate-and-forward` measure its forward period in Relay Chain blocks ([#1369](https://github.com/polkadot-fellows/runtimes/pull/1369)).
+
+### Removed
+
+- Polkadot & Kusama: remove `pallet-election-provider-multi-phase` and the on-chain election from the relay runtimes. Staking elections run on Asset Hub since the AHM, and a migration clears the pallet's storage ([#1313](https://github.com/polkadot-fellows/runtimes/pull/1313)).
+- Migrations that already ran ([#1371](https://github.com/polkadot-fellows/runtimes/pull/1371))
+
+### Fixed
+
+- Asset Hub Kusama: top up the Society payouts account so it matches the recorded pending payouts ([polkadot-sdk#12590](https://github.com/paritytech/polkadot-sdk/pull/12590)).
+- Coretime Polkadot and Kusama: bulk sales carry a sequential `sale_index` in `SaleInfo` and the `SaleInitialized` event. A migration back-fills it for the ongoing sale (28 on Polkadot, 33 on Kusama) ([SDK #10188](https://github.com/paritytech/polkadot-sdk/pull/10188), [#1355](https://github.com/polkadot-fellows/runtimes/pull/1355)).
+
+## [2.5.3] 06.11.2026
+
+### Changed
+
+- Update all runtimes to `polkadot-sdk` `stable2606-5`.
+- Update Individuality pallets from [`e69b079e`](https://github.com/paritytech/individuality-community/commit/e69b079ef93b6b0224ca81b96d4385f6dd4c8e22) to [`sdk-2606-5-3004004`](https://github.com/paritytech/individuality-community/tree/sdk-2606-5-3004004), which updates them to `polkadot-sdk` `stable2606-5`.
+- Asset Hub Polkadot and Kusama: the Fellowship controls the `Scheduler` and `MessageQueue` technical parameters ([#1346](https://github.com/polkadot-fellows/runtimes/pull/1346)).
+
+### Fixed
+
+- Asset Hub Polkadot and Kusama: `NonTransfer` proxies can call `CollatorSelection` again, as on the other system parachains. It was unintentionally dropped from the allowlist while `NonTransfer` still claimed to be a superset of `Collator` ([#1341](https://github.com/polkadot-fellows/runtimes/pull/1341)).
+- Collectives Polkadot: only `Any` proxies can call `pallet_salary::payout_other`, so other proxies can no longer pay the proxied account's salary to another account. `NonTransfer` proxies are no longer a superset of `Secretary` proxies ([#1341](https://github.com/polkadot-fellows/runtimes/pull/1341)).
+
+## [2.5.2] 27.10.2026
+
+### Fixed
+
+- Asset Hub Polkadot: multi-block migration recomputing `pallet-assets` total issuance for dotUSD (`7873`). dotUSD is frozen while it runs ([#1334](https://github.com/polkadot-fellows/runtimes/pull/1334)).
+
+## [2.5.1] 24.10.2026
+
+### Removed
+
+- People Polkadot: remove the single-use `SeedSubscriptionWhitelist` migration that seeded the Asset Hub `MembersNotifier` subscription whitelist entry. It shipped in 2.5.0 and has run on chain. [#1292](https://github.com/polkadot-fellows/runtimes/pull/1292)).
+
+### Changed
+
+- Update Individuality pallets from [`53482baa`](https://github.com/paritytech/individuality-community/commit/53482baa337278c6c4c8115fb8d2b4b5def08ccb) to [`e69b079e`](https://github.com/paritytech/individuality-community/commit/e69b079ef93b6b0224ca81b96d4385f6dd4c8e22) ([#1331](https://github.com/polkadot-fellows/runtimes/pull/1331), [#1332](https://github.com/polkadot-fellows/runtimes/pull/1332)).
+- Asset Hub Polkadot: move missing membership-root detection to offchain-submitted scans with a 60-second cooldown after incoming updates. Migrate Members Subscriber timestamps from global to per-collection storage ([#1331](https://github.com/polkadot-fellows/runtimes/pull/1331)).
+- `pallet-accumulate-and-forward`: measure `TransferPeriod` from the last forward instead of requiring exact block multiples ([#1331](https://github.com/polkadot-fellows/runtimes/pull/1331)).
+- Bridge Hub Polkadot: Snowbridge validates sync committee BLS public keys ([#1331](https://github.com/polkadot-fellows/runtimes/pull/1331)).
+- Bulletin Polkadot: dust and XCM delivery fees now accumulate in a `pallet-accumulate-and-forward` account and are teleported to the DAP staging account on Asset Hub, instead of being burnt or stranded locally ([#1319](https://github.com/polkadot-fellows/runtimes/pull/1319)).
+- Asset Hub, Bridge Hub, Coretime and People Polkadot & Kusama, Collectives Polkadot, Bulletin Polkadot and Encointer: `pallet_session::set_keys` now holds a deposit priced with `system_para_deposit` so a first registration needs free balance of at least ED plus the deposit. Keys registered before this change stay deposit-free ([#1310](https://github.com/polkadot-fellows/runtimes/pull/1310)).
+- Coretime Kusama: bulk revenue now accumulates with dust and is burnt on Asset Hub through `pallet-accumulate-and-forward`, and a migration retires the `py/ctbrn` holding account ([#1301](https://github.com/polkadot-fellows/runtimes/pull/1301)).
+- Kusama relay: dust from reaped accounts now accumulates and is teleported to Asset Hub to be burned there ([#1289](https://github.com/polkadot-fellows/runtimes/pull/1289)).
+- Bridge Hub, Coretime, People and Encointer Kusama:  dust from reaped accounts now accumulates and is teleported to Asset Hub to be burned there ([#1287](https://github.com/polkadot-fellows/runtimes/pull/1287)).
 - Asset Hub Polkadot: `DustRemoval` resolves into the DAP staging account instead of burning, so dust is deactivated like every other sink ([#1288](https://github.com/polkadot-fellows/runtimes/pull/1288)).
 - Coretime Polkadot & Kusama, Asset Hub Polkadot: coretime bulk revenue is no longer teleported to the relay chain to be burnt. Polkadot forwards revenue, and now also dust from reaped accounts, to the DAP staging account on Asset Hub through `pallet-accumulate-and-forward`, and Asset Hub grants system-chain accumulation accounts free execution. Asset Hub Polkadot must be upgraded before Coretime Polkadot, otherwise the forwards are rejected and the teleported DOT is lost. Kusama teleports it to Asset Hub and burns it there, since KSM issuance is tracked on Asset Hub. A migration retires the `py/ctbrn` holding account on Coretime Polkadot. ([#1282](https://github.com/polkadot-fellows/runtimes/pull/1282)).
+
+### Fixed
+
+- Asset Hub and People Polkadot: update `ark-vrf` to 0.6.1 to fix batched ring proof verification ([#1332](https://github.com/polkadot-fellows/runtimes/pull/1332)).
+- Apply XCM hardening from [polkadot-sdk#13531](https://github.com/paritytech/polkadot-sdk/pull/13531) ([#1331](https://github.com/polkadot-fellows/runtimes/pull/1331)).
+- People Polkadot: fix XCM fee refunds for non-DOT assets that could burn part of the fee ([#1331](https://github.com/polkadot-fellows/runtimes/pull/1331)).
 
 ## [2.5.0] 01.09.2026
 
