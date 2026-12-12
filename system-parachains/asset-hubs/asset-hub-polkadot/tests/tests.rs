@@ -1749,6 +1749,89 @@ mod validator_collators {
 		}
 
 		#[test]
+		#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
+		fn governance_stops_validator_collation() {
+			system_parachains_test_utils::validator_collators::governance_stops_validator_collation::<
+				Runtime,
+				AllPalletsWithoutSystem,
+			>(
+				|owner| {
+					let generated = SessionKeys::generate(&owner.encode(), None);
+					(generated.keys, generated.proof.encode())
+				},
+				|era, validators| {
+					enable_validator_collation();
+					AnnounceValidatorSet::on_era_start(era, &validators)
+				},
+				|| {
+					frame_system::Pallet::<Runtime>::reset_events();
+					ValidatorCollators::on_poll(
+						pallet_validator_collators::ReportPeriod::<Runtime>::get(),
+						&mut frame_support::weights::WeightMeter::new(),
+					);
+					events()
+						.iter()
+						.any(|event| matches!(event, RuntimeEvent::StakingPointsConverter(_)))
+				},
+			);
+		}
+
+		/// Pins that the switch alone does not stop validator collation. Without a new set the
+		/// chain keeps the last draw at every rotation. The cap `None` stops it.
+		#[test]
+		fn switching_validator_collation_off_keeps_the_last_draw() {
+			use asset_hub_polkadot_runtime::dynamic_params::validator_collation;
+			use pallet_session::Pallet as Session;
+			use pallet_validator_collators::{CollatorDraw, DrawnCollators, ExternalValidatorSet};
+			ExtBuilder::<Runtime>::default().build().execute_with(|| {
+				let alice = AccountId::from(ALICE);
+				let bob = AccountId::from(BOB);
+				let drawn = || {
+					DrawnCollators::<Runtime>::get()
+						.map(|drawn| (drawn.era, drawn.collators.into_inner()))
+				};
+				// GIVEN validator collation on, a cap and Alice with keys
+				enable_validator_collation();
+				assert_ok!(ValidatorCollators::set_max_collators(
+					RuntimeOrigin::root(),
+					CollatorDraw::UpTo(1)
+				));
+				pallet_session::NextKeys::<Runtime>::insert(
+					&alice,
+					SessionKeys::decode(&mut sp_runtime::traits::TrailingZeroInput::new(&[1; 64]))
+						.unwrap(),
+				);
+				// AND the set of era 1 drew Alice and two rotations made her a collator
+				AnnounceValidatorSet::on_era_start(1, core::slice::from_ref(&alice));
+				Session::<Runtime>::rotate_session();
+				Session::<Runtime>::rotate_session();
+				assert_eq!(drawn(), Some((1, vec![alice.clone()])));
+				assert!(Session::<Runtime>::validators().contains(&alice));
+
+				// WHEN governance turns the switch off and era 2 starts with Bob only
+				assert_ok!(asset_hub_polkadot_runtime::Parameters::set_parameter(
+					RuntimeOrigin::root(),
+					asset_hub_polkadot_runtime::RuntimeParameters::ValidatorCollation(
+						validator_collation::Parameters::Enabled(
+							validator_collation::Enabled,
+							Some(false)
+						),
+					),
+				));
+				AnnounceValidatorSet::on_era_start(2, &[bob]);
+
+				// THEN no set is delivered
+				assert_eq!(ExternalValidatorSet::<Runtime>::get().map(|set| set.era), Some(1));
+				// AND later rotations keep Alice drawn and collating
+				for _ in 0..3 {
+					Session::<Runtime>::rotate_session();
+				}
+				assert_eq!(drawn(), Some((1, vec![alice.clone()])));
+				assert!(Session::<Runtime>::validators().contains(&alice));
+			});
+		}
+
+		#[test]
 		fn no_genesis_preset_gives_points_per_service() {
 			use asset_hub_polkadot_runtime::{genesis_config_presets, RuntimeGenesisConfig};
 			// GIVEN the default genesis and every preset
@@ -2140,27 +2223,39 @@ mod validator_collators {
 			.collect()
 		}
 
+		/// Stores the set of era 1 with `who` only, and draws `who`.
+		fn store_and_draw(who: &AccountId) {
+			assert_ok!(ValidatorCollators::receive_validator_set(1, [who.clone()]));
+			pallet_validator_collators::DrawnCollators::<Runtime>::put(
+				pallet_validator_collators::EraCollators {
+					era: 1,
+					collators: frame_support::BoundedVec::truncate_from(vec![who.clone()]),
+				},
+			);
+		}
+
+		/// Counts 3 blocks of `who` and reports them, with the events of the report only.
+		fn report_three_blocks_of(who: &AccountId) {
+			for _ in 0..3 {
+				<ValidatorCollators as pallet_authorship::EventHandler<_, _>>::note_author(
+					who.clone(),
+				);
+			}
+			let period = pallet_validator_collators::ReportPeriod::<Runtime>::get();
+			frame_system::Pallet::<Runtime>::reset_events();
+			ValidatorCollators::on_poll(period, &mut frame_support::weights::WeightMeter::new());
+		}
+
 		#[test]
 		fn own_blocks_earn_points_only_after_governance_sets_them() {
 			ExtBuilder::<Runtime>::default().build().execute_with(|| {
 				let alice = AccountId::from(ALICE);
 				let own = ParachainInfo::parachain_id();
-				let report = || {
-					for _ in 0..3 {
-						<ValidatorCollators as pallet_authorship::EventHandler<_, _>>::note_author(
-							alice.clone(),
-						);
-					}
-					let period = pallet_validator_collators::ReportPeriod::<Runtime>::get();
-					frame_system::Pallet::<Runtime>::reset_events();
-					ValidatorCollators::on_poll(
-						period,
-						&mut frame_support::weights::WeightMeter::new(),
-					);
-				};
-				// GIVEN era 1 is active with Alice exposed and the stored set of Alice
+				let report = || report_three_blocks_of(&alice);
+				// GIVEN era 1 is active with Alice exposed and the stored set of Alice, who is
+				// drawn
 				activate_era_one_with(&alice);
-				assert_ok!(ValidatorCollators::receive_validator_set(1, [alice.clone()]));
+				store_and_draw(&alice);
 
 				// WHEN Alice's blocks are reported under the default points
 				report();
@@ -2189,6 +2284,48 @@ mod validator_collators {
 					}
 				)));
 				assert_eq!(collation_points(1), vec![(alice, 15)]);
+			});
+		}
+
+		#[test]
+		fn own_blocks_stop_earning_points_once_governance_sets_them_to_zero() {
+			ExtBuilder::<Runtime>::default().build().execute_with(|| {
+				let alice = AccountId::from(ALICE);
+				let own = ParachainInfo::parachain_id();
+				let set_points = |points| {
+					assert_ok!(StakingPointsConverter::set_points_per_service(
+						RuntimeOrigin::root(),
+						own,
+						ServiceKind::Collation,
+						points
+					));
+				};
+				// GIVEN era 1 is active with Alice exposed and drawn, and 5 points per block
+				activate_era_one_with(&alice);
+				store_and_draw(&alice);
+				set_points(5);
+				// AND a report credits her 3 blocks
+				report_three_blocks_of(&alice);
+				assert_eq!(collation_points(1), vec![(alice.clone(), 15)]);
+
+				// WHEN governance sets the points back to 0 and Alice's blocks are reported
+				set_points(0);
+				report_three_blocks_of(&alice);
+
+				// THEN they are ignored and her points stay
+				assert!(events().contains(&RuntimeEvent::StakingPointsConverter(
+					pallet_staking_async_points_converter::Event::BlocksIgnored {
+						source: own,
+						blocks: 3
+					}
+				)));
+				assert_eq!(collation_points(1), vec![(alice.clone(), 15)]);
+				// AND she is still drawn, so she keeps collating unpaid
+				assert_eq!(
+					pallet_validator_collators::DrawnCollators::<Runtime>::get()
+						.map(|drawn| drawn.collators.into_inner()),
+					Some(vec![alice])
+				);
 			});
 		}
 
@@ -2319,6 +2456,282 @@ mod validator_collators {
 					service_weight.all_gte(message),
 					"a full report of {entries} entries weighs {message:?}",
 				);
+			});
+		}
+	}
+
+	mod drawn_collators {
+		use super::*;
+
+		#[test]
+		#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
+		fn only_drawn_collators_earn_points_on_asset_hub() {
+			ExtBuilder::<Runtime>::default().build().execute_with(|| {
+				let drawn = AccountId::from(ALICE);
+				let drawn_candidate = AccountId::from(BOB);
+				let undrawn_candidate = AccountId::from([3u8; 32]);
+				let invulnerable = AccountId::from([4u8; 32]);
+				let all = [&drawn, &drawn_candidate, &undrawn_candidate, &invulnerable];
+				let own = ParachainInfo::parachain_id();
+				// GIVEN four validators exposed in era 1 and in the stored set, two of them drawn
+				pallet_staking_async::ActiveEra::<Runtime>::put(
+					pallet_staking_async::ActiveEraInfo { index: 1, start: Some(0) },
+				);
+				for who in all {
+					pallet_staking_async::session_rotation::Eras::<Runtime>::upsert_exposure(
+						1,
+						who,
+						pallet_staking_async::Exposure { total: 1, own: 1, others: vec![] },
+					);
+				}
+				assert_ok!(ValidatorCollators::receive_validator_set(
+					1,
+					all.map(|who| who.clone())
+				));
+				pallet_validator_collators::DrawnCollators::<Runtime>::put(
+					pallet_validator_collators::EraCollators {
+						era: 1,
+						collators: frame_support::BoundedVec::truncate_from(vec![
+							drawn.clone(),
+							drawn_candidate.clone(),
+						]),
+					},
+				);
+				// AND one drawn and one undrawn validator are candidates, another is an
+				// invulnerable, and 5 points per block
+				pallet_collator_selection::Invulnerables::<Runtime>::put(
+					frame_support::BoundedVec::truncate_from(vec![invulnerable.clone()]),
+				);
+				pallet_collator_selection::CandidateList::<Runtime>::put(
+					frame_support::BoundedVec::truncate_from(
+						[&drawn_candidate, &undrawn_candidate]
+							.map(|who| pallet_collator_selection::CandidateInfo {
+								who: who.clone(),
+								deposit: 0,
+							})
+							.to_vec(),
+					),
+				);
+				assert_ok!(StakingPointsConverter::set_points_per_service(
+					RuntimeOrigin::root(),
+					own,
+					ServiceKind::Collation,
+					5
+				));
+
+				// WHEN each authors 2 blocks and the report block comes
+				for who in all {
+					for _ in 0..2 {
+						<ValidatorCollators as pallet_authorship::EventHandler<_, _>>::note_author(
+							who.clone(),
+						);
+					}
+				}
+				ValidatorCollators::on_poll(
+					pallet_validator_collators::ReportPeriod::<Runtime>::get(),
+					&mut frame_support::weights::WeightMeter::new(),
+				);
+
+				// THEN only the drawn validators earn points, also the one that is a candidate,
+				// the undrawn collators already collate in every era from their own slot
+				let mut points = pallet_staking_async::ErasRewardPointsByService::<Runtime>::get(
+					1,
+					ServiceKind::Collation,
+				)
+				.individual
+				.into_iter()
+				.collect::<Vec<_>>();
+				points.sort();
+				let mut expected = vec![(drawn, 10), (drawn_candidate, 10)];
+				expected.sort();
+				assert_eq!(points, expected);
+				assert_eq!(
+					pallet_validator_collators::AuthoredBlocks::<Runtime>::iter().count(),
+					0
+				);
+			});
+		}
+	}
+
+	mod upgrade {
+		use super::*;
+		use asset_hub_polkadot_runtime::{
+			dynamic_params::validator_collation,
+			migrations::{
+				budget_allocation_before_collation, initial_collation_budget_allocation,
+				SingleBlockMigrations,
+			},
+			Parameters, ValidatorCollationMigrationVersion,
+		};
+		use cumulus_primitives_core::ParaId;
+		use frame_support::traits::OnRuntimeUpgrade;
+		use pallet_validator_collators::{CollatorDraw, MaxCollators};
+		use sp_runtime::Perbill;
+		use system_parachains_test_utils::validator_collators::set_last_upgrade;
+
+		type Upgrade = SingleBlockMigrations;
+
+		#[test]
+		fn migrations_run_at_the_release_that_ships_them() {
+			// GIVEN the gate of the one-off migrations
+			// THEN this runtime's spec is not above it, else they never run on chain
+			assert!(
+				asset_hub_polkadot_runtime::VERSION.spec_version <=
+					ValidatorCollationMigrationVersion::get(),
+				"set `ValidatorCollationMigrationVersion` to the released `spec_version`, or remove these \
+				 migrations if a release already shipped them"
+			);
+		}
+
+		fn points(para: u32) -> u32 {
+			pallet_staking_async_points_converter::PointsPerService::<Runtime>::get(
+				ParaId::from(para),
+				ServiceKind::Collation,
+			)
+		}
+
+		fn split() -> Vec<u32> {
+			pallet_dap::BudgetAllocation::<Runtime>::get()
+				.values()
+				.map(|part| part.deconstruct())
+				.collect()
+		}
+
+		fn previous_release() {
+			set_last_upgrade::<Runtime>(ValidatorCollationMigrationVersion::get() - 1);
+		}
+
+		fn split_before_collation() {
+			assert_ok!(Dap::set_budget_allocation(
+				RuntimeOrigin::root(),
+				budget_allocation_before_collation()
+			));
+		}
+
+		#[test]
+		fn turns_validator_collation_on_with_the_initial_values() {
+			ExtBuilder::<Runtime>::default().build().execute_with(|| {
+				// GIVEN nothing set by governance, the DAP split on chain at the release and the
+				// previous release
+				split_before_collation();
+				previous_release();
+				frame_system::Pallet::<Runtime>::reset_events();
+				// WHEN the upgrade runs
+				Upgrade::on_runtime_upgrade();
+				// THEN the initial values of the design are in place
+				assert_eq!(
+					[1000, 1004, 1010].map(points),
+					[490, 440, 1_600],
+					"points per block on Asset Hub, People and Bulletin"
+				);
+				assert_eq!(MaxCollators::<Runtime>::get(), CollatorDraw::UpTo(20));
+				assert_eq!(
+					pallet_dap::BudgetAllocation::<Runtime>::get(),
+					initial_collation_budget_allocation()
+				);
+				assert!(validator_collation::Enabled::get());
+				// AND each comes from its dispatchable, with the pallet's own event
+				let events = events();
+				let count = |matches: fn(&RuntimeEvent) -> bool| {
+					events.iter().filter(|event| matches(event)).count()
+				};
+				assert_eq!(
+					count(|e| matches!(
+						e,
+						RuntimeEvent::StakingPointsConverter(
+							pallet_staking_async_points_converter::Event::PointsPerServiceSet { .. }
+						)
+					)),
+					3
+				);
+				assert_eq!(
+					count(|e| matches!(
+						e,
+						RuntimeEvent::ValidatorCollators(
+							pallet_validator_collators::Event::MaxCollatorsSet { .. }
+						)
+					)),
+					1
+				);
+				assert_eq!(
+					count(|e| matches!(
+						e,
+						RuntimeEvent::Dap(pallet_dap::Event::BudgetAllocationUpdated { .. })
+					)),
+					1
+				);
+				assert_eq!(
+					count(|e| matches!(
+						e,
+						RuntimeEvent::Parameters(pallet_parameters::Event::Updated { .. })
+					)),
+					1
+				);
+
+				// WHEN the migrations run a second time, as try-runtime does
+				frame_system::Pallet::<Runtime>::reset_events();
+				Upgrade::on_runtime_upgrade();
+				// THEN nothing changes, no event is emitted
+				assert_eq!(super::events(), vec![]);
+			});
+		}
+
+		#[test]
+		fn keeps_what_governance_set() {
+			ExtBuilder::<Runtime>::default().build().execute_with(|| {
+				// GIVEN governance set People's points, a cap, the switch off and another DAP
+				// split
+				assert_ok!(StakingPointsConverter::set_points_per_service(
+					RuntimeOrigin::root(),
+					ParaId::from(1004),
+					ServiceKind::Collation,
+					7
+				));
+				assert_ok!(ValidatorCollators::set_max_collators(
+					RuntimeOrigin::root(),
+					CollatorDraw::UpTo(3)
+				));
+				assert_ok!(Parameters::set_parameter(
+					RuntimeOrigin::root(),
+					asset_hub_polkadot_runtime::RuntimeParameters::ValidatorCollation(
+						validator_collation::Parameters::Enabled(
+							validator_collation::Enabled,
+							Some(false)
+						),
+					),
+				));
+				let other_split = initial_collation_budget_allocation()
+					.into_iter()
+					.zip([500_000_000, 400_000_000, 100_000_000])
+					.map(|((key, _), part)| (key, Perbill::from_parts(part)))
+					.collect::<std::collections::BTreeMap<_, _>>()
+					.try_into()
+					.unwrap();
+				assert_ok!(Dap::set_budget_allocation(RuntimeOrigin::root(), other_split));
+				previous_release();
+				// WHEN the upgrade runs
+				Upgrade::on_runtime_upgrade();
+				// THEN governance's points, cap, switch and DAP split are kept and the rest is set
+				assert_eq!([1000, 1004, 1010].map(points), [490, 7, 1_600]);
+				assert_eq!(MaxCollators::<Runtime>::get(), CollatorDraw::UpTo(3));
+				assert!(!validator_collation::Enabled::get());
+				assert_eq!(split(), vec![500_000_000, 400_000_000, 100_000_000]);
+			});
+		}
+
+		#[test]
+		fn does_nothing_once_the_upgrade_ran() {
+			ExtBuilder::<Runtime>::default().build().execute_with(|| {
+				// GIVEN the upgrade already ran and the DAP split is the one at the release
+				split_before_collation();
+				set_last_upgrade::<Runtime>(ValidatorCollationMigrationVersion::get());
+				// WHEN the migrations run again, in a later release
+				Upgrade::on_runtime_upgrade();
+				// THEN nothing is set, governance owns the values from then on
+				assert!(!MaxCollators::<Runtime>::exists());
+				assert_eq!(points(1000), 0);
+				assert!(!validator_collation::Enabled::get());
+				assert!(split() != vec![301_000_000, 452_000_000, 247_000_000]);
 			});
 		}
 	}

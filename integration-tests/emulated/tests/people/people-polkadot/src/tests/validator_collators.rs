@@ -48,3 +48,19 @@ fn validator_set_of_asset_hub_decodes() {
 fn asset_hub_staking_admin_sets_the_cap() {
 	shared::asset_hub_staking_admin_sets_the_cap::<PeoplePolkadot>();
 }
+
+#[test]
+fn an_era_start_draws_a_validator_with_keys_under_a_cap() {
+	shared::an_era_start_draws_a_validator_with_keys_under_a_cap::<PeoplePolkadot>();
+}
+
+#[test]
+fn asset_hub_staking_admin_stops_validator_collation() {
+	shared::asset_hub_staking_admin_stops_validator_collation::<PeoplePolkadot>();
+}
+
+#[test]
+#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
+fn only_drawn_validators_earn_points() {
+	shared::only_drawn_validators_earn_points::<PeoplePolkadot>();
+}

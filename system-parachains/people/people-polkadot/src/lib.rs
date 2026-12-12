@@ -198,6 +198,12 @@ pub mod migrations {
 			crate::AdMigrationVersion,
 			crate::ad_migration::KeysTranslator,
 		>,
+		// Sets the initial cap of validator collators, unless governance set one.
+		system_parachains_common::validator_collators::SetMaxCollators<
+			Runtime,
+			ConstU32<{ system_parachains_common::validator_collators::INITIAL_MAX_COLLATORS }>,
+			crate::ValidatorCollationMigrationVersion,
+		>,
 	);
 
 	/// All migrations that will run on the next runtime upgrade.
@@ -256,6 +262,10 @@ pub const SLOT_DURATION: u64 = 24_000;
 
 parameter_types! {
 	pub const Version: RuntimeVersion = VERSION;
+	/// The one-off migrations that turn validator collation on run below this `spec_version`.
+	// TODO: the release PR sets this to the released `spec_version` as a literal. Left as is, the
+	// migrations run again at every later upgrade.
+	pub const ValidatorCollationMigrationVersion: u32 = VERSION.spec_version;
 	pub const AdMigrationVersion: codec::Compact<u32> = codec::Compact::<u32>(2_007_001);
 	pub RuntimeBlockLength: BlockLength =
 		BlockLength::builder()

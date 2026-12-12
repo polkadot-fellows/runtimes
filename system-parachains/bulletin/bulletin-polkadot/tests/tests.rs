@@ -2261,6 +2261,49 @@ mod validator_collators {
 	}
 
 	#[test]
+	#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
+	fn governance_stops_validator_collation() {
+		system_parachains_test_utils::validator_collators::governance_stops_validator_collation::<
+			Runtime,
+			AllPalletsWithoutSystem,
+		>(
+			|owner| {
+				let generated = SessionKeys::generate(&owner.encode(), None);
+				(generated.keys, generated.proof.encode())
+			},
+			|era, validators| {
+				assert_ok!(ValidatorCollators::set_validators(
+					asset_hub_origin(),
+					era,
+					validators
+						.into_iter()
+						.collect::<std::collections::BTreeSet<_>>()
+						.try_into()
+						.unwrap(),
+				));
+			},
+			|| {
+				cumulus_pallet_parachain_system::Pallet::<Runtime>::open_outbound_hrmp_channel_for_benchmarks_or_tests(
+					polkadot_runtime_constants::system_parachain::ASSET_HUB_ID.into(),
+				);
+				frame_system::Pallet::<Runtime>::reset_events();
+				<ValidatorCollators as frame_support::traits::Hooks<_>>::on_poll(
+					pallet_validator_collators::ReportPeriod::<Runtime>::get(),
+					&mut frame_support::weights::WeightMeter::new(),
+				);
+				frame_system::Pallet::<Runtime>::events().iter().any(|record| {
+					matches!(
+						record.event,
+						bulletin_polkadot_runtime::RuntimeEvent::XcmpQueue(
+							cumulus_pallet_xcmp_queue::Event::XcmpMessageSent { .. }
+						)
+					)
+				})
+			},
+		);
+	}
+
+	#[test]
 	fn only_asset_hub_sets_the_validator_set() {
 		system_parachains_test_utils::validator_collators::only_asset_hub_sets_the_validator_set::<
 			Runtime,
@@ -2282,6 +2325,55 @@ mod validator_collators {
 			Runtime,
 			XcmpQueue,
 		>(AssetHubLocation::get(), ReportBlocksToAssetHub::encoded_call);
+	}
+
+	#[test]
+	#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
+	fn only_drawn_collators_earn_points() {
+		system_parachains_test_utils::validator_collators::only_drawn_collators_earn_points::<
+			Runtime,
+			XcmpQueue,
+		>(AssetHubLocation::get(), ReportBlocksToAssetHub::encoded_call);
+	}
+
+	#[test]
+	#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
+	fn blocks_count_for_the_draw_they_were_authored_under() {
+		system_parachains_test_utils::validator_collators::blocks_count_for_the_draw_they_were_authored_under::<
+			Runtime,
+			XcmpQueue,
+		>(AssetHubLocation::get(), ReportBlocksToAssetHub::encoded_call);
+	}
+
+	#[test]
+	fn failed_report_keeps_the_counts() {
+		system_parachains_test_utils::validator_collators::failed_report_keeps_the_counts::<Runtime>(
+			AssetHubLocation::get(),
+		);
+	}
+
+	#[test]
+	fn migrations_run_at_the_release_that_ships_them() {
+		// GIVEN the gate of the one-off migrations
+		// THEN this runtime's spec is not above it, else they never run on chain
+		assert!(
+			bulletin_polkadot_runtime::VERSION.spec_version <=
+				bulletin_polkadot_runtime::ValidatorCollationMigrationVersion::get(),
+			"set `ValidatorCollationMigrationVersion` to the released `spec_version`, or remove these \
+			 migrations if a release already shipped them"
+		);
+	}
+
+	#[test]
+	fn set_max_collators_respects_governance() {
+		system_parachains_test_utils::validator_collators::set_max_collators_respects_governance::<
+			Runtime,
+			bulletin_polkadot_runtime::migrations::SingleBlockMigrations,
+		>(
+			pallet_validator_collators::CollatorDraw::UpTo(20),
+			bulletin_polkadot_runtime::ValidatorCollationMigrationVersion::get(),
+			AssetHubLocation::get(),
+		);
 	}
 
 	#[test]

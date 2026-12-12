@@ -14386,6 +14386,7 @@ dependencies = [
  "frame-support",
  "frame-system",
  "pallet-authorship",
+ "pallet-collator-selection",
  "pallet-message-queue",
  "pallet-session",
  "pallet-staking-async",

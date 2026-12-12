@@ -20,9 +20,14 @@ use alloc::{vec, vec::Vec};
 use codec::Encode;
 use core::marker::PhantomData;
 use cumulus_primitives_core::ParaId;
-use frame_support::traits::Get;
-use frame_system::pallet_prelude::BlockNumberFor;
-use pallet_validator_collators::MaxCollators;
+use frame_support::{
+	traits::{Get, OnRuntimeUpgrade},
+	weights::Weight,
+};
+use frame_system::{pallet_prelude::BlockNumberFor, RawOrigin};
+use pallet_validator_collators::{CollatorDraw, MaxCollators, ReportAuthoredBlocks};
+
+const LOG_TARGET: &str = "runtime::validator-collators";
 
 /// `SessionLength` under no cap, otherwise grows with the cap.
 pub struct KickThreshold<Runtime, BlocksPerAuraSlot, SessionLength>(
@@ -91,8 +96,7 @@ impl<Runtime: frame_system::Config, Router, AssetHubParaId, MaxMessageSize>
 	}
 }
 
-impl<Runtime, Router, AssetHubParaId, MaxMessageSize>
-	pallet_validator_collators::ReportAuthoredBlocks<Runtime::AccountId>
+impl<Runtime, Router, AssetHubParaId, MaxMessageSize> ReportAuthoredBlocks<Runtime::AccountId>
 	for ReportBlocksToAssetHub<Runtime, Router, AssetHubParaId, MaxMessageSize>
 where
 	Runtime: cumulus_pallet_parachain_system::Config,
@@ -113,7 +117,7 @@ where
 		let asset_hub = Location::new(1, Parachain(AssetHubParaId::get().into()));
 		send_xcm::<Router>(asset_hub, xcm).map(|_| ()).map_err(|error| {
 			log::warn!(
-				target: "runtime::validator-collators",
+				target: LOG_TARGET,
 				"failed to report the blocks of {} authors: {error:?}",
 				blocks.len(),
 			);
@@ -131,5 +135,75 @@ where
 		ParachainSystem::<Runtime>::open_outbound_hrmp_channel_for_benchmarks_or_tests(
 			AssetHubParaId::get(),
 		);
+	}
+}
+
+/// Whether the last runtime upgrade ran a `spec_version` below `version`.
+///
+/// Gates the one-off migrations of the upgrade that turns validator collation on.
+pub fn upgraded_before<Runtime: frame_system::Config>(version: u32) -> bool {
+	frame_system::LastRuntimeUpgrade::<Runtime>::get()
+		.is_none_or(|last| last.spec_version.0 < version)
+}
+
+/// Sets the cap with `set_max_collators` unless governance already stored one.
+pub fn set_max_collators_unless_stored<Runtime: pallet_validator_collators::Config>(
+	max: CollatorDraw,
+) -> Weight {
+	let read = <Runtime as frame_system::Config>::DbWeight::get().reads(1);
+	if MaxCollators::<Runtime>::exists() {
+		log::info!(target: LOG_TARGET, "cap already stored, kept");
+		return read;
+	}
+	if let Err(error) = pallet_validator_collators::Pallet::<Runtime>::set_max_collators(
+		RawOrigin::Root.into(),
+		max,
+	) {
+		log::error!(target: LOG_TARGET, "failed to set the cap {max:?}: {error:?}");
+	}
+	read.saturating_add(
+		<<Runtime as pallet_validator_collators::Config>::WeightInfo as pallet_validator_collators::WeightInfo>::set_max_collators(),
+	)
+}
+
+/// Cap set on each collating chain when validator collation is first turned on. Goes away with the
+/// migrations that set it.
+pub const INITIAL_MAX_COLLATORS: u32 = 20;
+
+/// Sets the cap to `UpTo(Max)` at the upgrade to `Version`, unless governance already set one.
+pub struct SetMaxCollators<Runtime, Max, Version>(PhantomData<(Runtime, Max, Version)>);
+
+impl<Runtime, Max, Version> OnRuntimeUpgrade for SetMaxCollators<Runtime, Max, Version>
+where
+	Runtime: pallet_validator_collators::Config,
+	Max: Get<u32>,
+	Version: Get<u32>,
+{
+	fn on_runtime_upgrade() -> Weight {
+		let read = <Runtime as frame_system::Config>::DbWeight::get().reads(1);
+		match upgraded_before::<Runtime>(Version::get()) {
+			true => read.saturating_add(set_max_collators_unless_stored::<Runtime>(
+				CollatorDraw::UpTo(Max::get()),
+			)),
+			false => read,
+		}
+	}
+
+	#[cfg(feature = "try-runtime")]
+	fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
+		let stored = MaxCollators::<Runtime>::exists().then(MaxCollators::<Runtime>::get);
+		Ok((upgraded_before::<Runtime>(Version::get()), stored).encode())
+	}
+
+	#[cfg(feature = "try-runtime")]
+	fn post_upgrade(state: Vec<u8>) -> Result<(), sp_runtime::TryRuntimeError> {
+		let (gated_in, stored): (bool, Option<CollatorDraw>) =
+			codec::Decode::decode(&mut &state[..]).map_err(|_| "cannot decode the pre-state")?;
+		if !gated_in {
+			return Ok(());
+		}
+		let expected = stored.unwrap_or(CollatorDraw::UpTo(Max::get()));
+		frame_support::ensure!(MaxCollators::<Runtime>::get() == expected, "unexpected cap");
+		Ok(())
 	}
 }
