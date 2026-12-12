@@ -61,7 +61,7 @@ use sp_application_crypto::ByteArray;
 use sp_io::hashing::blake2_256;
 use sp_runtime::{
 	traits::{BlockNumberProvider, TrailingZeroInput},
-	AccountId32,
+	AccountId32, Perbill,
 };
 use sp_std::prelude::*;
 
@@ -434,7 +434,11 @@ pub mod pallet {
 				return Ok(Pays::Yes.into());
 			}
 			Self::deposit_event(Event::EmptyHoldsRemoved { removed });
-			Ok(if removed * 10 >= who.len() as u32 * 9 { Pays::No } else { Pays::Yes }.into())
+			if Perbill::from_rational(removed, who.len() as u32) >= Perbill::from_percent(90) {
+				Ok(Pays::No.into())
+			} else {
+				Ok(Pays::Yes.into())
+			}
 		}
 	}
 
