@@ -223,21 +223,37 @@ fn every_level_raises_the_pause_once() {
 }
 
 #[test]
-fn tracks_can_pause_single_calls() {
+fn tracks_can_pause_single_calls_from_the_groups() {
 	test_ext().execute_with(|| {
-		// As targeted as possible: just the one call.
-		assert_ok!(KillSwitch::pause(
-			track(BOT_LEVEL),
-			single_call("Balances", "transfer_allow_death")
-		));
-		assert!(is_filtered(balance_transfer()));
-		assert!(!is_filtered(asset_transfer()));
+		// As targeted as possible: just the one call, out of a group.
+		assert_ok!(KillSwitch::pause(track(BOT_LEVEL), single_call("Assets", "transfer")));
+		assert!(is_filtered(asset_transfer()));
+		assert!(!is_filtered(balance_transfer()));
 
-		// But not a call whose group the Fellowship just lifted.
-		assert_ok!(KillSwitch::pause(track(FAST_LEVEL), transfers()));
-		assert_ok!(KillSwitch::unpause(fellowship(), transfers()));
+		// Not a call that's in no group, like the admin calls other governance tracks use to
+		// respond. Those take the Fellowship.
+		for (pallet, call) in [
+			("Staking", "cancel_deferred_slash"),
+			("Psm", "set_asset_status"),
+			("Balances", "transfer_allow_death"),
+		] {
+			for level in [BOT_LEVEL, FAST_LEVEL, WIDE_LEVEL] {
+				assert_noop!(
+					KillSwitch::pause(track(level), single_call(pallet, call)),
+					DispatchError::BadOrigin
+				);
+			}
+		}
+		assert_ok!(KillSwitch::pause(
+			fellowship(),
+			single_call("Staking", "cancel_deferred_slash")
+		));
+
+		// And not a call whose group the Fellowship just lifted.
+		assert_ok!(KillSwitch::pause(track(FAST_LEVEL), group(KillSwitchGroup::PsmMint)));
+		assert_ok!(KillSwitch::unpause(fellowship(), group(KillSwitchGroup::PsmMint)));
 		assert_noop!(
-			KillSwitch::pause(track(BOT_LEVEL), single_call("Assets", "transfer")),
+			KillSwitch::pause(track(BOT_LEVEL), single_call("Psm", "mint")),
 			Error::<Runtime>::CoolingDown
 		);
 	});

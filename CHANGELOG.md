@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Added
 
 - Asset Hub Polkadot: add `pallet-kill-switch` and `pallet-tx-pause`. Governance can pause the PSM, swaps, asset transfers, XCM transfers, staking or a single call in steps: the Fellowship's bots for an hour, two Fellowship fast tracks for 12 hours and 2 days, the Fellowship for 7 days, and Root until it's lifted. Each step can only take a pause over from a lower one, except that the Fellowship can renew its own. A pause that runs out can't be started again by the same steps for 7 days, and one that is lifted can't be started again by the steps below whoever lifted it. Every step can pause a group or a single call. The bots and fast tracks need new tracks on Collectives, so until those land only the Fellowship and Root can pause. A pause blocks extrinsics and XCM `Transact`, not contracts, incoming XCM or swaps for fees yet ([#1344](https://github.com/polkadot-fellows/runtimes/pull/1344)).
+- Collectives Polkadot: add the Fellowship's kill switch tracks (41 bots, 42 fast, 43 wide, rank 3+), which pause on Asset Hub Polkadot for an hour, 12 hours and 2 days, and `ProxyType::Track`, a proxy that can only vote, place the decision deposit and open referenda that send to Asset Hub on one track, for the bots. On Asset Hub, the bots and fast tracks can now only pause single calls that are in a kill switch group ([#1411](https://github.com/polkadot-fellows/runtimes/pull/1411)).
 
 ### Changed
 

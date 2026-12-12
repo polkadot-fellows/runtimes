@@ -17,7 +17,7 @@
 //! The Polkadot Technical Fellowship.
 
 mod origins;
-mod tracks;
+pub mod tracks;
 use crate::{
 	fellowship::origins::EnsureCanFastPromoteTo,
 	parameters::{FellowshipSalaryAsset, SalaryAssetId},
@@ -38,7 +38,8 @@ use frame_support::{
 use frame_system::{EnsureRoot, EnsureRootWithSuccess};
 pub use origins::{
 	pallet_origins as pallet_fellowship_origins, Architects, EnsureCanPromoteTo, EnsureCanRetainAt,
-	EnsureFellowship, Fellows, Masters, Members, ToVoice,
+	EnsureFellowship, Fellows, KillSwitchBots, KillSwitchFast, KillSwitchWide, Masters, Members,
+	ToVoice,
 };
 use pallet_ranked_collective::EnsureOfRank;
 use pallet_xcm::{EnsureXcm, IsVoiceOfBody};

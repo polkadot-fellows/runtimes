@@ -354,6 +354,39 @@ pub enum ProxyType {
 	Ambassador,
 	/// Secretary proxy. Allows calls related to the Secretary collective
 	Secretary,
+	/// Can only vote on, open and place the decision deposit for Fellowship referenda of one
+	/// track, and only open ones that send to Asset Hub. Meant for the kill switch bots: a Fellow
+	/// points one at their bot, so a leaked bot key can only act on that track, with that Fellow's
+	/// vote and deposits.
+	#[codec(index = 8)]
+	Track(fellowship::tracks::TrackId),
+}
+
+/// Whether a referendum proposal is a `PolkadotXcm::send` to Asset Hub, the only thing a kill
+/// switch track proposal needs. Only inline proposals count, so this doesn't need the preimage.
+fn sends_to_asset_hub(
+	proposal: &pallet_referenda::BoundedCallOf<Runtime, fellowship::FellowshipReferendaInstance>,
+) -> bool {
+	use codec::DecodeLimit;
+	let frame_support::traits::Bounded::Inline(bytes) = proposal else { return false };
+	// An inline call is at most 128 bytes, so this is cheap.
+	match RuntimeCall::decode_all_with_depth_limit(8, &mut &bytes[..]) {
+		Ok(RuntimeCall::PolkadotXcm(pallet_xcm::Call::send { dest, .. })) =>
+			Location::try_from(*dest) == Ok(xcm_config::AssetHubLocation::get()),
+		_ => false,
+	}
+}
+
+/// The track of an ongoing Fellowship referendum.
+///
+/// Reads the referendum from storage. Proxy filters aren't metered, but it's one read and only
+/// `ProxyType::Track` proxies do it.
+fn fellowship_track_of(index: u32) -> Option<fellowship::tracks::TrackId> {
+	use pallet_referenda::{ReferendumInfo, ReferendumInfoFor};
+	match ReferendumInfoFor::<Runtime, fellowship::FellowshipReferendaInstance>::get(index) {
+		Some(ReferendumInfo::Ongoing(status)) => Some(status.track),
+		_ => None,
+	}
 }
 
 /// `pallet_salary` calls that only pay the claimant itself.
@@ -417,6 +450,25 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::Utility { .. } |
 					RuntimeCall::Multisig { .. }
 			),
+			ProxyType::Track(track) => match c {
+				RuntimeCall::FellowshipCollective(pallet_ranked_collective::Call::vote {
+					poll,
+					..
+				}) |
+				RuntimeCall::FellowshipReferenda(
+					pallet_referenda::Call::place_decision_deposit { index: poll },
+				) => fellowship_track_of(*poll) == Some(*track),
+				RuntimeCall::FellowshipReferenda(pallet_referenda::Call::submit {
+					proposal_origin,
+					proposal,
+					..
+				}) => {
+					use pallet_referenda::TracksInfo as _;
+					fellowship::tracks::TracksInfo::track_for(proposal_origin) == Ok(*track) &&
+						sends_to_asset_hub(proposal)
+				},
+				_ => false,
+			},
 			ProxyType::Fellowship => matches!(
 				c,
 				RuntimeCall::FellowshipCollective { .. } |
@@ -456,8 +508,11 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				ProxyType::Collator |
 				ProxyType::Alliance |
 				ProxyType::Fellowship |
-				ProxyType::Ambassador,
+				ProxyType::Ambassador |
+				ProxyType::Track(_),
 			) => true,
+			// It allows every Fellowship referenda and voting call.
+			(ProxyType::Fellowship, ProxyType::Track(_)) => true,
 			_ => false,
 		}
 	}

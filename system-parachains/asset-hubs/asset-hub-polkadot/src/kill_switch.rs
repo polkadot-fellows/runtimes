@@ -31,7 +31,8 @@
 //! week. When a pause runs out, levels up to the highest it reached can't pause the same target
 //! again for `Cooldown`, 7 days. When a pause is lifted, the levels below whoever lifted it can't
 //! either. A single call counts the cooldowns of the groups it's in, so a group on cooldown can't
-//! be paused call by call.
+//! be paused call by call. The bots and fast tracks can pause a single call only if it's in a
+//! group, so they can't block the admin calls other governance tracks need to respond.
 //!
 //! The Fellowship's voice and Root can lift a pause up to their level. The bots and the fast
 //! tracks can't lift anything. Nothing but the kill switch can pause or unpause through tx-pause.
@@ -42,15 +43,11 @@ use frame_support::traits::{
 	Contains, EnsureOrigin, EnsureOriginWithArg, GetCallMetadata, NeverEnsureOrigin,
 	PalletInfoAccess,
 };
-use pallet_kill_switch::{Level, PauseFor, PauseRight, Target};
+use pallet_kill_switch::{Level, PauseFor, PauseGroups, PauseRight, Target};
 use pallet_tx_pause::RuntimeCallNameOf;
 
-/// The Fellowship's bots.
-pub const BOT_LEVEL: Level = 1;
-/// The Fellowship's first fast track.
-pub const FAST_LEVEL: Level = 2;
-/// The Fellowship's second fast track.
-pub const WIDE_LEVEL: Level = 3;
+/// The levels of the Fellowship's tracks on Collectives, shared with that side.
+pub use polkadot_runtime_constants::kill_switch::{BOT_LEVEL, FAST_LEVEL, WIDE_LEVEL};
 /// The levels that come from [`KillSwitchTracks`] on Collectives, as their `GeneralIndex`.
 pub const TRACK_LEVELS: [Level; 3] = [BOT_LEVEL, FAST_LEVEL, WIDE_LEVEL];
 /// The Fellowship's voice.
@@ -280,7 +277,7 @@ impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameO
 
 	fn try_origin(
 		o: RuntimeOrigin,
-		_: &Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>,
+		target: &Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>,
 	) -> Result<Self::Success, RuntimeOrigin> {
 		use dynamic_params::kill_switch::*;
 
@@ -299,6 +296,14 @@ impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameO
 				// longer than a week.
 				(FELLOWSHIP_LEVEL, FellowshipPauseDuration::get(), true)
 			} else {
+				// The tracks can pause a call on its own too, but only one that's in a group.
+				// Anything else, like the admin calls other governance tracks need to respond,
+				// takes the Fellowship or Root.
+				if let Target::Call(call) = target {
+					if <KillSwitchGroups as PauseGroups<_, _>>::groups_of(call).is_empty() {
+						return Err(o);
+					}
+				}
 				let location =
 					<EnsureXcm<KillSwitchTracks> as EnsureOrigin<_>>::try_origin(o.clone())?;
 				let Some(level) = KillSwitchTracks::level(&location) else { return Err(o) };

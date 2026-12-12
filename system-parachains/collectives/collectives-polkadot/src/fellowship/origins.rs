@@ -24,6 +24,7 @@ pub mod pallet_origins {
 	use super::ranks;
 	use frame_support::pallet_prelude::*;
 	use pallet_ranked_collective::Rank;
+	use polkadot_runtime_constants::kill_switch;
 
 	#[pallet::config]
 	pub trait Config: frame_system::Config {}
@@ -111,6 +112,15 @@ pub mod pallet_origins {
 		/// Origin aggregated through weighted votes of those with rank 5 or above when voting on
 		/// a 30 day long track; `Success` is 3.
 		FastPromoteTo3Dan,
+		/// Origin of the kill switch bot track, voted by rank 3 or above through their bots;
+		/// `Success` is the kill switch level it pauses at on Asset Hub.
+		KillSwitchBots,
+		/// Origin of the first kill switch fast track, about 15% of rank 3 or above; `Success` is
+		/// the kill switch level it pauses at on Asset Hub.
+		KillSwitchFast,
+		/// Origin of the second kill switch fast track, about 45% of rank 3 or above; `Success` is
+		/// the kill switch level it pauses at on Asset Hub.
+		KillSwitchWide,
 	}
 
 	impl Origin {
@@ -182,6 +192,9 @@ pub mod pallet_origins {
 		Fellows: Rank = ranks::DAN_3,
 		Architects: Rank = ranks::DAN_4,
 		Masters: Rank = ranks::DAN_7,
+		KillSwitchBots: u8 = kill_switch::BOT_LEVEL,
+		KillSwitchFast: u8 = kill_switch::FAST_LEVEL,
+		KillSwitchWide: u8 = kill_switch::WIDE_LEVEL,
 	);
 
 	macro_rules! decl_ensure {

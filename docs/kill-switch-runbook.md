@@ -43,8 +43,11 @@ and `execute` is paused by three groups, but local DOT transfers keep working.
 A group only covers the calls in it. Liquidity calls can send assets to another account, so to
 stop all movement through the pools, pause `Swaps` and `AssetTransfers` together.
 
-Every level can also pause a single call on its own, which is the most targeted pause. A call
-counts the cooldowns of the groups it's in, so a group on cooldown can't be paused call by call.
+Every level can also pause a single call on its own, which is the most targeted pause. The bots
+and fast tracks only get the calls that are in a group, so they can't block the admin calls other
+governance tracks need to respond, like `Staking::cancel_deferred_slash` or the PSM breaker. The
+Fellowship and Root can pause any call. A call counts the cooldowns of the groups it's in, so a
+group on cooldown can't be paused call by call.
 
 Some calls can never be paused: governance, the kill switch itself, XCM `send`, and calls that
 other system chains drive over XCM. The full list is `never_pausable_pallets()` in
