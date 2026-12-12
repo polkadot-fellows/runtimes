@@ -271,6 +271,8 @@ pub mod pallet {
 		},
 		/// Failed to re-bond some migrated funds.
 		FailedToBond { account: T::AccountId, amount: BalanceOf<T> },
+		/// Empty `Balances::Holds` entries were removed.
+		EmptyHoldsRemoved { removed: u32 },
 	}
 
 	#[pallet::pallet]
@@ -408,6 +410,31 @@ pub mod pallet {
 				new_account,
 			)
 			.map_err(Into::into)
+		}
+
+		/// Remove empty `Balances::Holds` entries. Free if at least 90% of `who` had one.
+		///
+		/// The size of `who` is limited only by the call's weight.
+		#[pallet::call_index(5)]
+		#[pallet::weight(<T as Config>::WeightInfo::remove_empty_holds(who.len() as u32))]
+		pub fn remove_empty_holds(
+			origin: OriginFor<T>,
+			who: Vec<T::AccountId>,
+		) -> DispatchResultWithPostInfo {
+			ensure_signed(origin)?;
+
+			let mut removed = 0u32;
+			for account in &who {
+				if pallet_balances::Holds::<T>::decode_len(account) == Some(0) {
+					pallet_balances::Holds::<T>::remove(account);
+					removed += 1;
+				}
+			}
+			if removed == 0 {
+				return Ok(Pays::Yes.into());
+			}
+			Self::deposit_event(Event::EmptyHoldsRemoved { removed });
+			Ok(if removed * 10 >= who.len() as u32 * 9 { Pays::No } else { Pays::Yes }.into())
 		}
 	}
 
