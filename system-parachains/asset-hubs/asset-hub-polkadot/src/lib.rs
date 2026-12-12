@@ -103,8 +103,8 @@ use sp_core::{crypto::KeyTypeId, ConstU128, Get, OpaqueMetadata};
 use sp_runtime::{
 	generic, impl_opaque_keys,
 	traits::{
-		AccountIdLookup, BlakeTwo256, Block as BlockT, ConvertInto, IdentityLookup, PipelineAtVers,
-		Verify,
+		AccountIdLookup, BlakeTwo256, Block as BlockT, ConvertInto, IdentityLookup, MultiVersion,
+		PipelineAtVers, Verify,
 	},
 	transaction_validity::{TransactionSource, TransactionValidity},
 	ApplyExtrinsicResult, FixedU128, Perbill, Permill,
@@ -1626,16 +1626,9 @@ pub mod dynamic_params {
 		/// Seconds for which an alias proof remains valid.
 		#[codec(index = 5)]
 		pub static AliasProofValidityWindow: u64 = 300;
-		/// Maximum weight available to one dotNS registry-contract call.
-		#[codec(index = 7)]
-		pub static DotnsMaxContractCallWeight: Weight =
-			Weight::from_parts(100_000_000_000, 2 * 1024 * 1024);
-		/// Maximum age of a dotNS attestation signature.
-		#[codec(index = 8)]
-		pub static DotnsMaxValiditySeconds: u64 = 60 * 60;
-		/// Permitted future clock skew for a dotNS attestation signature.
-		#[codec(index = 9)]
-		pub static DotnsMaxFutureSkewSeconds: u64 = 30;
+		// Indices 7, 8 and 9 belonged to the removed `DotnsMaxContractCallWeight`,
+		// `DotnsMaxValiditySeconds` and `DotnsMaxFutureSkewSeconds`, which the limits of
+		// `indiv-pallet-dotns-gateway` replace. Do not reuse them.
 		/// Maximum allowance for anonymous full-person dotNS registration attempts.
 		#[codec(index = 10)]
 		pub static DotnsPersonRegistrationAllowanceMax: Balance = MILLICENTS;
@@ -1972,12 +1965,14 @@ construct_runtime!(
 		VestingPrecompiles: pallet_vesting_precompiles::pallet = 93,
 
 		// Individuality pallets
+		NftClaims: indiv_pallet_nft_claims = 96,
 		MembersSubscriber: indiv_pallet_members_subscriber = 97,
 		AliasAccounts: indiv_pallet_alias_accounts = 98,
 		Pgas: indiv_pallet_pgas = 99,
 		DotnsGateway: indiv_pallet_dotns_gateway = 152,
 		OriginRestriction: indiv_pallet_origin_restriction = 153,
 		NetworkSuffix: indiv_pallet_network_suffix = 154,
+		Scarcity: indiv_pallet_scarcity = 155,
 		PgasAllowance: pallet_pgas_allowance = 252,
 
 		// Emergency pauses
@@ -2016,7 +2011,8 @@ pub type TxExtensionV0 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 	),
 >;
 
-/// The `TransactionExtension` pipeline version 1: latest.
+/// The `TransactionExtension` pipeline version 1. **Frozen** — it shipped in 2.5.0, so signers
+/// already build against it.
 pub type TxExtensionV1 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 	Runtime,
 	(
@@ -2051,8 +2047,48 @@ pub type TxExtensionV1 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 	),
 >;
 
+/// The `TransactionExtension` pipeline version 2. Latest.
+///
+/// Version 1 plus the Scarcity origin modifier, and without the leading unit extension, which
+/// carries nothing. New pipelines are added as a new version rather than by amending a released
+/// one, which would invalidate live signers.
+pub type TxExtensionV2 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
+	Runtime,
+	(
+		// Origin modifiers.
+		(
+			pallet_verify_signature::VerifySignature<Runtime>,
+			indiv_pallet_scarcity::extension::AsScarcity<Runtime>,
+			frame_system::AuthorizeCall<Runtime>,
+			indiv_pallet_pgas::AsPgas<Runtime>,
+			indiv_pallet_dotns_gateway::AsDotnsGateway<Runtime>,
+		),
+		// General checks and operations.
+		indiv_pallet_origin_restriction::RestrictOrigin<Runtime>,
+		frame_system::CheckNonZeroSender<Runtime>,
+		frame_system::CheckSpecVersion<Runtime>,
+		frame_system::CheckTxVersion<Runtime>,
+		frame_system::CheckGenesis<Runtime>,
+		frame_system::CheckEra<Runtime>,
+		frame_system::CheckNonce<Runtime>,
+		frame_system::CheckWeight<Runtime>,
+		pallet_pgas_allowance::ChargePGAS<
+			Runtime,
+			pallet_asset_conversion_tx_payment::ChargeAssetTxPayment<Runtime>,
+		>,
+		pallet_claims::PrevalidateAttests<Runtime>,
+		// Nested only to stay within the 12-element limit of `TransactionExtension`'s tuple impls.
+		// A nested tuple encodes exactly like the flattened one.
+		(
+			frame_metadata_hash_extension::CheckMetadataHash<Runtime>,
+			pallet_revive::evm::tx_extension::SetOrigin<Runtime>,
+		),
+	),
+>;
+
 /// The transaction extension pipelines a general transaction may select other than version 0.
-pub type TxExtensionOtherVersions = PipelineAtVers<1, TxExtensionV1>;
+pub type TxExtensionOtherVersions =
+	MultiVersion<PipelineAtVers<1, TxExtensionV1>, PipelineAtVers<2, TxExtensionV2>>;
 
 /// Default extensions applied to Ethereum transactions.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -2278,8 +2314,10 @@ mod benches {
 		[indiv_pallet_alias_accounts, AliasAccounts]
 		[indiv_pallet_dotns_gateway, DotnsGateway]
 		[indiv_pallet_members_subscriber, MembersSubscriber]
+		[indiv_pallet_nft_claims, NftClaims]
 		[indiv_pallet_origin_restriction, OriginRestriction]
 		[indiv_pallet_pgas, Pgas]
+		[indiv_pallet_scarcity, Scarcity]
 		[pallet_pgas_allowance, PgasAllowance]
 	);
 
@@ -3060,6 +3098,29 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 		}
 	}
 
+	impl indiv_pallet_scarcity::runtime_api::ScarcityApi<Block> for Runtime {
+		fn metadata_batch(
+			queries: indiv_pallet_scarcity::runtime_api::MetadataQueries,
+		) -> Vec<indiv_pallet_scarcity::runtime_api::MetadataLayers> {
+			Scarcity::metadata_batch(queries)
+		}
+	}
+
+	#[api_version(2)]
+	impl indiv_pallet_nft_claims::runtime_api::NftClaimsApi<Block> for Runtime {
+		fn preview_mints(
+			queries: indiv_pallet_nft_claims::runtime_api::PreviewQueries,
+		) -> Vec<indiv_pallet_nft_claims::runtime_api::PreviewOutcome> {
+			NftClaims::preview_mints(queries)
+		}
+
+		fn credit_statuses(
+			queries: indiv_pallet_nft_claims::runtime_api::CreditStatusQueries,
+		) -> Vec<indiv_pallet_nft_claims::runtime_api::CreditStatus> {
+			NftClaims::credit_statuses(queries)
+		}
+	}
+
 	impl assets_common::runtime_api::FungiblesApi<
 		Block,
 		AccountId,
@@ -3309,7 +3370,8 @@ mod tests {
 
 	type WeightToFee = DotWeightToFee<Runtime>;
 
-	/// Pin transaction extension version 0 and assert that version 1 appears in the metadata.
+	/// Pin transaction extension version 0, and assert that version 1 extends it with the
+	/// Individuality origin modifiers and version 2 extends version 1 with the Scarcity one.
 	#[test]
 	fn transaction_extension_versions_are_stable() {
 		use sp_runtime::traits::{Pipeline, PipelineMetadataBuilder, TransactionExtension};
@@ -3337,14 +3399,22 @@ mod tests {
 			],
 		);
 
-		// Version 1 must be advertised in the metadata, otherwise no wallet can construct it.
+		// Versions 1 and 2 must be advertised in the metadata, otherwise no wallet can construct
+		// them.
 		let mut builder = PipelineMetadataBuilder::new();
 		<crate::TxExtensionOtherVersions as Pipeline<RuntimeCall>>::build_metadata(&mut builder);
-		let v1_indices =
-			builder.by_version.get(&1).expect("extension version 1 must be advertised");
-		let v1: Vec<&str> =
-			v1_indices.iter().map(|i| builder.in_versions[*i as usize].identifier).collect();
-		assert_eq!(builder.by_version.len(), 1, "only version 1 lives outside version 0");
+		let identifiers = |version: u8| -> Vec<&str> {
+			builder
+				.by_version
+				.get(&version)
+				.unwrap_or_else(|| panic!("extension version {version} must be advertised"))
+				.iter()
+				.map(|i| builder.in_versions[*i as usize].identifier)
+				.collect()
+		};
+		let v1 = identifiers(1);
+		let v2 = identifiers(2);
+		assert_eq!(builder.by_version.len(), 2, "only versions 1 and 2 live outside version 0");
 
 		let v1_additions = [
 			"UnitTransactionExtension",
@@ -3358,6 +3428,27 @@ mod tests {
 		assert_eq!(v1_without_additions, v0, "version 1 must extend version 0, not reshuffle it");
 		for id in v1_additions {
 			assert!(v1.contains(&id), "version 1 must carry `{id}`");
+		}
+
+		// Version 2 is version 1 plus the Scarcity origin modifier, without the unit extension.
+		let v2_without_scarcity: Vec<&str> =
+			v2.iter().copied().filter(|id| *id != "AsScarcity").collect();
+		let v1_without_unit: Vec<&str> =
+			v1.iter().copied().filter(|id| *id != "UnitTransactionExtension").collect();
+		assert_eq!(
+			v2_without_scarcity, v1_without_unit,
+			"version 2 must extend version 1, not reshuffle it"
+		);
+		assert!(v2.contains(&"AsScarcity"), "version 2 must carry `AsScarcity`");
+
+		// `AsScarcity` must replace the signed origin before anything that reads the signer as an
+		// account: a purse key has none, and payment charging it would make purse transfers paid.
+		let position = |id: &str| v2.iter().position(|i| *i == id).expect("identifier is present");
+		for later in ["CheckNonce", "ChargeAssetTxPayment"] {
+			assert!(
+				position("AsScarcity") < position(later),
+				"`AsScarcity` must precede `{later}`"
+			);
 		}
 	}
 
@@ -3840,9 +3931,6 @@ mod tests {
 			RuntimeParametersKey::Individuality(MaxClaimsPerPeriodPerLitePerson.into()),
 			RuntimeParametersKey::Individuality(MaxPgasClaimRecordCleanupPerCall.into()),
 			RuntimeParametersKey::Individuality(AliasProofValidityWindow.into()),
-			RuntimeParametersKey::Individuality(DotnsMaxContractCallWeight.into()),
-			RuntimeParametersKey::Individuality(DotnsMaxValiditySeconds.into()),
-			RuntimeParametersKey::Individuality(DotnsMaxFutureSkewSeconds.into()),
 			RuntimeParametersKey::Individuality(DotnsPersonRegistrationAllowanceMax.into()),
 			RuntimeParametersKey::Individuality(DotnsPersonRegistrationAllowanceRecovery.into()),
 			RuntimeParametersKey::Individuality(AliasFee.into()),
@@ -3859,6 +3947,45 @@ mod tests {
 			// A governance origin the router accepts for another module.
 			assert!(DynamicParameterOrigin::try_origin(StakingAdmin.into(), key).is_err());
 		}
+	}
+
+	#[test]
+	fn technical_maintenance_sets_dotns_gateway_limits() {
+		use frame_support::{assert_noop, assert_ok};
+		use indiv_pallet_dotns_gateway::Limits;
+		use pallet_custom_origins::Origin::{
+			StakingAdmin, TechnicalMaintenance, WhitelistedCaller,
+		};
+		use sp_runtime::DispatchError::BadOrigin;
+
+		sp_io::TestExternalities::new(Default::default()).execute_with(|| {
+			let default_limits = individuality::DotnsDefaultLimits::get();
+			let max_limits = individuality::DotnsMaxLimits::get();
+			assert_eq!(Limits::<Runtime>::get(), default_limits);
+			assert_ne!(default_limits, max_limits);
+
+			for origin in
+				[RuntimeOrigin::root(), WhitelistedCaller.into(), TechnicalMaintenance.into()]
+			{
+				Limits::<Runtime>::kill();
+				assert_ok!(DotnsGateway::set_limits(origin, max_limits.clone()));
+				assert_eq!(Limits::<Runtime>::get(), max_limits);
+			}
+
+			// A governance origin that manages another module.
+			assert_noop!(DotnsGateway::set_limits(StakingAdmin.into(), default_limits), BadOrigin);
+
+			// Only Root changes the calls that the maintainer account can make.
+			let dest = sp_core::H160::repeat_byte(1);
+			let selector = [1, 2, 3, 4];
+			for origin in [WhitelistedCaller.into(), TechnicalMaintenance.into()] {
+				assert_noop!(
+					DotnsGateway::allow_maintainer_call(origin, dest, selector),
+					BadOrigin
+				);
+			}
+			assert_ok!(DotnsGateway::allow_maintainer_call(RuntimeOrigin::root(), dest, selector));
+		});
 	}
 
 	#[test]

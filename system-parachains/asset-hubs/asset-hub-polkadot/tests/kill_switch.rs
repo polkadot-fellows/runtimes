@@ -479,6 +479,29 @@ fn dotns_gateway_is_never_paused() {
 }
 
 #[test]
+fn nft_xcm_and_fee_free_calls_are_never_paused() {
+	test_ext().execute_with(|| {
+		for (pallet, call) in [
+			// The People chain calls it over XCM.
+			("NftClaims", "receive_credit_trees"),
+			// They take fee-free transactions, a paused one would still get into blocks for free.
+			("NftClaims", "sweep_expired_trees"),
+			("NftClaims", "send_tree_deletions"),
+			("Scarcity", "transfer"),
+			("Scarcity", "burn"),
+		] {
+			assert_noop!(
+				KillSwitch::pause(root(), single_call(pallet, call)),
+				Error::<Runtime>::NotPausable
+			);
+		}
+		// The rest of the pallets still can be.
+		assert_ok!(KillSwitch::pause(root(), single_call("NftClaims", "claim")));
+		assert_ok!(KillSwitch::pause(root(), single_call("Scarcity", "mint")));
+	});
+}
+
+#[test]
 fn fellowship_clears_a_cooldown_after_a_false_positive() {
 	test_ext().execute_with(|| {
 		assert_ok!(KillSwitch::pause(track(WIDE_LEVEL), transfers()));

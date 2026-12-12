@@ -29,10 +29,13 @@ pub const LONG_TERM_STORAGE_CLEANUP_LIMIT_CAP: u32 = 20;
 pub mod dynamic_params {
 	use super::*;
 
-	/// Per-person statement and notification storage limits.
+	/// Statement-store quotas and allowances for resources and the game.
 	#[dynamic_pallet_params]
 	#[codec(index = 0)]
 	pub mod statement_storage {
+		#[codec(index = 0)]
+		pub static AccountsApiAllowance: BoundedStatementAllowance =
+			BoundedStatementAllowance { max_size: 500 * 1024, max_count: 2 };
 		#[codec(index = 1)]
 		pub static StmtStoreSlotsPerPeriod: u32 = 20;
 		#[codec(index = 2)]
@@ -42,6 +45,9 @@ pub mod dynamic_params {
 		// Index 4 belonged to the removed `StmtStoreReplacementCooldown`. Do not reuse it.
 		#[codec(index = 5)]
 		pub static StmtStoreGraceWindow: u32 = 24 * 60 * 60;
+		#[codec(index = 6)]
+		pub static NotificationAllowance: BoundedStatementAllowance =
+			BoundedStatementAllowance { max_size: 10 * 1024, max_count: 1 };
 		#[codec(index = 7)]
 		pub static NotificationSlotsPerPeriod: u8 = 16;
 		#[codec(index = 8)]
@@ -52,6 +58,27 @@ pub mod dynamic_params {
 		#[codec(index = 11)]
 		pub static PersonStatementLimit: BoundedStatementAllowance =
 			BoundedStatementAllowance { max_size: 100 * 1024, max_count: 30 };
+
+		// The game clients use one request and one response statement per peer for WebRTC
+		// signalling. A player can connect to up to 10 peers across two rounds, so allow
+		// 20 statements of 1 KiB plus a margin of 4 statements and 4 KiB.
+		//
+		// Android:
+		// * Statement size: https://github.com/paritytech/polkadot-android-community/blob/31990f50c9a8abad8cc8fc57f9eb3dcdd8bb0de7/feature/videogame/impl/src/main/java/io/paritytech/polkadotapp/feature_videogame_impl/service/VideoGamePeerChannel.kt#L43
+		// * Connected peers: https://github.com/paritytech/polkadot-android-community/blob/31990f50c9a8abad8cc8fc57f9eb3dcdd8bb0de7/feature/videogame/impl/src/main/java/io/paritytech/polkadotapp/feature_videogame_impl/service/VideoGameSessionManager.kt#L152
+		// * Channels: https://github.com/paritytech/polkadot-android-community/blob/31990f50c9a8abad8cc8fc57f9eb3dcdd8bb0de7/feature/statement-store/impl/src/main/kotlin/io/paritytech/polkadotapp/feature_statement_store_impl/domain/sessions/codec/StatementChannels.kt#L12-L14
+		//
+		// iOS uses the 500 KiB chat cap, but its compact SDP and batches of up to 12 ICE
+		// candidates are expected to fit in 1 KiB each:
+		// * Statement size: https://github.com/paritytech/polkadot-ios-community/blob/78e12f8af0b2cc3a41d683014b00847d78104fc4/polkadot-app/Modules/DIMs/DIM2/Game/GameVideo/GameVideoViewFactory.swift#L117
+		// * Signal batches: https://github.com/paritytech/polkadot-ios-community/blob/78e12f8af0b2cc3a41d683014b00847d78104fc4/polkadot-app/Modules/ChatCall/Connection/PeerConnectionSignalBatcher.swift#L13-L39
+		// * Connected peers: https://github.com/paritytech/polkadot-ios-community/blob/78e12f8af0b2cc3a41d683014b00847d78104fc4/polkadot-app/Modules/DIMs/DIM2/Game/Services/GameVideo/GameVideoService.swift#L244
+		// * Channels: https://github.com/paritytech/polkadot-ios-community/blob/78e12f8af0b2cc3a41d683014b00847d78104fc4/Packages/MessageExchangeKit/Sources/Models/StatementChannelFactory.swift#L15-L23
+		/// Per-player statement allowance for the game. Existing grants are updated during
+		/// player processing.
+		#[codec(index = 12)]
+		pub static PlayerStatementLimit: BoundedStatementAllowance =
+			BoundedStatementAllowance { max_size: 24 * 1024, max_count: 24 };
 	}
 
 	/// Bulletin destination and long-term storage allocation limits.
@@ -98,6 +125,8 @@ pub mod dynamic_params {
 		pub static LitePeopleAllowanceMax: Balance = UNITS;
 		#[codec(index = 3)]
 		pub static LitePeopleAllowanceRecovery: Balance = 3 * MILLICENTS;
+		#[codec(index = 4)]
+		pub static AccountParticipantAllowanceRecovery: Balance = 3 * MILLICENTS;
 	}
 
 	/// Lite-person registration pricing, cap and throttling.
@@ -145,10 +174,16 @@ pub mod dynamic_params {
 	}
 }
 
+pub type AccountsApiAllowance =
+	StatementAllowanceGetter<dynamic_params::statement_storage::AccountsApiAllowance>;
+pub type NotificationAllowance =
+	StatementAllowanceGetter<dynamic_params::statement_storage::NotificationAllowance>;
 pub type LitePersonStatementLimit =
 	StatementAllowanceGetter<dynamic_params::statement_storage::LitePersonStatementLimit>;
 pub type PersonStatementLimit =
 	StatementAllowanceGetter<dynamic_params::statement_storage::PersonStatementLimit>;
+pub type PlayerStatementLimit =
+	StatementAllowanceGetter<dynamic_params::statement_storage::PlayerStatementLimit>;
 
 /// Statement-store slots per period, kept non-zero.
 pub type StmtStoreSlotsPerPeriod =
@@ -212,6 +247,10 @@ pub type LitePeopleAllowanceRecovery = AtLeast<
 	dynamic_params::origin_restriction::LitePeopleAllowanceRecovery,
 	frame_support::traits::ConstU128<1>,
 >;
+pub type AccountParticipantAllowanceRecovery = AtLeast<
+	dynamic_params::origin_restriction::AccountParticipantAllowanceRecovery,
+	frame_support::traits::ConstU128<1>,
+>;
 
 pub type LitePersonRegistrationFee =
 	AtLeast<dynamic_params::lite_personhood::RegistrationFee, ExistentialDeposit>;
@@ -268,6 +307,8 @@ impl EnsureOriginWithArg<RuntimeOrigin, RuntimeParametersKey> for DynamicParamet
 		match key {
 			// Quotas, allowances and housekeeping.
 			RuntimeParametersKey::StatementStorage(
+				StatementStorageKey::AccountsApiAllowance(_) |
+				StatementStorageKey::NotificationAllowance(_) |
 				StatementStorageKey::StmtStoreSlotsPerPeriod(_) |
 				StatementStorageKey::LiteStmtStoreSlotsPerPeriod(_) |
 				StatementStorageKey::StmtStoreCleanupLimit(_) |
@@ -275,7 +316,8 @@ impl EnsureOriginWithArg<RuntimeOrigin, RuntimeParametersKey> for DynamicParamet
 				StatementStorageKey::NotificationSlotsPerPeriod(_) |
 				StatementStorageKey::LiteNotificationSlotsPerPeriod(_) |
 				StatementStorageKey::LitePersonStatementLimit(_) |
-				StatementStorageKey::PersonStatementLimit(_),
+				StatementStorageKey::PersonStatementLimit(_) |
+				StatementStorageKey::PlayerStatementLimit(_),
 			) |
 			RuntimeParametersKey::BulletinStorage(
 				BulletinStorageKey::LongTermStorageClaimsPerPeriod(_) |
@@ -287,7 +329,8 @@ impl EnsureOriginWithArg<RuntimeOrigin, RuntimeParametersKey> for DynamicParamet
 				OriginRestrictionKey::PeopleIdentityAndAliasAllowanceMax(_) |
 				OriginRestrictionKey::PeopleIdentityAndAliasAllowanceRecovery(_) |
 				OriginRestrictionKey::LitePeopleAllowanceMax(_) |
-				OriginRestrictionKey::LitePeopleAllowanceRecovery(_),
+				OriginRestrictionKey::LitePeopleAllowanceRecovery(_) |
+				OriginRestrictionKey::AccountParticipantAllowanceRecovery(_),
 			) |
 			RuntimeParametersKey::LitePersonhood(
 				LitePersonhoodKey::RegistrationFee(_) |
@@ -299,7 +342,7 @@ impl EnsureOriginWithArg<RuntimeOrigin, RuntimeParametersKey> for DynamicParamet
 				origin.clone(),
 			)
 			.map(|_| ()),
-			// Where the chain sends data, and the coinage settings.
+			// Where the chain sends data and the coinage settings.
 			RuntimeParametersKey::BulletinStorage(
 				BulletinStorageKey::BulletinChainLocation(_) |
 				BulletinStorageKey::BulletinTransactionStoragePalletIndex(_),

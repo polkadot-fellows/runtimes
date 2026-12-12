@@ -125,11 +125,22 @@ pub fn never_pausable_pallets() -> [&'static str; 31] {
 /// - `apply_slash` of staking and pools. Staking applies slashes in its era hook, which pausing the
 ///   call doesn't stop, so a pause wouldn't help against a slashing bug, and unapplied slashes
 ///   block every staker's withdrawals. Pools apply a member's pending slash on withdrawal anyway.
-pub fn never_pausable_calls() -> [(&'static str, &'static str); 3] {
+/// - `receive_credit_trees` of NFT claims, which the People chain calls over XCM. It drops the
+///   trees from its queue once they're sent, so a paused call would lose them until they're
+///   replayed.
+/// - `sweep_expired_trees` and `send_tree_deletions` of NFT claims, and `transfer` and `burn` of
+///   Scarcity. They come in as fee-free transactions, so a paused one would still get into blocks
+///   for free.
+pub fn never_pausable_calls() -> [(&'static str, &'static str); 8] {
 	[
 		(PolkadotXcm::name(), "send"),
 		(Staking::name(), "apply_slash"),
 		(NominationPools::name(), "apply_slash"),
+		(NftClaims::name(), "receive_credit_trees"),
+		(NftClaims::name(), "sweep_expired_trees"),
+		(NftClaims::name(), "send_tree_deletions"),
+		(Scarcity::name(), "transfer"),
+		(Scarcity::name(), "burn"),
 	]
 }
 
@@ -508,8 +519,10 @@ mod tests {
 			AssetsPrecompiles::name(),
 			AssetsPrecompilesPermit::name(),
 			VestingPrecompiles::name(),
+			NftClaims::name(),
 			OriginRestriction::name(),
 			NetworkSuffix::name(),
+			Scarcity::name(),
 			PgasAllowance::name(),
 			AhOps::name(),
 		];
