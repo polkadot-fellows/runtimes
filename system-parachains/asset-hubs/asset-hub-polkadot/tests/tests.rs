@@ -1569,6 +1569,19 @@ fn failed_withdraw_asset_does_not_decrease_trust_backed_asset_supply() {
 }
 
 #[test]
+fn staking_operator_manages_session_keys() {
+	use asset_hub_polkadot_runtime::ProxyType;
+	system_parachains_test_utils::staking_proxies::staking_operator_manages_session_keys::<Runtime>(
+		ProxyType::Staking,
+		ProxyType::StakingOperator,
+		|owner| {
+			let generated = SessionKeys::generate(&owner.encode(), None);
+			(generated.keys, generated.proof.encode())
+		},
+	);
+}
+
+#[test]
 fn session_key_deposit_works() {
 	system_parachains_test_utils::session_key_deposit_works::<Runtime>(|owner| {
 		let generated = SessionKeys::generate(&owner.encode(), None);

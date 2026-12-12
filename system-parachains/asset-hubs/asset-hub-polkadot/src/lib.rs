@@ -668,11 +668,12 @@ pub enum ProxyType {
 	/// This variant cannot do anything on Asset Hub itself.
 	ParaRegistration,
 	/// Operator proxy for validators. Can perform operational tasks: validating, chilling,
-	/// kicking, and managing session keys. Cannot bond/unbond funds, change reward
-	/// destinations, or nominate.
+	/// kicking, and managing relay chain and Asset Hub session keys. Cannot bond/unbond funds,
+	/// change reward destinations, or nominate.
 	///
 	/// Contains `Staking` (validate, chill, kick), `StakingRcClient` (set_keys, purge_keys),
-	/// and `Utility` batching calls (batch, batch_all, force_batch).
+	/// `Session` (set_keys, purge_keys) and `Utility` batching calls (batch, batch_all,
+	/// force_batch).
 	StakingOperator,
 }
 
@@ -757,7 +758,9 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 						pallet_staking_async_rc_client::Call::set_keys { .. }
 					) | RuntimeCall::StakingRcClient(
 					pallet_staking_async_rc_client::Call::purge_keys { .. }
-				) | RuntimeCall::Utility(pallet_utility::Call::batch { .. }) |
+				) | RuntimeCall::Session(pallet_session::Call::set_keys { .. }) |
+					RuntimeCall::Session(pallet_session::Call::purge_keys { .. }) |
+					RuntimeCall::Utility(pallet_utility::Call::batch { .. }) |
 					RuntimeCall::Utility(pallet_utility::Call::batch_all { .. }) |
 					RuntimeCall::Utility(pallet_utility::Call::force_batch { .. })
 			),
@@ -3575,6 +3578,24 @@ mod tests {
 		assert!(ProxyType::StakingOperator
 			.filter(&RuntimeCall::Utility(pallet_utility::Call::force_batch { calls: vec![] })));
 
+		// - Session calls: set and purge keys, so the operator can rotate the stash's Asset Hub
+		//   collator keys
+		assert!(ProxyType::StakingOperator.filter(&RuntimeCall::Session(
+			pallet_session::Call::set_keys {
+				keys: SessionKeys {
+					aura: sp_consensus_aura::ed25519::AuthorityId::from(
+						sp_core::ed25519::Public::from_raw([0u8; 32]),
+					),
+					authority_discovery: AuthorityDiscoveryId::from(
+						sp_core::sr25519::Public::from_raw([0u8; 32]),
+					),
+				},
+				proof: vec![],
+			}
+		)));
+		assert!(ProxyType::StakingOperator
+			.filter(&RuntimeCall::Session(pallet_session::Call::purge_keys {})));
+
 		// - Utility non-batching calls are disallowed
 		assert!(!ProxyType::StakingOperator.filter(&RuntimeCall::Utility(
 			pallet_utility::Call::as_derivative {
@@ -3636,23 +3657,6 @@ mod tests {
 			}
 		)));
 
-		// - Session calls: set and purge keys
-		assert!(!ProxyType::StakingOperator.filter(&RuntimeCall::Session(
-			pallet_session::Call::set_keys {
-				keys: SessionKeys {
-					aura: sp_consensus_aura::ed25519::AuthorityId::from(
-						sp_core::ed25519::Public::from_raw([0u8; 32]),
-					),
-					authority_discovery: AuthorityDiscoveryId::from(
-						sp_core::sr25519::Public::from_raw([0u8; 32]),
-					),
-				},
-				proof: vec![],
-			}
-		)));
-		assert!(!ProxyType::StakingOperator
-			.filter(&RuntimeCall::Session(pallet_session::Call::purge_keys {})));
-
 		// Verify Staking proxy allows everything that StakingOperator allows, plus more
 		// Staking should allow bond_extra which StakingOperator doesn't
 		assert!(ProxyType::Staking.filter(&RuntimeCall::Staking(
@@ -3687,6 +3691,22 @@ mod tests {
 				max_delivery_and_remote_execution_fee: None,
 			}
 		)));
+
+		// Staking proxy allows Session calls, so it can rotate the collator keys itself
+		assert!(ProxyType::Staking.filter(&RuntimeCall::Session(pallet_session::Call::set_keys {
+			keys: SessionKeys {
+				aura: sp_consensus_aura::ed25519::AuthorityId::from(
+					sp_core::ed25519::Public::from_raw([0u8; 32]),
+				),
+				authority_discovery: AuthorityDiscoveryId::from(
+					sp_core::sr25519::Public::from_raw([0u8; 32]),
+				),
+			},
+			proof: vec![],
+		})));
+		assert!(
+			ProxyType::Staking.filter(&RuntimeCall::Session(pallet_session::Call::purge_keys {}))
+		);
 
 		// Staking proxy can add/remove StakingOperator proxies
 		let delegate = sp_runtime::MultiAddress::Id(AccountId::from([1u8; 32]));
