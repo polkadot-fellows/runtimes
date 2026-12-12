@@ -1913,6 +1913,7 @@ pub type TxExtension = (
 pub mod migrations {
 	use super::*;
 
+	mod hrmp_request_counts;
 	pub mod stale_dmp_queues;
 
 	frame_support::parameter_types! {
@@ -1927,8 +1928,11 @@ pub mod migrations {
 	>;
 
 	/// Unreleased migrations. Add new ones here:
-	pub type Unreleased =
-		(RemoveElectionProviderMultiPhasePallet, stale_dmp_queues::RemoveStaleDmpQueues);
+	pub type Unreleased = (
+		RemoveElectionProviderMultiPhasePallet,
+		stale_dmp_queues::RemoveStaleDmpQueues,
+		hrmp_request_counts::RepairHrmpRequestCounts,
+	);
 
 	/// All migrations that will run on the next runtime upgrade.
 	pub type SingleBlockMigrations = Unreleased;
