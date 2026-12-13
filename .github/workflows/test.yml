@@ -225,8 +225,6 @@ jobs:
           RUSTFLAGS: "-C debug-assertions"
           PACKAGE: ${{ matrix.itest.package }}
 
-  # Not required by "confirmTestPassed": AHM v2 is behind a feature flag that no released runtime
-  # enables, so a failure here should not gate a release.
   ahm-v2-test:
     if: github.event.pull_request.draft != true || contains(github.event.pull_request.labels.*.name, 'ci-extended-checks')
     runs-on: self-hosted
@@ -262,13 +260,11 @@ jobs:
           components: "rust-src"
           toolchain: "${{env.RUST_STABLE_VERSION}}"
 
-      # The runtimes are tested with `--features ahm-v2` rather than `--all-features`: the latter
-      # also turns on `on-chain-release-build`, which drops the migrator pallets from the runtime.
       - name: Test AHM v2 pallets and ${{ matrix.network }} wiring
         run: |
           cargo test --release --locked -q -p pallet-rc2-migrator -p pallet-ct-migrator
-          cargo test --release --locked -q -p "$RELAY_PACKAGE" --features ahm-v2
-          cargo test --release --locked -q -p coretime-"$NETWORK"-runtime --features ahm-v2
+          cargo test --release --locked -q -p "$RELAY_PACKAGE"
+          cargo test --release --locked -q -p coretime-"$NETWORK"-runtime
         env:
           RUSTFLAGS: "-C debug-assertions"
           SKIP_WASM_BUILD: 1
@@ -864,7 +860,7 @@ jobs:
       # These jobs only run on release PRs/branches, so they are not required for the gate.
       #- zombienet-smoke
       #- ecosystem-tests
-      # Tests a feature flag no released runtime enables; informational until AHM v2 ships.
+      # The AHM v2 snapshot tests depend on the snapshot cache.
       #- ahm-v2-test
     steps:
       # Branch protection treats `skipped` as passing, so fail explicitly.

@@ -39,13 +39,13 @@ xcm-executor = { workspace = true, default-features = true }
 
 # Runtimes for one network are compiled per build; see the `polkadot` and `kusama` features.
 asset-hub-polkadot-runtime = { workspace = true, optional = true }
-coretime-polkadot-runtime = { workspace = true, optional = true, features = ["ahm-v2"] }
-polkadot-runtime = { workspace = true, optional = true, features = ["ahm-v2"] }
+coretime-polkadot-runtime = { workspace = true, optional = true }
+polkadot-runtime = { workspace = true, optional = true }
 polkadot-runtime-constants = { workspace = true, default-features = true, optional = true }
 
 asset-hub-kusama-runtime = { workspace = true, optional = true }
-coretime-kusama-runtime = { workspace = true, optional = true, features = ["ahm-v2"] }
-kusama-runtime = { workspace = true, optional = true, features = ["ahm-v2"] }
+coretime-kusama-runtime = { workspace = true, optional = true }
+kusama-runtime = { workspace = true, optional = true }
 kusama-runtime-constants = { workspace = true, default-features = true, optional = true }
 
 [features]

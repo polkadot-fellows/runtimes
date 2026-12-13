@@ -16,9 +16,6 @@
 
 //! AHM v2 migration wiring: the Coretime-chain side of receiving account, proxy, registrar and
 //! HRMP state from the relay chain.
-//!
-//! Compiled only with the `ahm-v2` feature, which released runtimes do not enable. The
-//! integration tests turn it on to drive the real runtime.
 
 pub mod lockdown;
 

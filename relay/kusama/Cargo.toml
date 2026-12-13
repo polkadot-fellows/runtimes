@@ -12,7 +12,6 @@ version.workspace = true
 
 # Asset Hub Migration concerning deps
 pallet-rc-migrator = { workspace = true }
-# Behind the `ahm-v2` feature; see `src/ahm_v2.rs`.
 pallet-rc2-migrator = { workspace = true }
 migrator-types = { workspace = true }
 # End: Asset Hub Migration concerning deps
@@ -136,7 +135,6 @@ substrate-wasm-builder = { workspace = true, optional = true }
 default = ["std"]
 no_std = []
 kusama-ahm = ["pallet-rc-migrator/kusama-ahm"]
-ahm-v2 = []
 std = [
 	"authority-discovery-primitives/std",
 	"babe-primitives/std",
