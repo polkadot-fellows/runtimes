@@ -32,8 +32,8 @@
 //!
 //! This pallet follows `pallet_ah_migrator` (refer:
 //! <https://github.com/polkadot-fellows/runtimes/tree/985df25829b3385730ff66acc50161ac57f0692c/pallets/ah-migrator>).
-//! - The cool-off is held on the Relay Chain only. `end_lockdown` arrives when it ends, so there is
-//!   no `CoolOff` stage here.
+//! - The Relay Chain runs the cool-off and the manager reap. Coretime stays in lockdown until the
+//!   Relay Chain sends `end_lockdown` after both stages.
 //! - No message-count confirmations or queue-priority controls are sent back.
 
 #![cfg_attr(not(feature = "std"), no_std)]
@@ -305,8 +305,8 @@ pub mod pallet {
 		/// call filters may lift.
 		// TODO(ahm-v2): the data stages add a `reconcile_balances` ahead of this one, carrying
 		// the relay side's bookkeeping to check against. That one arrives at the start of the
-		// window so a mismatch is visible while it can still be acted on; this one stays at the
-		// end, because the filters must hold until the relay chain says they may drop.
+		// window so a mismatch is visible while it can still be acted on. The relay sends
+		// `end_lockdown` after the manager reap.
 		#[pallet::call_index(1)]
 		#[pallet::weight(T::DbWeight::get().reads_writes(2, 1))]
 		pub fn end_lockdown(origin: OriginFor<T>) -> DispatchResult {

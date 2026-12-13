@@ -469,6 +469,8 @@ pub fn unheld_issuance_rc() -> u128 {
 /// Submit `asset_traps` while the relay chain waits for them.
 /// After each data block, deliver the relay chain's messages to Coretime and hand messages for
 /// each of `others` to that para's delivery.
+/// After the cool-off, run the manager reap and deliver its payout, then deliver the unlock
+/// signal to Coretime.
 ///
 /// `probe_rc` runs inside the relay chain at every stage the walk passes, `probe_ct` inside the
 /// Coretime chain at each of its stages. Each probe runs in a storage layer that is rolled back,
@@ -595,15 +597,32 @@ pub fn walk_migration(
 	};
 	ct.execute_with(drain_dmp::<CoretimePara>);
 
-	// The cool-off elapses and the finish signal reaches the Coretime chain.
-	let dmp = rc.execute_with(|| {
+	// The relay reaps the manager while Coretime is still locked.
+	let to_others: Vec<_> = rc.execute_with(|| {
 		set_block_number_rc(cool_off_end - 1);
+		next_block_rc();
+		assert_eq!(rc_stage(), RcStage::ReapManager { retries: 0 });
+		probe_rc();
+		next_block_rc();
+		assert_eq!(rc_stage(), RcStage::SendEndLockdown);
+		probe_rc();
+		assert!(take_dmp(ct_para).is_empty());
+		other_paras.iter().map(|para| take_dmp(*para)).collect()
+	});
+	for ((_, deliver), dmp) in others.iter_mut().zip(to_others) {
+		if !dmp.is_empty() {
+			deliver(dmp);
+		}
+	}
+
+	let dmp = rc.execute_with(|| {
 		next_block_rc();
 		assert_eq!(rc_stage(), RcStage::MigrationDone);
 		probe_rc();
 		take_dmp(ct_para)
 	});
 	ct.execute_with(|| {
+		assert_eq!(ct_stage(), CtStage::DataMigrationOngoing);
 		enqueue_dmp::<CoretimePara>(dmp);
 		next_block_para::<CoretimePara>();
 		assert_eq!(ct_stage(), CtStage::MigrationDone);
