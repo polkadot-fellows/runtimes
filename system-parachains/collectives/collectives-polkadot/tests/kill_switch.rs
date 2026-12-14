@@ -155,17 +155,10 @@ fn track_proxy_only_acts_on_its_track() {
 		assert!(!bots.filter(&submit(Origin::Fellows)));
 		assert!(!bots.filter(&submit(Origin::KillSwitchResponders)));
 
-		// Only proposals that send to Asset Hub, so a leaked key can't open anything else.
+		// Any proposal on its own track: what it can do is up to the origin, which only pauses on
+		// Asset Hub.
 		let remark = RuntimeCall::System(frame_system::Call::remark { remark: vec![] });
-		assert!(!bots.filter(&submit_call(Origin::KillSwitchBots, remark)));
-		let relay = Location::parent();
-		assert!(!bots.filter(&submit_call(Origin::KillSwitchBots, send_to(relay))));
-		let hashed = RuntimeCall::FellowshipReferenda(pallet_referenda::Call::submit {
-			proposal_origin: Box::new(pallets_origin(Origin::KillSwitchBots)),
-			proposal: Bounded::Lookup { hash: Default::default(), len: 0 },
-			enactment_moment: DispatchTime::After(0),
-		});
-		assert!(!bots.filter(&hashed));
+		assert!(bots.filter(&submit_call(Origin::KillSwitchBots, remark)));
 
 		// Nothing else.
 		let remark = RuntimeCall::System(frame_system::Call::remark { remark: vec![] });
