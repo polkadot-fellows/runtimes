@@ -16,6 +16,7 @@
 
 //! Generic test cases shared by the system-parachain runtime tests.
 
+pub mod staking_proxies;
 pub mod validator_collators;
 
 use codec::Decode;
