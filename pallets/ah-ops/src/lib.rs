@@ -412,7 +412,7 @@ pub mod pallet {
 			.map_err(Into::into)
 		}
 
-		/// Remove empty `Balances::Holds` entries. Free if at least 90% of `who` had one.
+		/// Remove empty `Balances::Holds` entries. Free if every account in `who` had one.
 		///
 		/// The size of `who` is limited only by the call's weight.
 		#[pallet::call_index(5)]
@@ -434,7 +434,7 @@ pub mod pallet {
 				return Ok(Pays::Yes.into());
 			}
 			Self::deposit_event(Event::EmptyHoldsRemoved { removed });
-			if removed == who.len() {
+			if removed == who.len() as u32 {
 				Ok(Pays::No.into())
 			} else {
 				Ok(Pays::Yes.into())

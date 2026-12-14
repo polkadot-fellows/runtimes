@@ -87,7 +87,7 @@ pub mod benchmarks {
 		let caller: T::AccountId = whitelisted_caller();
 		let who: Vec<T::AccountId> = (0..n).map(|i| account("empty", i, 0)).collect();
 		for account in &who {
-			pallet_balances::Holds::<T>::insert(account, Vec::new());
+			pallet_balances::Holds::<T>::set(account, Default::default());
 		}
 
 		#[extrinsic_call]
