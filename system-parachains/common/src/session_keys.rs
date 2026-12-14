@@ -313,6 +313,7 @@ where
 		type Balance<R> = <<R as pallet_session::Config>::Currency as Inspect<
 			<R as frame_system::Config>::AccountId,
 		>>::Balance;
+		#[allow(clippy::type_complexity)]
 		let (targets, kept, issuance): (
 			Vec<(Runtime::AccountId, bool, u32, bool)>,
 			Vec<(Runtime::AccountId, <Runtime as pallet_session::Config>::Keys)>,
