@@ -4,6 +4,12 @@ Changelog for the runtimes governed by the Polkadot Fellowship.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Collectives Polkadot: remove two stale Scheduler name lookups that point to empty agenda slots.
+
 ## [2.7.2] 10.12.2026
 
 ### Added

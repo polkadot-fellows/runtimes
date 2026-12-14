@@ -928,6 +928,8 @@ pub type UncheckedExtrinsic =
 pub mod migrations {
 	use super::*;
 
+	mod stale_scheduler_lookups;
+
 	/// Unreleased migrations. Add new ones here:
 	pub type Unreleased = (
 		// `pallet-core-fellowship` storage v1 -> v2 (polkadot-sdk#6978): both instances switch
@@ -946,6 +948,7 @@ pub mod migrations {
 		cumulus_pallet_parachain_system::migration::MigrateV3ToV4<crate::Runtime>,
 		// polkadot-sdk#13259: Proposals are rekeyed by `hash((call, threshold))`.
 		pallet_collective::migrations::v5::MigrateToV5<Runtime, AllianceCollective>,
+		stale_scheduler_lookups::RemoveStaleSchedulerLookups,
 	);
 
 	/// Relay Chain blocks per local block: this chain builds at most one block per slot, and its
