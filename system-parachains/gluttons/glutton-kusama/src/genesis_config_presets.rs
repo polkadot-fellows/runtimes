@@ -18,14 +18,12 @@
 
 use crate::*;
 use cumulus_primitives_core::ParaId;
+use frame_support::build_struct_json_patch;
 use sp_genesis_builder::PresetId;
 
 fn glutton_kusama_genesis(id: ParaId) -> serde_json::Value {
-	serde_json::json!({
-		"parachainInfo": ParachainInfoConfig {
-			parachain_id: id,
-			..Default::default()
-		},
+	build_struct_json_patch!(RuntimeGenesisConfig {
+		parachain_info: ParachainInfoConfig { parachain_id: id },
 	})
 }
 
