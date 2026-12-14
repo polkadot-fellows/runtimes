@@ -103,7 +103,7 @@ they land, only the Fellowship and Root can pause.
 
 | Who                     | Step                                                     | Expected time        |
 | ----------------------- | -------------------------------------------------------- | -------------------- |
-| bots                    | spot the issue and pause for an hour                     | minutes              |
+| bots (8 of them)        | spot the issue and pause for an hour                     | minutes              |
 | responders (5 fellows)  | take it to 12 hours                                      | under an hour to hours |
 | confirm (15 fellows)    | take it to 2 days                                        | hours                |
 | Fellowship              | take it to 7 days, or lift it                            | ~1 to 1.5 days       |

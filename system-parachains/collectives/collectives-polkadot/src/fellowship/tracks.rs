@@ -125,9 +125,14 @@ const fn flat(percent: u32) -> pallet_referenda::Curve {
 // waits is no pause. Approval is weighted by rank like the other tracks for now, it becomes one
 // vote each on the human tracks once ranked collective can weigh votes per track.
 const KILL_SWITCH_DECISION_DEPOSIT: Balance = DOLLARS;
+/// Half the votes for the short pauses: they're there for speed, last an hour or 12 hours and the
+/// Fellowship can lift them.
 const KILL_SWITCH_MIN_APPROVAL: pallet_referenda::Curve = flat(50);
-/// Three bots out of the 32 at rank 3 or above, so one broken bot can't pause anything alone.
-const KILL_SWITCH_BOTS_MIN_SUPPORT: pallet_referenda::Curve = flat(9);
+/// Two thirds for the confirm track, its pause lasts 2 days.
+const KILL_SWITCH_CONFIRM_MIN_APPROVAL: pallet_referenda::Curve = flat(67);
+/// 8 of the 32 at rank 3 or above. A bot is weaker evidence than a person, so it takes more bots
+/// than the 5 humans of the responders track.
+const KILL_SWITCH_BOTS_MIN_SUPPORT: pallet_referenda::Curve = flat(25);
 /// About 15% of rank 3 or above, 5 of 32.
 const KILL_SWITCH_RESPONDERS_MIN_SUPPORT: pallet_referenda::Curve = flat(15);
 /// About 45% of rank 3 or above, 15 of 32.
@@ -629,7 +634,7 @@ impl pallet_referenda::TracksInfo<Balance, BlockNumber> for TracksInfo {
 					decision_period: 12 * HOURS,
 					confirm_period: 30 * MINUTES,
 					min_enactment_period: 0,
-					min_approval: KILL_SWITCH_MIN_APPROVAL,
+					min_approval: KILL_SWITCH_CONFIRM_MIN_APPROVAL,
 					min_support: KILL_SWITCH_CONFIRM_MIN_SUPPORT,
 				},
 			},
