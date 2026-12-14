@@ -22,6 +22,7 @@ use crate::*;
 #[cfg(not(feature = "std"))]
 use alloc::format;
 use babe_primitives::AuthorityId as BabeId;
+use frame_support::build_struct_json_patch;
 use pallet_staking::{Forcing, StakerStatus};
 use polkadot_primitives::{
 	node_features::FeatureIndex, AccountPublic, AssignmentId, AsyncBackingParams,
@@ -165,19 +166,19 @@ fn polkadot_testnet_genesis(
 	const ENDOWMENT: u128 = 1_000_000 * DOT;
 	const STASH: u128 = 100 * DOT;
 
-	serde_json::json!({
-		"balances": {
-			"balances": endowed_accounts
+	build_struct_json_patch!(RuntimeGenesisConfig {
+		balances: BalancesConfig {
+			balances: endowed_accounts
 				.iter()
 				.map(|k| (k.clone(), ENDOWMENT))
 				.chain(core::iter::once((
 					AccumulateForward::accumulation_account(),
 					EXISTENTIAL_DEPOSIT,
 				)))
-				.collect::<Vec<_>>(),
+				.collect(),
 		},
-		"session": {
-			"keys": initial_authorities
+		session: SessionConfig {
+			keys: initial_authorities
 				.iter()
 				.map(|x| {
 					(
@@ -193,25 +194,21 @@ fn polkadot_testnet_genesis(
 						),
 					)
 				})
-				.collect::<Vec<_>>(),
+				.collect(),
 		},
-		"staking": {
-			"minimumValidatorCount": 1,
-			"validatorCount": initial_authorities.len() as u32,
-			"stakers": initial_authorities
+		staking: StakingConfig {
+			minimum_validator_count: 1,
+			validator_count: initial_authorities.len() as u32,
+			stakers: initial_authorities
 				.iter()
 				.map(|x| (x.0.clone(), x.0.clone(), STASH, StakerStatus::<AccountId>::Validator))
-				.collect::<Vec<_>>(),
-			"invulnerables": initial_authorities.iter().map(|x| x.0.clone()).collect::<Vec<_>>(),
-			"forceEra": Forcing::NotForcing,
-			"slashRewardFraction": Perbill::from_percent(10),
+				.collect(),
+			invulnerables: initial_authorities.iter().map(|x| x.0.clone()).collect(),
+			force_era: Forcing::NotForcing,
+			slash_reward_fraction: Perbill::from_percent(10),
 		},
-		"babe": {
-			"epochConfig": Some(BABE_GENESIS_EPOCH_CONFIG),
-		},
-		"configuration": {
-			"config": default_parachains_host_configuration(),
-		},
+		babe: BabeConfig { epoch_config: BABE_GENESIS_EPOCH_CONFIG },
+		configuration: ConfigurationConfig { config: default_parachains_host_configuration() },
 	})
 }
 
