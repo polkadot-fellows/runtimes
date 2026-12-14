@@ -71,6 +71,7 @@ cumulus-pallet-xcm = { version = "0.29.0", default-features = false }
 cumulus-pallet-xcmp-queue = { version = "0.36.0", default-features = false }
 cumulus-primitives-aura = { version = "0.26.0", default-features = false }
 cumulus-primitives-core = { version = "0.28.0", default-features = false }
+cumulus-test-relay-sproof-builder = { version = "0.29.0", default-features = false }
 cumulus-primitives-utility = { version = "0.36.0", default-features = false }
 emulated-integration-tests-common = { version = "44.0.0" }
 encointer-balances-tx-payment = { version = "~26.0.0", default-features = false }

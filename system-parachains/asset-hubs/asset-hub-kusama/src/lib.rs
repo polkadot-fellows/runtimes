@@ -929,7 +929,7 @@ parameter_types! {
 impl cumulus_pallet_parachain_system::Config for Runtime {
 	type SchedulingSignatureVerifier = ();
 	type RuntimeEvent = RuntimeEvent;
-	type OnSystemEvent = RemoteProxyRelayChain;
+	type OnSystemEvent = (RemoteProxyRelayChain, RelayRandomness);
 	type SelfParaId = parachain_info::Pallet<Runtime>;
 	type DmpQueue = frame_support::traits::EnqueueWithOrigin<MessageQueue, RelayOrigin>;
 	type ReservedDmpWeight = ReservedDmpWeight;
@@ -1667,6 +1667,10 @@ impl Default for RuntimeParameters {
 	}
 }
 
+impl indiv_pallet_relay_randomness::Config for Runtime {
+	type WeightInfo = weights::indiv_pallet_relay_randomness::WeightInfo<Runtime>;
+}
+
 parameter_types! {
 	pub const SocietyPalletId: PalletId = PalletId(*b"py/socie");
 }
@@ -1674,10 +1678,7 @@ parameter_types! {
 impl pallet_society::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
 	type Currency = Balances;
-	type Randomness = system_parachains_common::randomness::RelayChainOneEpochAgoWithoutBlockNumber<
-		Runtime,
-		cumulus_primitives_core::relay_chain::BlockNumber,
-	>;
+	type Randomness = indiv_pallet_relay_randomness::RelayOneEpochAgoRandomness<Runtime>;
 	type GraceStrikes = ConstU32<10>;
 	type PeriodSpend = ConstU128<{ 500 * QUID }>;
 	type VotingPeriod = ConstU32<{ 5 * RC_DAYS }>;
@@ -1753,6 +1754,7 @@ construct_runtime!(
 		AssetConversion: pallet_asset_conversion = 56,
 		Recovery: pallet_recovery = 57,
 		Society: pallet_society = 58,
+		RelayRandomness: indiv_pallet_relay_randomness = 59,
 
 		Revive: pallet_revive = 60,
 
@@ -1987,6 +1989,7 @@ mod benches {
 		[polkadot_runtime_common::claims, Claims]
 		[pallet_ah_ops, AhOps]
 		[pallet_society, Society]
+		[indiv_pallet_relay_randomness, RelayRandomness]
 		// XCM
 		[pallet_xcm, PalletXcmExtrinsicsBenchmark::<Runtime>]
 		// Bridges
