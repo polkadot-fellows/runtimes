@@ -96,6 +96,11 @@ pub mod benchmarks {
 		for account in &who {
 			assert!(!pallet_balances::Holds::<T>::contains_key(account));
 		}
+		if n > 0 {
+			frame_system::Pallet::<T>::assert_last_event(
+				<T as Config>::RuntimeEvent::from(Event::EmptyHoldsRemoved { removed: n }).into(),
+			);
+		}
 	}
 
 	#[cfg(feature = "std")]
