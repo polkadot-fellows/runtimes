@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Asset Hub, People and Bulletin Polkadot: a validator's operator can manage its collator session keys through a `StakingOperator` proxy. On Asset Hub the existing `StakingOperator` proxy type can now also call `session.set_keys` and `session.purge_keys`, next to validate, chill, kick and the relay chain keys. People gets new `Staking` and `StakingOperator` proxy types. `StakingOperator` can call `session.set_keys` and `session.purge_keys`, also in `utility.batch`, `batch_all` and `force_batch`. `Staking` can do the same and add or remove `StakingOperator` proxies. Bulletin gets `pallet-proxy` with the proxy types `Any`, `Staking` and `StakingOperator`, with the same filters as People ([#1415](https://github.com/polkadot-fellows/runtimes/pull/1415)).
+
 ### Fixed
 
 - Asset Hub Kusama: improve the randomness for `pallet-society` ([#1419](https://github.com/polkadot-fellows/runtimes/pull/1419)).
