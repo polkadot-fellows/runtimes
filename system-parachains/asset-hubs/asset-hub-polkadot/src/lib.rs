@@ -68,6 +68,7 @@ pub mod bridge_to_ethereum_config;
 pub mod genesis_config_presets;
 pub mod governance;
 pub mod individuality;
+pub mod kill_switch;
 pub mod migrations;
 mod psm;
 #[cfg(all(test, feature = "try-runtime"))]
@@ -130,8 +131,8 @@ use frame_support::{
 		fungibles,
 		tokens::imbalance::{ResolveAssetTo, ResolveTo},
 		AsEnsureOriginWithArg, ConstBool, ConstU32, ConstU64, ConstU8, ConstantStoragePrice,
-		Contains, EitherOf, EitherOfDiverse, Equals, InstanceFilter, LinearStoragePrice,
-		NeverEnsureOrigin, PrivilegeCmp, TransformOrigin, WithdrawReasons,
+		Contains, EitherOf, EitherOfDiverse, Equals, InsideBoth, InstanceFilter,
+		LinearStoragePrice, NeverEnsureOrigin, PrivilegeCmp, TransformOrigin, WithdrawReasons,
 	},
 	weights::{ConstantMultiplier, Weight},
 	PalletId,
@@ -218,7 +219,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 	impl_name: Cow::Borrowed("statemint"),
 	spec_name: Cow::Borrowed("statemint"),
 	authoring_version: 1,
-	spec_version: 2_007_001,
+	spec_version: 2_007_002,
 	impl_version: 0,
 	apis: RUNTIME_API_VERSIONS,
 	transaction_version: 15,
@@ -277,7 +278,7 @@ impl Contains<RuntimeCall> for AllExceptReapStash {
 
 // Configure FRAME pallets to include in runtime.
 impl frame_system::Config for Runtime {
-	type BaseCallFilter = AllExceptReapStash;
+	type BaseCallFilter = InsideBoth<AllExceptReapStash, TxPause>;
 	type BlockWeights = RuntimeBlockWeights;
 	type BlockLength = RuntimeBlockLength;
 	type AccountId = AccountId;
@@ -667,11 +668,12 @@ pub enum ProxyType {
 	/// This variant cannot do anything on Asset Hub itself.
 	ParaRegistration,
 	/// Operator proxy for validators. Can perform operational tasks: validating, chilling,
-	/// kicking, and managing session keys. Cannot bond/unbond funds, change reward
-	/// destinations, or nominate.
+	/// kicking, and managing relay chain and Asset Hub session keys. Cannot bond/unbond funds,
+	/// change reward destinations, or nominate.
 	///
 	/// Contains `Staking` (validate, chill, kick), `StakingRcClient` (set_keys, purge_keys),
-	/// and `Utility` batching calls (batch, batch_all, force_batch).
+	/// `Session` (set_keys, purge_keys) and `Utility` batching calls (batch, batch_all,
+	/// force_batch).
 	StakingOperator,
 }
 
@@ -756,7 +758,9 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 						pallet_staking_async_rc_client::Call::set_keys { .. }
 					) | RuntimeCall::StakingRcClient(
 					pallet_staking_async_rc_client::Call::purge_keys { .. }
-				) | RuntimeCall::Utility(pallet_utility::Call::batch { .. }) |
+				) | RuntimeCall::Session(pallet_session::Call::set_keys { .. }) |
+					RuntimeCall::Session(pallet_session::Call::purge_keys { .. }) |
+					RuntimeCall::Utility(pallet_utility::Call::batch { .. }) |
 					RuntimeCall::Utility(pallet_utility::Call::batch_all { .. }) |
 					RuntimeCall::Utility(pallet_utility::Call::force_batch { .. })
 			),
@@ -1504,6 +1508,11 @@ impl frame_support::traits::EnsureOriginWithArg<RuntimeOrigin, RuntimeParameters
 			.map(|_| ()),
 			ValidatorCollation(_) =>
 				CollatorSelectionUpdateOrigin::ensure_origin(origin.clone()).map(|_| ()),
+			// Root only. Otherwise a track could make its own pauses longer, or its cooldown
+			// shorter.
+			RuntimeParametersKey::KillSwitch(_) =>
+				<EnsureRoot<AccountId> as EnsureOrigin<_>>::ensure_origin(origin.clone())
+					.map(|_| ()),
 			// technical params, can be controlled by the fellowship voice.
 			Scheduler(_) | MessageQueue(_) => EitherOfDiverse::<
 				EnsureRoot<AccountId>,
@@ -1658,6 +1667,30 @@ pub mod dynamic_params {
 		/// Off, no set is stored or sent.
 		#[codec(index = 0)]
 		pub static Enabled: bool = false;
+	}
+
+	/// How long each kill switch level can pause for, in relay chain blocks. Zero turns a level
+	/// off. See [`crate::kill_switch`].
+	#[dynamic_pallet_params]
+	#[codec(index = 5)]
+	pub mod kill_switch {
+		/// The Fellowship's bots. Long enough for five fellows to show up.
+		#[codec(index = 0)]
+		pub static BotPauseDuration: BlockNumber = RC_HOURS;
+		/// The Fellowship's first fast track, about 15% of rank 3+.
+		#[codec(index = 1)]
+		pub static FastPauseDuration: BlockNumber = 12 * RC_HOURS;
+		/// The Fellowship's second fast track, about 45% of rank 3+. Long enough to get a
+		/// normal Fellowship referendum through.
+		#[codec(index = 2)]
+		pub static WidePauseDuration: BlockNumber = 2 * RC_DAYS;
+		/// The full Fellowship.
+		#[codec(index = 3)]
+		pub static FellowshipPauseDuration: BlockNumber = 7 * RC_DAYS;
+		/// How long a target whose pause ran out can only be paused by a higher level than the
+		/// pause reached.
+		#[codec(index = 4)]
+		pub static Cooldown: BlockNumber = 7 * RC_DAYS;
 	}
 }
 
@@ -1950,6 +1983,10 @@ construct_runtime!(
 		NetworkSuffix: indiv_pallet_network_suffix = 154,
 		PgasAllowance: pallet_pgas_allowance = 252,
 
+		// Emergency pauses
+		TxPause: pallet_tx_pause = 101,
+		KillSwitch: pallet_kill_switch = 102,
+
 		// Asset Hub Migration in the 250s
 		AhOps: pallet_ah_ops = 254,
 	}
@@ -2179,6 +2216,7 @@ mod benches {
 		[pallet_asset_conversion, AssetConversion]
 		[pallet_asset_conversion_tx_payment, AssetTxPayment]
 		[pallet_psm, Psm]
+		[pallet_kill_switch, KillSwitch]
 		[pallet_balances, Balances]
 		[pallet_indices, Indices]
 		[pallet_message_queue, MessageQueue]
@@ -2265,6 +2303,10 @@ mod benches {
 			System::assert_last_event(
 				cumulus_pallet_parachain_system::Event::<Runtime>::ValidationFunctionStored.into(),
 			);
+		}
+
+		fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
+			Some(RuntimeCall::Utility(pallet_utility::Call::batch { calls }))
 		}
 	}
 
@@ -3536,6 +3578,24 @@ mod tests {
 		assert!(ProxyType::StakingOperator
 			.filter(&RuntimeCall::Utility(pallet_utility::Call::force_batch { calls: vec![] })));
 
+		// - Session calls: set and purge keys, so the operator can rotate the stash's Asset Hub
+		//   collator keys
+		assert!(ProxyType::StakingOperator.filter(&RuntimeCall::Session(
+			pallet_session::Call::set_keys {
+				keys: SessionKeys {
+					aura: sp_consensus_aura::ed25519::AuthorityId::from(
+						sp_core::ed25519::Public::from_raw([0u8; 32]),
+					),
+					authority_discovery: AuthorityDiscoveryId::from(
+						sp_core::sr25519::Public::from_raw([0u8; 32]),
+					),
+				},
+				proof: vec![],
+			}
+		)));
+		assert!(ProxyType::StakingOperator
+			.filter(&RuntimeCall::Session(pallet_session::Call::purge_keys {})));
+
 		// - Utility non-batching calls are disallowed
 		assert!(!ProxyType::StakingOperator.filter(&RuntimeCall::Utility(
 			pallet_utility::Call::as_derivative {
@@ -3597,23 +3657,6 @@ mod tests {
 			}
 		)));
 
-		// - Session calls: set and purge keys
-		assert!(!ProxyType::StakingOperator.filter(&RuntimeCall::Session(
-			pallet_session::Call::set_keys {
-				keys: SessionKeys {
-					aura: sp_consensus_aura::ed25519::AuthorityId::from(
-						sp_core::ed25519::Public::from_raw([0u8; 32]),
-					),
-					authority_discovery: AuthorityDiscoveryId::from(
-						sp_core::sr25519::Public::from_raw([0u8; 32]),
-					),
-				},
-				proof: vec![],
-			}
-		)));
-		assert!(!ProxyType::StakingOperator
-			.filter(&RuntimeCall::Session(pallet_session::Call::purge_keys {})));
-
 		// Verify Staking proxy allows everything that StakingOperator allows, plus more
 		// Staking should allow bond_extra which StakingOperator doesn't
 		assert!(ProxyType::Staking.filter(&RuntimeCall::Staking(
@@ -3648,6 +3691,22 @@ mod tests {
 				max_delivery_and_remote_execution_fee: None,
 			}
 		)));
+
+		// Staking proxy allows Session calls, so it can rotate the collator keys itself
+		assert!(ProxyType::Staking.filter(&RuntimeCall::Session(pallet_session::Call::set_keys {
+			keys: SessionKeys {
+				aura: sp_consensus_aura::ed25519::AuthorityId::from(
+					sp_core::ed25519::Public::from_raw([0u8; 32]),
+				),
+				authority_discovery: AuthorityDiscoveryId::from(
+					sp_core::sr25519::Public::from_raw([0u8; 32]),
+				),
+			},
+			proof: vec![],
+		})));
+		assert!(
+			ProxyType::Staking.filter(&RuntimeCall::Session(pallet_session::Call::purge_keys {}))
+		);
 
 		// Staking proxy can add/remove StakingOperator proxies
 		let delegate = sp_runtime::MultiAddress::Id(AccountId::from([1u8; 32]));

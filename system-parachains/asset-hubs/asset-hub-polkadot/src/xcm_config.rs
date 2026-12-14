@@ -22,7 +22,7 @@ use super::{
 	NativeAndAssets, ParachainInfo, ParachainSystem, PolkadotXcm, PoolAssets,
 	PriceForParentDelivery, ProsperityEmergency, Runtime, RuntimeCall, RuntimeEvent,
 	RuntimeHoldReason, RuntimeOrigin, StakingAdmin, TechnicalMaintenance, ToKusamaXcmRouter,
-	Treasurer, XcmpQueue,
+	Treasurer, TxPause, XcmpQueue,
 };
 use alloc::{collections::BTreeSet, vec, vec::Vec};
 use assets_common::{
@@ -37,7 +37,8 @@ use frame_support::{
 	traits::{
 		fungible::HoldConsideration,
 		tokens::imbalance::{ResolveAssetTo, ResolveTo},
-		ConstU32, Contains, ContainsPair, Equals, Everything, LinearStoragePrice, PalletInfoAccess,
+		ConstU32, Contains, ContainsPair, Equals, Everything, InsideBoth, LinearStoragePrice,
+		PalletInfoAccess,
 	},
 };
 use frame_system::EnsureRoot;
@@ -50,7 +51,10 @@ use polkadot_parachain_primitives::primitives::{IsSystem, Sibling};
 use polkadot_runtime_constants::{
 	fellowship::{IsFellowshipVoice, ARCHITECTS_RANK},
 	system_parachain,
-	xcm::body::{FELLOWSHIP_ADMIN_INDEX, PROSPERITY_EMERGENCY_INDEX, TECHNICAL_MAINTENANCE_INDEX},
+	xcm::body::{
+		FELLOWSHIP_ADMIN_INDEX, KILL_SWITCH_INDEX, PROSPERITY_EMERGENCY_INDEX,
+		TECHNICAL_MAINTENANCE_INDEX,
+	},
 };
 use snowbridge_outbound_queue_primitives::v2::exporter::PausableExporter;
 use sp_runtime::traits::{AccountIdConversion, TryConvertInto};
@@ -286,6 +290,29 @@ impl Contains<Location> for FellowshipTreasuryPaymasterEntities {
 pub type FellowshipEntities =
 	(IsFellowshipVoice<FellowshipLocation>, FellowshipTreasuryPaymasterEntities);
 
+/// The Fellowship's kill switch tracks on the Collectives chain: its bots and its fast tracks.
+/// The `GeneralIndex` is the track's level in the kill switch, see [`crate::kill_switch`].
+pub struct KillSwitchTracks;
+impl KillSwitchTracks {
+	/// The kill switch level `location` speaks for, if it's one of the tracks.
+	pub fn level(location: &Location) -> Option<pallet_kill_switch::Level> {
+		match location.unpack() {
+			(
+				1,
+				[Parachain(system_parachain::COLLECTIVES_ID), Plurality { id: BodyId::Index(KILL_SWITCH_INDEX), part: BodyPart::Voice }, GeneralIndex(level)],
+			) => crate::kill_switch::TRACK_LEVELS
+				.into_iter()
+				.find(|track| u128::from(*track) == *level),
+			_ => None,
+		}
+	}
+}
+impl Contains<Location> for KillSwitchTracks {
+	fn contains(location: &Location) -> bool {
+		Self::level(location).is_some()
+	}
+}
+
 /// Location type to determine the Ambassador Collective
 /// pallets for use in XCM.
 pub struct AmbassadorEntities;
@@ -413,6 +440,7 @@ pub type Barrier = TrailingSetTopicAsId<
 						(
 							ParentOrParentsPlurality,
 							FellowshipEntities,
+							KillSwitchTracks,
 							Equals<RelayTreasuryLocation>,
 							Equals<bridging::SiblingBridgeHub>,
 							AmbassadorEntities,
@@ -443,6 +471,7 @@ pub type WaivedLocations = (
 	RelayOrOtherSystemParachains<AllSiblingSystemParachains, Runtime>,
 	Equals<RelayTreasuryLocation>,
 	FellowshipEntities,
+	KillSwitchTracks,
 	AmbassadorEntities,
 	LocalPlurality,
 );
@@ -549,7 +578,8 @@ impl xcm_executor::Config for XcmConfig {
 	type UniversalAliases =
 		(bridging::to_kusama::UniversalAliases, bridging::to_ethereum::UniversalAliases);
 	type CallDispatcher = RuntimeCall;
-	type SafeCallFilter = AllExceptReapStash;
+	// What tx-pause blocks for extrinsics is blocked for `Transact` too.
+	type SafeCallFilter = InsideBoth<AllExceptReapStash, TxPause>;
 	type Aliasers = TrustedAliasers;
 	type TransactionalProcessor = FrameTransactionalProcessor;
 	type HrmpNewChannelOpenRequestHandler = ();

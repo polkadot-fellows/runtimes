@@ -135,6 +135,10 @@ pub mod xcm {
 		/// The ProsperityEmergency OpenGov body index.
 		/// Used with `Plurality { id: BodyId::Index(..), .. }`.
 		pub const PROSPERITY_EMERGENCY_INDEX: u32 = 3;
+		/// The Fellowship's kill switch tracks on the Collectives chain, below the full
+		/// Fellowship. Used with `Plurality { id: BodyId::Index(..), part: BodyPart::Voice }`,
+		/// followed by `GeneralIndex(level)`.
+		pub const KILL_SWITCH_INDEX: u32 = 4;
 	}
 }
 

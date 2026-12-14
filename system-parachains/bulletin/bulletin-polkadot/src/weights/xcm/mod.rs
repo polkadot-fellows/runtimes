@@ -83,7 +83,9 @@ impl<Call> XcmWeightInfo<Call> for BulletinPolkadotXcmWeight<Call> {
 		assets.weigh_assets(XcmFungibleWeight::<Runtime>::transfer_asset())
 	}
 	fn transfer_reserve_asset(assets: &Assets, _dest: &Location, _xcm: &Xcm<()>) -> Weight {
-		assets.weigh_assets(XcmFungibleWeight::<Runtime>::transfer_reserve_asset())
+		let weight = XcmFungibleWeight::<Runtime>::transfer_reserve_asset();
+		// Charged for at least one asset, so that the instruction is never free.
+		assets.weigh_assets(weight).max(weight)
 	}
 	fn transact(
 		_origin_type: &OriginKind,
@@ -122,7 +124,9 @@ impl<Call> XcmWeightInfo<Call> for BulletinPolkadotXcmWeight<Call> {
 		assets.weigh_assets(XcmFungibleWeight::<Runtime>::deposit_asset())
 	}
 	fn deposit_reserve_asset(assets: &AssetFilter, _dest: &Location, _xcm: &Xcm<()>) -> Weight {
-		assets.weigh_assets(XcmFungibleWeight::<Runtime>::deposit_reserve_asset())
+		let weight = XcmFungibleWeight::<Runtime>::deposit_reserve_asset();
+		// Charged for at least one asset, so that the instruction is never free.
+		assets.weigh_assets(weight).max(weight)
 	}
 	fn exchange_asset(_give: &AssetFilter, _receive: &Assets, _maximal: &bool) -> Weight {
 		Weight::MAX
@@ -132,10 +136,14 @@ impl<Call> XcmWeightInfo<Call> for BulletinPolkadotXcmWeight<Call> {
 		_reserve: &Location,
 		_xcm: &Xcm<()>,
 	) -> Weight {
-		assets.weigh_assets(XcmFungibleWeight::<Runtime>::initiate_reserve_withdraw())
+		let weight = XcmFungibleWeight::<Runtime>::initiate_reserve_withdraw();
+		// Charged for at least one asset, so that the instruction is never free.
+		assets.weigh_assets(weight).max(weight)
 	}
 	fn initiate_teleport(assets: &AssetFilter, _dest: &Location, _xcm: &Xcm<()>) -> Weight {
-		assets.weigh_assets(XcmFungibleWeight::<Runtime>::initiate_teleport())
+		let weight = XcmFungibleWeight::<Runtime>::initiate_teleport();
+		// Charged for at least one asset, so that the instruction is never free.
+		assets.weigh_assets(weight).max(weight)
 	}
 	fn initiate_transfer(
 		_dest: &Location,

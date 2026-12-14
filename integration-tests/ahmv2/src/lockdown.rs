@@ -71,8 +71,6 @@ async fn the_lockdown_holds_at_every_stage() {
 	walk_migration(
 		&mut rc,
 		&mut ct,
-		// One block per data stage; 30 is room to spare over the 15 there are.
-		30,
 		&mut [],
 		|| {
 			rc_stages.borrow_mut().insert(discriminant(&rc_stage()));
