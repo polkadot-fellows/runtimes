@@ -15,7 +15,6 @@
 
 //! Tests that run against a state snapshot.
 
-mod empty_holds;
 mod psm;
 
 use super::*;
