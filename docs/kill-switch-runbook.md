@@ -72,8 +72,8 @@ Only governance can pause. Each origin is a level with its own limit:
 | Level | Who                                            | Pauses for | Can lift          |
 | ----- | ---------------------------------------------- | ---------- | ----------------- |
 | 1     | the Fellowship's bots on Collectives           | 1 hour     | no                |
-| 2     | Fellowship fast track, about 15% of rank 3+    | 12 hours   | no                |
-| 3     | Fellowship fast track, about 45% of rank 3+    | 2 days     | no                |
+| 2     | Fellowship responders, about 15% of rank 3+    | 12 hours   | no                |
+| 3     | Fellowship confirm track, about 45% of rank 3+ | 2 days     | no                |
 | 4     | the Fellowship (its voice from Collectives)    | 7 days     | up to level 4     |
 | 255   | Root                                           | until lifted | anything        |
 
@@ -104,8 +104,8 @@ they land, only the Fellowship and Root can pause.
 | Who                     | Step                                                     | Expected time        |
 | ----------------------- | -------------------------------------------------------- | -------------------- |
 | bots                    | spot the issue and pause for an hour                     | minutes              |
-| fast track (5 fellows)  | take it to 12 hours                                      | under an hour to hours |
-| fast track (15 fellows) | take it to 2 days                                        | hours                |
+| responders (5 fellows)  | take it to 12 hours                                      | under an hour to hours |
+| confirm (15 fellows)    | take it to 2 days                                        | hours                |
 | Fellowship              | take it to 7 days, or lift it                            | ~1 to 1.5 days       |
 | Fellowship / Parity     | write and release the fix                                | depends on the bug   |
 | governance              | fix release to live on-chain                             | ~2 days, 72h target  |

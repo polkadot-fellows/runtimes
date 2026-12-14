@@ -64,11 +64,10 @@ pub mod constants {
 	pub const FAST_PROMOTE_TO_2DAN: TrackId = 32;
 	pub const FAST_PROMOTE_TO_3DAN: TrackId = 33;
 
-	// Kill switch tracks, voted by rank 3 or above, each pausing on Asset Hub at its own level. The
-	// bots vote on theirs through a `ProxyType::Track` proxy of their Fellow.
+	// Kill switch tracks, voted by rank 3 or above, each pausing on Asset Hub at its own level.
 	pub const KILL_SWITCH_BOTS: TrackId = 41;
-	pub const KILL_SWITCH_FAST: TrackId = 42;
-	pub const KILL_SWITCH_WIDE: TrackId = 43;
+	pub const KILL_SWITCH_RESPONDERS: TrackId = 42;
+	pub const KILL_SWITCH_CONFIRM: TrackId = 43;
 }
 
 /// Convert the track ID (defined above) into the minimum rank (i.e. fellowship Dan grade) required
@@ -124,15 +123,15 @@ const fn flat(percent: u32) -> pallet_referenda::Curve {
 
 // Kill switch tracks. Nothing to prepare, a short confirm and enacted right away: a pause that
 // waits is no pause. Approval is weighted by rank like the other tracks for now, it becomes one
-// vote each on the fast tracks once ranked collective can weigh votes per track.
+// vote each on the human tracks once ranked collective can weigh votes per track.
 const KILL_SWITCH_DECISION_DEPOSIT: Balance = DOLLARS;
 const KILL_SWITCH_MIN_APPROVAL: pallet_referenda::Curve = flat(50);
 /// Three bots out of the 32 at rank 3 or above, so one broken bot can't pause anything alone.
 const KILL_SWITCH_BOTS_MIN_SUPPORT: pallet_referenda::Curve = flat(9);
 /// About 15% of rank 3 or above, 5 of 32.
-const KILL_SWITCH_FAST_MIN_SUPPORT: pallet_referenda::Curve = flat(15);
+const KILL_SWITCH_RESPONDERS_MIN_SUPPORT: pallet_referenda::Curve = flat(15);
 /// About 45% of rank 3 or above, 15 of 32.
-const KILL_SWITCH_WIDE_MIN_SUPPORT: pallet_referenda::Curve = flat(45);
+const KILL_SWITCH_CONFIRM_MIN_SUPPORT: pallet_referenda::Curve = flat(45);
 
 const PROMOTE_MAX_DECIDING: u32 = 10;
 const PROMOTE_DECISION_DEPOSIT: Balance = 5 * DOLLARS;
@@ -605,9 +604,9 @@ impl pallet_referenda::TracksInfo<Balance, BlockNumber> for TracksInfo {
 				},
 			},
 			pallet_referenda::Track {
-				id: tracks::KILL_SWITCH_FAST,
+				id: tracks::KILL_SWITCH_RESPONDERS,
 				info: pallet_referenda::TrackInfo {
-					name: s("kill switch fast"),
+					name: s("kill switch responders"),
 					max_deciding: 10,
 					decision_deposit: KILL_SWITCH_DECISION_DEPOSIT,
 					prepare_period: 0,
@@ -615,23 +614,23 @@ impl pallet_referenda::TracksInfo<Balance, BlockNumber> for TracksInfo {
 					confirm_period: 10 * MINUTES,
 					min_enactment_period: 0,
 					min_approval: KILL_SWITCH_MIN_APPROVAL,
-					min_support: KILL_SWITCH_FAST_MIN_SUPPORT,
+					min_support: KILL_SWITCH_RESPONDERS_MIN_SUPPORT,
 				},
 			},
 			pallet_referenda::Track {
-				id: tracks::KILL_SWITCH_WIDE,
+				id: tracks::KILL_SWITCH_CONFIRM,
 				info: pallet_referenda::TrackInfo {
-					name: s("kill switch wide"),
+					name: s("kill switch confirm"),
 					max_deciding: 10,
 					decision_deposit: KILL_SWITCH_DECISION_DEPOSIT,
 					prepare_period: 0,
-					// As long as the fast track's pause: if it doesn't pass by then, that pause
+					// As long as the responders' pause: if it doesn't pass by then, that pause
 					// runs out and so should this.
 					decision_period: 12 * HOURS,
 					confirm_period: 30 * MINUTES,
 					min_enactment_period: 0,
 					min_approval: KILL_SWITCH_MIN_APPROVAL,
-					min_support: KILL_SWITCH_WIDE_MIN_SUPPORT,
+					min_support: KILL_SWITCH_CONFIRM_MIN_SUPPORT,
 				},
 			},
 		];
@@ -681,8 +680,8 @@ impl pallet_referenda::TracksInfo<Balance, BlockNumber> for TracksInfo {
 			Ok(Origin::FastPromoteTo3Dan) => Ok(tracks::FAST_PROMOTE_TO_3DAN),
 
 			Ok(Origin::KillSwitchBots) => Ok(tracks::KILL_SWITCH_BOTS),
-			Ok(Origin::KillSwitchFast) => Ok(tracks::KILL_SWITCH_FAST),
-			Ok(Origin::KillSwitchWide) => Ok(tracks::KILL_SWITCH_WIDE),
+			Ok(Origin::KillSwitchResponders) => Ok(tracks::KILL_SWITCH_RESPONDERS),
+			Ok(Origin::KillSwitchConfirm) => Ok(tracks::KILL_SWITCH_CONFIRM),
 
 			Err(_) => Err(()),
 		}

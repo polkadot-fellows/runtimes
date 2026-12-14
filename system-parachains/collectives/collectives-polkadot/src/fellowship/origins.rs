@@ -115,12 +115,12 @@ pub mod pallet_origins {
 		/// Origin of the kill switch bot track, voted by rank 3 or above through their bots;
 		/// `Success` is the kill switch level it pauses at on Asset Hub.
 		KillSwitchBots,
-		/// Origin of the first kill switch fast track, about 15% of rank 3 or above; `Success` is
+		/// Origin of the kill switch responders track, about 15% of rank 3 or above; `Success` is
 		/// the kill switch level it pauses at on Asset Hub.
-		KillSwitchFast,
-		/// Origin of the second kill switch fast track, about 45% of rank 3 or above; `Success` is
+		KillSwitchResponders,
+		/// Origin of the kill switch confirm track, about 45% of rank 3 or above; `Success` is
 		/// the kill switch level it pauses at on Asset Hub.
-		KillSwitchWide,
+		KillSwitchConfirm,
 	}
 
 	impl Origin {
@@ -193,8 +193,8 @@ pub mod pallet_origins {
 		Architects: Rank = ranks::DAN_4,
 		Masters: Rank = ranks::DAN_7,
 		KillSwitchBots: u8 = kill_switch::BOT_LEVEL,
-		KillSwitchFast: u8 = kill_switch::FAST_LEVEL,
-		KillSwitchWide: u8 = kill_switch::WIDE_LEVEL,
+		KillSwitchResponders: u8 = kill_switch::RESPONDERS_LEVEL,
+		KillSwitchConfirm: u8 = kill_switch::CONFIRM_LEVEL,
 	);
 
 	macro_rules! decl_ensure {

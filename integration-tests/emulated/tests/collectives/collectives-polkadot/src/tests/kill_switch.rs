@@ -18,7 +18,7 @@
 
 use crate::*;
 use asset_hub_polkadot_runtime::kill_switch::{
-	KillSwitchGroup, BOT_LEVEL, FAST_LEVEL, FELLOWSHIP_LEVEL, WIDE_LEVEL,
+	KillSwitchGroup, BOT_LEVEL, CONFIRM_LEVEL, FELLOWSHIP_LEVEL, RESPONDERS_LEVEL,
 };
 use codec::Encode;
 use collectives_polkadot_runtime::fellowship::pallet_fellowship_origins::Origin as FellowshipOrigin;
@@ -156,10 +156,10 @@ fn bot_track_pauses_but_cannot_lift_over_xcm() {
 fn each_track_raises_the_pause_over_xcm() {
 	send_as(FellowshipOrigin::KillSwitchBots, pause());
 	assert_eq!(paused_level(), Some(BOT_LEVEL));
-	send_as(FellowshipOrigin::KillSwitchFast, pause());
-	assert_eq!(paused_level(), Some(FAST_LEVEL));
-	send_as(FellowshipOrigin::KillSwitchWide, pause());
-	assert_eq!(paused_level(), Some(WIDE_LEVEL));
+	send_as(FellowshipOrigin::KillSwitchResponders, pause());
+	assert_eq!(paused_level(), Some(RESPONDERS_LEVEL));
+	send_as(FellowshipOrigin::KillSwitchConfirm, pause());
+	assert_eq!(paused_level(), Some(CONFIRM_LEVEL));
 	send_as_fellowship(pause());
 	assert_eq!(paused_level(), Some(FELLOWSHIP_LEVEL));
 }

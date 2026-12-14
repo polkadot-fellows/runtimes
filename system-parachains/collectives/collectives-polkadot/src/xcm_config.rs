@@ -19,7 +19,7 @@ use super::{
 	PriceForParentDelivery, Runtime, RuntimeCall, RuntimeEvent, RuntimeHoldReason, RuntimeOrigin,
 	WeightToFee, XcmpQueue,
 };
-use crate::fellowship::{KillSwitchBots, KillSwitchFast, KillSwitchWide};
+use crate::fellowship::{KillSwitchBots, KillSwitchConfirm, KillSwitchResponders};
 use cumulus_primitives_core::ParaId;
 use frame_support::{
 	pallet_prelude::PalletInfoAccess,
@@ -371,8 +371,8 @@ pub struct KillSwitchTracksToLocation;
 impl TryConvert<RuntimeOrigin, Location> for KillSwitchTracksToLocation {
 	fn try_convert(o: RuntimeOrigin) -> Result<Location, RuntimeOrigin> {
 		let level = KillSwitchBots::try_origin(o)
-			.or_else(KillSwitchFast::try_origin)
-			.or_else(KillSwitchWide::try_origin)?;
+			.or_else(KillSwitchResponders::try_origin)
+			.or_else(KillSwitchConfirm::try_origin)?;
 		Ok(Location {
 			parents: 0,
 			interior: [

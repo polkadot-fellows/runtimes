@@ -21,8 +21,8 @@
 //! | Level | Origin | Pauses for |
 //! | --- | --- | --- |
 //! | 1 | the Fellowship's bots on Collectives | `BotPauseDuration`, 1 hour |
-//! | 2 | Fellowship fast track, about 15% of rank 3+ | `FastPauseDuration`, 12 hours |
-//! | 3 | Fellowship fast track, about 45% of rank 3+ | `WidePauseDuration`, 2 days |
+//! | 2 | Fellowship responders track, about 15% of rank 3+ | `FastPauseDuration`, 12 hours |
+//! | 3 | Fellowship confirm track, about 45% of rank 3+ | `WidePauseDuration`, 2 days |
 //! | 4 | the Fellowship's voice | `FellowshipPauseDuration`, 7 days |
 //! | 255 | Root | until it's lifted |
 //!
@@ -47,9 +47,9 @@ use pallet_kill_switch::{Level, PauseFor, PauseGroups, PauseRight, Target};
 use pallet_tx_pause::RuntimeCallNameOf;
 
 /// The levels of the Fellowship's tracks on Collectives, shared with that side.
-pub use polkadot_runtime_constants::kill_switch::{BOT_LEVEL, FAST_LEVEL, WIDE_LEVEL};
+pub use polkadot_runtime_constants::kill_switch::{BOT_LEVEL, CONFIRM_LEVEL, RESPONDERS_LEVEL};
 /// The levels that come from [`KillSwitchTracks`] on Collectives, as their `GeneralIndex`.
-pub const TRACK_LEVELS: [Level; 3] = [BOT_LEVEL, FAST_LEVEL, WIDE_LEVEL];
+pub const TRACK_LEVELS: [Level; 3] = [BOT_LEVEL, RESPONDERS_LEVEL, CONFIRM_LEVEL];
 /// The Fellowship's voice.
 pub const FELLOWSHIP_LEVEL: Level = 4;
 /// Root.
@@ -309,7 +309,7 @@ impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameO
 				let Some(level) = KillSwitchTracks::level(&location) else { return Err(o) };
 				let duration = match level {
 					BOT_LEVEL => BotPauseDuration::get(),
-					FAST_LEVEL => FastPauseDuration::get(),
+					RESPONDERS_LEVEL => FastPauseDuration::get(),
 					// `level` only gives back one of `TRACK_LEVELS`.
 					_ => WidePauseDuration::get(),
 				};

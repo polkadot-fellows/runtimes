@@ -35,8 +35,8 @@ use xcm::prelude::*;
 
 const KILL_SWITCH_TRACKS: [(TrackId, Origin, u8); 3] = [
 	(tracks::KILL_SWITCH_BOTS, Origin::KillSwitchBots, kill_switch::BOT_LEVEL),
-	(tracks::KILL_SWITCH_FAST, Origin::KillSwitchFast, kill_switch::FAST_LEVEL),
-	(tracks::KILL_SWITCH_WIDE, Origin::KillSwitchWide, kill_switch::WIDE_LEVEL),
+	(tracks::KILL_SWITCH_RESPONDERS, Origin::KillSwitchResponders, kill_switch::RESPONDERS_LEVEL),
+	(tracks::KILL_SWITCH_CONFIRM, Origin::KillSwitchConfirm, kill_switch::CONFIRM_LEVEL),
 ];
 
 fn pallets_origin(origin: Origin) -> OriginCaller {
@@ -153,7 +153,7 @@ fn track_proxy_only_acts_on_its_track() {
 		assert!(!bots.filter(&place_decision_deposit(1)));
 		assert!(!bots.filter(&vote(2)));
 		assert!(!bots.filter(&submit(Origin::Fellows)));
-		assert!(!bots.filter(&submit(Origin::KillSwitchFast)));
+		assert!(!bots.filter(&submit(Origin::KillSwitchResponders)));
 
 		// Only proposals that send to Asset Hub, so a leaked key can't open anything else.
 		let remark = RuntimeCall::System(frame_system::Call::remark { remark: vec![] });
@@ -181,9 +181,9 @@ fn track_proxy_superset_relations() {
 	new_test_ext().execute_with(|| {
 		ongoing_referendum(0, tracks::KILL_SWITCH_BOTS, Origin::KillSwitchBots);
 		let bots = ProxyType::Track(tracks::KILL_SWITCH_BOTS);
-		let fast = ProxyType::Track(tracks::KILL_SWITCH_FAST);
+		let responders = ProxyType::Track(tracks::KILL_SWITCH_RESPONDERS);
 
-		assert!(!bots.is_superset(&fast));
+		assert!(!bots.is_superset(&responders));
 		for sup in [ProxyType::Any, ProxyType::NonTransfer, ProxyType::Fellowship] {
 			assert!(sup.is_superset(&bots), "{sup:?}");
 			// And it really allows what the track proxy can do.

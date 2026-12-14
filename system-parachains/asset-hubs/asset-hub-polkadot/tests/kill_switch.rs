@@ -20,7 +20,7 @@ use asset_hub_polkadot_runtime::{
 		BotPauseDuration, Cooldown, FastPauseDuration, FellowshipPauseDuration, WidePauseDuration,
 	},
 	kill_switch::{
-		KillSwitchGroup, BOT_LEVEL, FAST_LEVEL, FELLOWSHIP_LEVEL, ROOT_LEVEL, WIDE_LEVEL,
+		KillSwitchGroup, BOT_LEVEL, CONFIRM_LEVEL, FELLOWSHIP_LEVEL, RESPONDERS_LEVEL, ROOT_LEVEL,
 	},
 	xcm_config::{FellowshipLocation, KillSwitchTracks, WaivedLocations, XcmConfig},
 	AllPalletsWithoutSystem, KillSwitch, Runtime, RuntimeCall, RuntimeOrigin, SessionKeys, TxPause,
@@ -184,22 +184,28 @@ fn every_level_raises_the_pause_once() {
 		assert_ok!(KillSwitch::pause(track(BOT_LEVEL), transfers()));
 
 		set_relay_block(10);
-		assert_ok!(KillSwitch::pause(track(FAST_LEVEL), transfers()));
-		assert_eq!(pause_of(transfers()), Some((FAST_LEVEL, Some(10 + FastPauseDuration::get()))));
+		assert_ok!(KillSwitch::pause(track(RESPONDERS_LEVEL), transfers()));
+		assert_eq!(
+			pause_of(transfers()),
+			Some((RESPONDERS_LEVEL, Some(10 + FastPauseDuration::get())))
+		);
 		assert_noop!(
 			KillSwitch::pause(track(BOT_LEVEL), transfers()),
 			Error::<Runtime>::AlreadyPaused
 		);
 		assert_noop!(
-			KillSwitch::pause(track(FAST_LEVEL), transfers()),
+			KillSwitch::pause(track(RESPONDERS_LEVEL), transfers()),
 			Error::<Runtime>::AlreadyPaused
 		);
 
 		set_relay_block(20);
-		assert_ok!(KillSwitch::pause(track(WIDE_LEVEL), transfers()));
-		assert_eq!(pause_of(transfers()), Some((WIDE_LEVEL, Some(20 + WidePauseDuration::get()))));
+		assert_ok!(KillSwitch::pause(track(CONFIRM_LEVEL), transfers()));
+		assert_eq!(
+			pause_of(transfers()),
+			Some((CONFIRM_LEVEL, Some(20 + WidePauseDuration::get())))
+		);
 		assert_noop!(
-			KillSwitch::pause(track(WIDE_LEVEL), transfers()),
+			KillSwitch::pause(track(CONFIRM_LEVEL), transfers()),
 			Error::<Runtime>::AlreadyPaused
 		);
 
@@ -237,7 +243,7 @@ fn tracks_can_pause_single_calls_from_the_groups() {
 			("Psm", "set_asset_status"),
 			("Balances", "transfer_allow_death"),
 		] {
-			for level in [BOT_LEVEL, FAST_LEVEL, WIDE_LEVEL] {
+			for level in [BOT_LEVEL, RESPONDERS_LEVEL, CONFIRM_LEVEL] {
 				assert_noop!(
 					KillSwitch::pause(track(level), single_call(pallet, call)),
 					DispatchError::BadOrigin
@@ -250,7 +256,7 @@ fn tracks_can_pause_single_calls_from_the_groups() {
 		));
 
 		// And not a call whose group the Fellowship just lifted.
-		assert_ok!(KillSwitch::pause(track(FAST_LEVEL), group(KillSwitchGroup::PsmMint)));
+		assert_ok!(KillSwitch::pause(track(RESPONDERS_LEVEL), group(KillSwitchGroup::PsmMint)));
 		assert_ok!(KillSwitch::unpause(fellowship(), group(KillSwitchGroup::PsmMint)));
 		assert_noop!(
 			KillSwitch::pause(track(BOT_LEVEL), single_call("Psm", "mint")),
@@ -262,11 +268,11 @@ fn tracks_can_pause_single_calls_from_the_groups() {
 #[test]
 fn only_the_fellowship_and_root_lift_pauses() {
 	test_ext().execute_with(|| {
-		assert_ok!(KillSwitch::pause(track(WIDE_LEVEL), transfers()));
+		assert_ok!(KillSwitch::pause(track(CONFIRM_LEVEL), transfers()));
 		for origin in [
 			track(BOT_LEVEL),
-			track(FAST_LEVEL),
-			track(WIDE_LEVEL),
+			track(RESPONDERS_LEVEL),
+			track(CONFIRM_LEVEL),
 			TestRuntimeHelper::origin_of(AccountId::from(ALICE)),
 		] {
 			assert_noop!(KillSwitch::unpause(origin, transfers()), DispatchError::BadOrigin);
@@ -274,7 +280,7 @@ fn only_the_fellowship_and_root_lift_pauses() {
 		assert_ok!(KillSwitch::unpause(fellowship(), transfers()));
 		assert!(!is_filtered(asset_transfer()));
 		// The bots and the fast tracks can't pause it again against that.
-		for level in [BOT_LEVEL, FAST_LEVEL, WIDE_LEVEL] {
+		for level in [BOT_LEVEL, RESPONDERS_LEVEL, CONFIRM_LEVEL] {
 			assert_noop!(
 				KillSwitch::pause(track(level), transfers()),
 				Error::<Runtime>::CoolingDown
@@ -292,7 +298,7 @@ fn only_the_fellowship_and_root_lift_pauses() {
 fn a_pause_that_runs_out_cools_down() {
 	test_ext().execute_with(|| {
 		assert_ok!(KillSwitch::pause(track(BOT_LEVEL), transfers()));
-		assert_ok!(KillSwitch::pause(track(FAST_LEVEL), transfers()));
+		assert_ok!(KillSwitch::pause(track(RESPONDERS_LEVEL), transfers()));
 		let until = pause_of(transfers()).unwrap().1.unwrap();
 
 		set_relay_block(until);
@@ -300,14 +306,14 @@ fn a_pause_that_runs_out_cools_down() {
 		assert!(!is_filtered(asset_transfer()));
 
 		// Neither the bots nor the first track can start over.
-		for level in [BOT_LEVEL, FAST_LEVEL] {
+		for level in [BOT_LEVEL, RESPONDERS_LEVEL] {
 			assert_noop!(
 				KillSwitch::pause(track(level), transfers()),
 				Error::<Runtime>::CoolingDown
 			);
 		}
 		// The next track up can.
-		assert_ok!(KillSwitch::pause(track(WIDE_LEVEL), transfers()));
+		assert_ok!(KillSwitch::pause(track(CONFIRM_LEVEL), transfers()));
 		assert_ok!(KillSwitch::unpause(fellowship(), transfers()));
 
 		// After the cooldown, the bots can again.
@@ -320,7 +326,7 @@ fn a_pause_that_runs_out_cools_down() {
 #[test]
 fn only_the_three_tracks_are_tracks() {
 	test_ext().execute_with(|| {
-		for level in [BOT_LEVEL, FAST_LEVEL, WIDE_LEVEL] {
+		for level in [BOT_LEVEL, RESPONDERS_LEVEL, CONFIRM_LEVEL] {
 			assert_eq!(KillSwitchTracks::level(&track_location(level.into())), Some(level));
 		}
 		// Not a level the tracks have.
@@ -370,7 +376,7 @@ fn only_the_three_tracks_are_tracks() {
 #[test]
 fn tracks_dont_pay_for_xcm() {
 	test_ext().execute_with(|| {
-		for level in [BOT_LEVEL, FAST_LEVEL, WIDE_LEVEL] {
+		for level in [BOT_LEVEL, RESPONDERS_LEVEL, CONFIRM_LEVEL] {
 			assert!(WaivedLocations::contains(&track_location(level.into())));
 		}
 		assert!(!WaivedLocations::contains(&track_location(4)));
@@ -497,7 +503,7 @@ fn dotns_gateway_is_never_paused() {
 #[test]
 fn fellowship_clears_a_cooldown_after_a_false_positive() {
 	test_ext().execute_with(|| {
-		assert_ok!(KillSwitch::pause(track(WIDE_LEVEL), transfers()));
+		assert_ok!(KillSwitch::pause(track(CONFIRM_LEVEL), transfers()));
 		assert_ok!(KillSwitch::unpause(fellowship(), transfers()));
 		assert_noop!(
 			KillSwitch::pause(track(BOT_LEVEL), transfers()),
@@ -506,7 +512,7 @@ fn fellowship_clears_a_cooldown_after_a_false_positive() {
 
 		// The tracks can't clear it, the Fellowship can.
 		assert_noop!(
-			KillSwitch::clear_cooldown(track(WIDE_LEVEL), transfers()),
+			KillSwitch::clear_cooldown(track(CONFIRM_LEVEL), transfers()),
 			DispatchError::BadOrigin
 		);
 		assert_ok!(KillSwitch::clear_cooldown(fellowship(), transfers()));
@@ -523,7 +529,7 @@ fn only_root_sets_the_durations() {
 			kill_switch::FastPauseDuration,
 			Some(0),
 		));
-		for origin in [fellowship(), track(WIDE_LEVEL)] {
+		for origin in [fellowship(), track(CONFIRM_LEVEL)] {
 			assert_noop!(
 				Parameters::set_parameter(origin, param.clone()),
 				DispatchError::BadOrigin
@@ -532,7 +538,10 @@ fn only_root_sets_the_durations() {
 		assert_ok!(Parameters::set_parameter(root(), param));
 
 		// A level with no duration is turned off: its origin is refused.
-		assert_noop!(KillSwitch::pause(track(FAST_LEVEL), transfers()), DispatchError::BadOrigin);
-		assert_ok!(KillSwitch::pause(track(WIDE_LEVEL), transfers()));
+		assert_noop!(
+			KillSwitch::pause(track(RESPONDERS_LEVEL), transfers()),
+			DispatchError::BadOrigin
+		);
+		assert_ok!(KillSwitch::pause(track(CONFIRM_LEVEL), transfers()));
 	});
 }

@@ -38,8 +38,8 @@ use frame_support::{
 use frame_system::{EnsureRoot, EnsureRootWithSuccess};
 pub use origins::{
 	pallet_origins as pallet_fellowship_origins, Architects, EnsureCanPromoteTo, EnsureCanRetainAt,
-	EnsureFellowship, Fellows, KillSwitchBots, KillSwitchFast, KillSwitchWide, Masters, Members,
-	ToVoice,
+	EnsureFellowship, Fellows, KillSwitchBots, KillSwitchConfirm, KillSwitchResponders, Masters,
+	Members, ToVoice,
 };
 use pallet_ranked_collective::EnsureOfRank;
 use pallet_xcm::{EnsureXcm, IsVoiceOfBody};

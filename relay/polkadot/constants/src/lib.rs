@@ -148,10 +148,10 @@ pub mod xcm {
 pub mod kill_switch {
 	/// The Fellowship's bots.
 	pub const BOT_LEVEL: u8 = 1;
-	/// The Fellowship's first fast track, about 15% of rank 3+.
-	pub const FAST_LEVEL: u8 = 2;
-	/// The Fellowship's second fast track, about 45% of rank 3+.
-	pub const WIDE_LEVEL: u8 = 3;
+	/// The Fellowship's responders: the first humans, about 15% of rank 3+.
+	pub const RESPONDERS_LEVEL: u8 = 2;
+	/// The Fellowship's confirm track, about 45% of rank 3+.
+	pub const CONFIRM_LEVEL: u8 = 3;
 }
 
 /// Fellowship-related constants.
