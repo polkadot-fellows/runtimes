@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Asset Hub, People and Bulletin Polkadot: a validator's operator can manage its collator session keys through a `StakingOperator` proxy. On Asset Hub the existing `StakingOperator` proxy type can now also call `session.set_keys` and `session.purge_keys`, next to validate, chill, kick and the relay chain keys. People gets new `Staking` and `StakingOperator` proxy types. `StakingOperator` can call `session.set_keys` and `session.purge_keys`, also in `utility.batch`, `batch_all` and `force_batch`. `Staking` can do the same and add or remove `StakingOperator` proxies. Bulletin gets `pallet-proxy` with the proxy types `Any`, `Staking` and `StakingOperator`, with the same filters as People ([#1415](https://github.com/polkadot-fellows/runtimes/pull/1415)).
+
 ### Changed
 
 - Asset Hub, People and Bulletin Polkadot: a one-time migration removes the session keys of accounts that are not collators: not in `CollatorSelection` (invulnerable or candidate) and not in the current or next session. It releases their key deposit and consumer reference. A validator is drawn as a collator whenever it has keys on the chain, however old, so validators with keys left from an earlier collator candidacy or set by mistake would leave their Aura slots empty. **Validators that want to collate must call `session.set_keys` on these chains after this upgrade is enacted.** Keys set before it are removed, including keys set after 2.7.1 with a real authority-discovery key. The migration reads a bounded number of entries: validators (on Asset Hub every intention and every validator of the active era; on People and Bulletin the last validator set received) are always covered, and other accounts while at most 1,000 accounts have keys. On 8 Dec 2026 this affected 61 of 75 accounts with keys on Asset Hub (25 of them validators), 8 of 22 on People and 1 of 9 on Bulletin ([#1409](https://github.com/polkadot-fellows/runtimes/pull/1409)).
