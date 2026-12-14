@@ -67,7 +67,8 @@ pub mod pallet_custom_origins {
 		/// Origin for signaling that the network wishes for some change.
 		WishForChange,
 		/// Origin for technical maintenance of operational values across system pallets and
-		/// system contracts: quotas, allowances, limits, durations and anti-spam fees, and similar
+		/// Origin for technical maintenance of operational values across system functionality:
+		/// quotas, allowances, limits, durations and anti-spam fees, and similar
 		/// settings whose change moves no funds, sets no monetary or market policy and does not
 		/// change who controls what.
 		///
