@@ -42,7 +42,7 @@ pub use runtime_parachains::inclusion::{
 };
 use runtime_parachains::{
 	configuration::ActiveConfig,
-	dmp::{self, DownwardMessageQueues},
+	dmp::{self, inbound_downward_queue::InboundDownwardQueue},
 };
 use sp_core::H256;
 use sp_io::TestExternalities;
@@ -367,7 +367,9 @@ pub fn send_ump<P: Para>(xcm: Xcm<()>) {
 
 /// Take all DMP messages that the Relay Chain has queued for `para`.
 pub fn take_dmp(para: ParaId) -> Vec<InboundDownwardMessage> {
-	DownwardMessageQueues::<RelayRuntime>::take(para)
+	let msgs = InboundDownwardQueue::<RelayRuntime>::peek_all_do_not_call_in_consensus(para);
+	InboundDownwardQueue::<RelayRuntime>::drop_front_n(para, msgs.len() as u64);
+	msgs
 }
 
 /// Take all UMP messages that parachain `P` has queued for the Relay Chain.
@@ -414,7 +416,7 @@ fn sanity_check_xcm<Call: Decode + GetDispatchInfo>(msg: &[u8]) {
 		versioned.try_into().expect("Must convert forwarded XCM to latest version");
 	for instruction in xcm.0 {
 		if let Instruction::Transact { call, .. } = instruction {
-			let _call: Call = Decode::decode(&mut &call.into_encoded()[..])
+			let _call: Call = Decode::decode(&mut &call.encoded()[..])
 				.expect("Receiving runtime must decode the Transact call");
 		}
 	}
@@ -453,11 +455,19 @@ pub fn dmp_sink<P: Para>(
 	}
 }
 
+/// The relay chain's issuance that no account holds, measured the way it would be off-chain
+/// before scheduling the migration.
+pub fn unheld_issuance_rc() -> u128 {
+	let held: u128 = frame_system::Account::<RelayRuntime>::iter()
+		.map(|(_, info)| info.data.total())
+		.sum();
+	pallet_balances::TotalIssuance::<RelayRuntime>::get().saturating_sub(held)
+}
+
 /// Walk both chains from `Pending` to `MigrationDone` over their real queues.
 ///
-/// The data stages get at most `max_blocks` relay-chain blocks. After each of them, what the relay
-/// chain sent to the Coretime chain is delivered there, and what it sent to each of `others` is
-/// handed to that para's delivery.
+/// After each data block, deliver the relay chain's messages to Coretime and hand messages for
+/// each of `others` to that para's delivery.
 ///
 /// `probe_rc` runs inside the relay chain at every stage the walk passes, `probe_ct` inside the
 /// Coretime chain at each of its stages. Each probe runs in a storage layer that is rolled back,
@@ -465,7 +475,6 @@ pub fn dmp_sink<P: Para>(
 pub fn walk_migration(
 	rc: &mut TestExternalities,
 	ct: &mut TestExternalities,
-	max_blocks: u32,
 	others: &mut [Destination],
 	probe_rc: impl Fn(),
 	probe_ct: impl Fn(),
@@ -487,6 +496,7 @@ pub fn walk_migration(
 			start,
 			WARM_UP,
 			COOL_OFF,
+			unheld_issuance_rc(),
 		));
 		next_block_rc();
 		next_block_rc();
@@ -527,6 +537,17 @@ pub fn walk_migration(
 	// The data stages run until the cool-off opens, each block's messages delivered as they are
 	// sent.
 	let other_paras: Vec<ParaId> = others.iter().map(|(para, _)| *para).collect();
+	let max_blocks = rc.execute_with(|| {
+		// Accounts and Sweep Dust each walk System::Account. Proxy drains definitions and
+		// announcements, and Sweep Dust clears at most one saved entry per proxy set.
+		let accounts = frame_system::Account::<RelayRuntime>::iter_keys().count();
+		let proxies = pallet_proxy::Proxies::<RelayRuntime>::iter_keys().count();
+		let announcements = pallet_proxy::Announcements::<RelayRuntime>::iter_keys().count();
+		let per_block =
+			pallet_rc2_migrator::Limits::<RelayRuntime>::get().items_per_block() as usize;
+		// Allow for partial batches, stage transitions, and the fixed-cost stages.
+		(2 * accounts + 2 * proxies + announcements).div_ceil(per_block) + 30
+	});
 	let mut blocks = 0;
 	let cool_off_end = loop {
 		let (cool_off_end, to_ct, to_others) = rc.execute_with(|| {

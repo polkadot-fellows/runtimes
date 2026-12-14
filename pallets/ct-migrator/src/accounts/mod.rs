@@ -22,7 +22,8 @@
 mod tests;
 
 use crate::{
-	BalanceOf, Config, CtMintedTotal, Event, FailedAccounts, HoldReason, Pallet, LOG_TARGET,
+	BalanceOf, Config, CtMintedTotal, CurrencyOf, Event, FailedAccounts, HoldReason, Pallet,
+	LOG_TARGET,
 };
 use alloc::vec::Vec;
 use frame_support::{
@@ -33,7 +34,10 @@ use frame_support::{
 	},
 };
 use migrator_types::PortableAccount;
-use sp_runtime::{traits::Zero, DispatchError, Saturating};
+use sp_runtime::{
+	traits::{EnsureAdd, Zero},
+	DispatchError, Saturating,
+};
 
 pub type PortableAccountOf<T> =
 	PortableAccount<<T as frame_system::Config>::AccountId, BalanceOf<T>>;
@@ -62,25 +66,25 @@ impl<T: Config> Pallet<T> {
 	/// stays free; a hold takes what is left up to its amount.
 	fn do_receive_account(account: &PortableAccountOf<T>) -> Result<BalanceOf<T>, DispatchError> {
 		let who = &account.who;
-		let held = account
+		// An overflow fails the account, which parks it.
+		let total = account
 			.holds
 			.iter()
-			.fold(BalanceOf::<T>::zero(), |sum, hold| sum.saturating_add(hold.amount));
-		let total = account.free.saturating_add(held);
+			.try_fold(account.free, |sum, hold| sum.ensure_add(hold.amount))?;
 
-		let minted = T::Currency::mint_into(who, total)?;
+		let minted = CurrencyOf::<T>::mint_into(who, total)?;
 		defensive_assert!(minted == total, "minted what the relay chain burned");
 
 		for hold in &account.holds {
 			let holdable =
-				T::Currency::reducible_balance(who, Preservation::Preserve, Fortitude::Force);
+				CurrencyOf::<T>::reducible_balance(who, Preservation::Preserve, Fortitude::Force);
 			let amount = hold.amount.min(holdable);
 			defensive_assert!(amount == hold.amount, "the hold is placed whole");
 			if amount.is_zero() {
 				continue;
 			}
 			let reason: T::RuntimeHoldReason = HoldReason::from(hold.reason).into();
-			T::Currency::hold(&reason, who, amount)?;
+			CurrencyOf::<T>::hold(&reason, who, amount)?;
 		}
 
 		Ok(minted)

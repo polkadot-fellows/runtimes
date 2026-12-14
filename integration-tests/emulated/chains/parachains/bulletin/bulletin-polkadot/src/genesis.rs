@@ -46,18 +46,22 @@ pub fn genesis() -> Storage {
 			..Default::default()
 		},
 		collator_selection: bulletin_polkadot_runtime::CollatorSelectionConfig {
-			invulnerables: collators::invulnerables().iter().cloned().map(|(acc, _)| acc).collect(),
+			invulnerables: collators::invulnerables()
+				.iter()
+				.cloned()
+				.map(|(acc, _, _)| acc)
+				.collect(),
 			candidacy_bond: ED * 16,
 			..Default::default()
 		},
 		session: bulletin_polkadot_runtime::SessionConfig {
 			keys: collators::invulnerables()
 				.into_iter()
-				.map(|(acc, aura)| {
+				.map(|(acc, aura, authority_discovery)| {
 					(
-						acc.clone(),                                     // account id
-						acc,                                             // validator id
-						bulletin_polkadot_runtime::SessionKeys { aura }, // session keys
+						acc.clone(), // account id
+						acc,         // validator id
+						bulletin_polkadot_runtime::SessionKeys { aura, authority_discovery },
 					)
 				})
 				.collect(),

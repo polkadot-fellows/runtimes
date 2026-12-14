@@ -83,7 +83,9 @@ impl<Call> XcmWeightInfo<Call> for AssetHubKusamaXcmWeight<Call> {
 		assets.weigh_assets(XcmFungibleWeight::<Runtime>::transfer_asset())
 	}
 	fn transfer_reserve_asset(assets: &Assets, _dest: &Location, _xcm: &Xcm<()>) -> Weight {
-		assets.weigh_assets(XcmFungibleWeight::<Runtime>::transfer_reserve_asset())
+		let weight = XcmFungibleWeight::<Runtime>::transfer_reserve_asset();
+		// Charged for at least one asset, so that the instruction is never free.
+		assets.weigh_assets(weight).max(weight)
 	}
 	fn transact(
 		_origin_type: &OriginKind,
@@ -122,7 +124,9 @@ impl<Call> XcmWeightInfo<Call> for AssetHubKusamaXcmWeight<Call> {
 		assets.weigh_assets(XcmFungibleWeight::<Runtime>::deposit_asset())
 	}
 	fn deposit_reserve_asset(assets: &AssetFilter, _dest: &Location, _xcm: &Xcm<()>) -> Weight {
-		assets.weigh_assets(XcmFungibleWeight::<Runtime>::deposit_reserve_asset())
+		let weight = XcmFungibleWeight::<Runtime>::deposit_reserve_asset();
+		// Charged for at least one asset, so that the instruction is never free.
+		assets.weigh_assets(weight).max(weight)
 	}
 	fn exchange_asset(give: &AssetFilter, receive: &Assets, _maximal: &bool) -> Weight {
 		let base_weight = XcmGeneric::<Runtime>::exchange_asset();
@@ -135,10 +139,14 @@ impl<Call> XcmWeightInfo<Call> for AssetHubKusamaXcmWeight<Call> {
 		_reserve: &Location,
 		_xcm: &Xcm<()>,
 	) -> Weight {
-		assets.weigh_assets(XcmFungibleWeight::<Runtime>::initiate_reserve_withdraw())
+		let weight = XcmFungibleWeight::<Runtime>::initiate_reserve_withdraw();
+		// Charged for at least one asset, so that the instruction is never free.
+		assets.weigh_assets(weight).max(weight)
 	}
 	fn initiate_teleport(assets: &AssetFilter, _dest: &Location, _xcm: &Xcm<()>) -> Weight {
-		assets.weigh_assets(XcmFungibleWeight::<Runtime>::initiate_teleport())
+		let weight = XcmFungibleWeight::<Runtime>::initiate_teleport();
+		// Charged for at least one asset, so that the instruction is never free.
+		assets.weigh_assets(weight).max(weight)
 	}
 	fn report_holding(_response_info: &QueryResponseInfo, _assets: &AssetFilter) -> Weight {
 		XcmGeneric::<Runtime>::report_holding()
@@ -159,7 +167,9 @@ impl<Call> XcmWeightInfo<Call> for AssetHubKusamaXcmWeight<Call> {
 		XcmGeneric::<Runtime>::clear_error()
 	}
 	fn claim_asset(assets: &Assets, _ticket: &Location) -> Weight {
-		assets.weigh_assets(XcmGeneric::<Runtime>::claim_asset())
+		let weight = XcmGeneric::<Runtime>::claim_asset();
+		// Charged for at least one asset, so that the instruction is never free.
+		assets.weigh_assets(weight).max(weight)
 	}
 	fn trap(_code: &u64) -> Weight {
 		XcmGeneric::<Runtime>::trap()

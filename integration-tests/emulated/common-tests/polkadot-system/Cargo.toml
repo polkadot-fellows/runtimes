@@ -1,0 +1,55 @@
+[package]
+name = "polkadot-system-emulated-common-tests"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license = "Apache-2.0"
+description = "Emulated integration tests shared by the Polkadot system chains"
+publish = false
+
+[dependencies]
+codec = { workspace = true, default-features = true }
+
+# Substrate
+frame-support = { workspace = true, default-features = true }
+frame-system = { workspace = true, default-features = true }
+pallet-authorship = { workspace = true, default-features = true }
+pallet-message-queue = { workspace = true, default-features = true }
+pallet-session = { workspace = true, default-features = true }
+pallet-staking-async = { workspace = true, default-features = true }
+pallet-staking-async-points-converter = { workspace = true, default-features = true }
+pallet-validator-collators = { workspace = true, default-features = true }
+pallet-validator-set-announcer = { workspace = true, default-features = true }
+sp-keyring = { workspace = true }
+sp-staking = { workspace = true, default-features = true }
+
+# Polkadot
+pallet-xcm = { workspace = true, default-features = true }
+xcm = { workspace = true, default-features = true }
+
+# Cumulus
+emulated-integration-tests-common = { workspace = true }
+parachains-common = { workspace = true, default-features = true }
+
+# Local
+asset-hub-polkadot-runtime = { workspace = true }
+polkadot-system-emulated-network = { workspace = true }
+
+[features]
+runtime-benchmarks = [
+	"asset-hub-polkadot-runtime/runtime-benchmarks",
+	"emulated-integration-tests-common/runtime-benchmarks",
+	"frame-support/runtime-benchmarks",
+	"frame-system/runtime-benchmarks",
+	"pallet-message-queue/runtime-benchmarks",
+	"pallet-session/runtime-benchmarks",
+	"pallet-staking-async-points-converter/runtime-benchmarks",
+	"pallet-staking-async/runtime-benchmarks",
+	"pallet-validator-collators/runtime-benchmarks",
+	"pallet-validator-set-announcer/runtime-benchmarks",
+	"pallet-xcm/runtime-benchmarks",
+	"parachains-common/runtime-benchmarks",
+	"polkadot-system-emulated-network/runtime-benchmarks",
+	"sp-staking/runtime-benchmarks",
+	"xcm/runtime-benchmarks",
+]

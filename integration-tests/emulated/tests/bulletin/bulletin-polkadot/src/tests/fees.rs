@@ -16,7 +16,7 @@
 
 use crate::*;
 use emulated_integration_tests_common::impls::bx;
-use integration_tests_helpers::{frame_support::traits::fungible::Inspect as _, pallet_balances};
+use frame_support::traits::fungible::Inspect as _;
 
 /// XCM delivery fees reach the accumulation account, which forwards them to the DAP, rather than
 /// the `py/trsry` account this chain cannot spend from.
@@ -26,9 +26,7 @@ fn xcm_delivery_fees_reach_the_accumulation_account() {
 	type BulletinBalances = pallet_balances::Pallet<BulletinRuntime>;
 
 	let accumulation_account = BulletinPolkadot::execute_with(
-		integration_tests_helpers::pallet_accumulate_and_forward::Pallet::<
-			BulletinRuntime,
-		>::accumulation_account,
+		pallet_accumulate_and_forward::Pallet::<BulletinRuntime>::accumulation_account,
 	);
 	let amount = BULLETIN_POLKADOT_ED * 1000;
 
