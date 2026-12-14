@@ -42,6 +42,7 @@ pallet-authority-discovery = { workspace = true }
 pallet-authorship = { workspace = true }
 pallet-balances = { workspace = true }
 pallet-message-queue = { workspace = true }
+pallet-proxy = { workspace = true }
 pallet-session = { workspace = true }
 pallet-skip-feeless-payment = { workspace = true }
 pallet-timestamp = { workspace = true }
@@ -98,6 +99,7 @@ pallet-bulletin-data-renewal = { workspace = true, features = ["std"] }
 pallet-bulletin-transaction-storage = { workspace = true, features = ["std"] }
 sp-io = { workspace = true }
 sp-keyring = { workspace = true }
+sp-keystore = { workspace = true }
 
 [build-dependencies]
 substrate-wasm-builder = { optional = true, workspace = true }
@@ -138,6 +140,7 @@ std = [
 	"pallet-bulletin-transaction-storage/std",
 	"pallet-collator-selection/std",
 	"pallet-message-queue/std",
+	"pallet-proxy/std",
 	"pallet-session/std",
 	"pallet-skip-feeless-payment/std",
 	"pallet-timestamp/std",
@@ -196,6 +199,7 @@ runtime-benchmarks = [
 	"pallet-bulletin-transaction-storage/runtime-benchmarks",
 	"pallet-collator-selection/runtime-benchmarks",
 	"pallet-message-queue/runtime-benchmarks",
+	"pallet-proxy/runtime-benchmarks",
 	"pallet-session/runtime-benchmarks",
 	"pallet-skip-feeless-payment/runtime-benchmarks",
 	"pallet-timestamp/runtime-benchmarks",
@@ -238,6 +242,7 @@ try-runtime = [
 	"pallet-bulletin-transaction-storage/try-runtime",
 	"pallet-collator-selection/try-runtime",
 	"pallet-message-queue/try-runtime",
+	"pallet-proxy/try-runtime",
 	"pallet-session/try-runtime",
 	"pallet-skip-feeless-payment/try-runtime",
 	"pallet-timestamp/try-runtime",
