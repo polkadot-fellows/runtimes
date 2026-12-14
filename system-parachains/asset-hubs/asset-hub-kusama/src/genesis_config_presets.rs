@@ -18,6 +18,7 @@
 
 use crate::{xcm_config::UniversalLocation, *};
 use alloc::vec::Vec;
+use frame_support::build_struct_json_patch;
 use pallet_revive::AddressMapper;
 use sp_genesis_builder::PresetId;
 use system_parachains_constants::genesis_presets::*;
@@ -34,8 +35,8 @@ fn asset_hub_kusama_genesis(
 	foreign_assets: Vec<(Location, AccountId, Balance)>,
 	foreign_assets_endowed_accounts: Vec<(Location, AccountId, Balance)>,
 ) -> serde_json::Value {
-	serde_json::json!({
-		"balances": BalancesConfig {
+	build_struct_json_patch!(RuntimeGenesisConfig {
+		balances: BalancesConfig {
 			balances: endowed_accounts
 				.iter()
 				.cloned()
@@ -43,36 +44,26 @@ fn asset_hub_kusama_genesis(
 				.collect(),
 			dev_accounts: None,
 		},
-		"parachainInfo": ParachainInfoConfig {
-			parachain_id: id,
-			..Default::default()
-		},
-		"collatorSelection": CollatorSelectionConfig {
+		parachain_info: ParachainInfoConfig { parachain_id: id },
+		collator_selection: CollatorSelectionConfig {
 			invulnerables: invulnerables.iter().cloned().map(|(acc, _, _)| acc).collect(),
 			candidacy_bond: ASSET_HUB_KUSAMA_ED * 16,
-			..Default::default()
 		},
-		"session": SessionConfig {
+		session: SessionConfig {
 			keys: invulnerables
 				.into_iter()
 				.map(|(acc, aura, authority_discovery)| {
 					(
-						acc.clone(),                         // account id
-						acc,                                 // validator id
-						SessionKeys { aura, authority_discovery }, 	// session keys
+						acc.clone(),                               // account id
+						acc,                                       // validator id
+						SessionKeys { aura, authority_discovery }, // session keys
 					)
 				})
 				.collect(),
-			..Default::default()
 		},
-		"polkadotXcm": {
-			"safeXcmVersion": Some(SAFE_XCM_VERSION),
-		},
-		"staking": {
-			"validatorCount": 1000,
-			"devStakers": Some((4_000, 15_000)),
-		},
-		"foreignAssets": ForeignAssetsConfig {
+		polkadot_xcm: PolkadotXcmConfig { safe_xcm_version: Some(SAFE_XCM_VERSION) },
+		staking: StakingConfig { validator_count: 1000, dev_stakers: Some((4_000, 15_000)) },
+		foreign_assets: ForeignAssetsConfig {
 			assets: foreign_assets
 				.into_iter()
 				.map(|asset| (asset.0, asset.1, false, asset.2))
@@ -81,10 +72,13 @@ fn asset_hub_kusama_genesis(
 				.into_iter()
 				.map(|asset| (asset.0, asset.1, asset.2))
 				.collect(),
-			..Default::default()
 		},
-		"revive": ReviveConfig {
-			mapped_accounts: endowed_accounts.iter().filter(|x| !<Runtime as pallet_revive::Config>::AddressMapper::is_mapped(x)).cloned().collect(),
+		revive: ReviveConfig {
+			mapped_accounts: endowed_accounts
+				.iter()
+				.filter(|x| !<Runtime as pallet_revive::Config>::AddressMapper::is_mapped(x))
+				.cloned()
+				.collect(),
 			accounts: Vec::new(),
 			debug_settings: None,
 		},
