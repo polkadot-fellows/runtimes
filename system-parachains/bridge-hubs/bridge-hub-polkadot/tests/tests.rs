@@ -31,7 +31,7 @@ use bridge_hub_polkadot_runtime::{
 	},
 	xcm_config::{
 		AssetHubLocation, DotRelayLocation, LocationToAccountId, RelayChainLocation, RelayNetwork,
-		RelayTreasuryLocation, RelayTreasuryPalletAccount, XcmConfig,
+		XcmConfig,
 	},
 	AllPalletsWithoutSystem, Balances, Block, BridgeRejectObsoleteHeadersAndMessages,
 	BridgeRelayers, Executive, ExistentialDeposit, ParachainSystem, PolkadotXcm, Runtime,
@@ -66,7 +66,6 @@ use system_parachains_constants::polkadot::{
 	consensus::RELAY_CHAIN_SLOT_DURATION_MILLIS, fee::WeightToFee,
 };
 use xcm::{latest::prelude::*, VersionedLocation};
-use xcm_executor::traits::ConvertLocation;
 use xcm_runtime_apis::conversions::LocationToAccountHelper;
 
 // Para id of sibling chain used in tests.
@@ -129,6 +128,14 @@ fn construct_and_apply_extrinsic(
 	relayer_at_target: sp_keyring::Sr25519Keyring,
 	call: RuntimeCall,
 ) -> sp_runtime::DispatchOutcome {
+	use bridge_hub_polkadot_runtime::AccumulateForward;
+	use frame_support::traits::fungible::{Inspect, Mutate};
+
+	// Fees go to the accumulation account, which is funded with the ED on-chain.
+	let accumulation_account = AccumulateForward::accumulation_account();
+	if Balances::balance(&accumulation_account) == 0 {
+		Balances::mint_into(&accumulation_account, ExistentialDeposit::get()).unwrap();
+	}
 	let xt = construct_extrinsic(relayer_at_target, call);
 	let r = Executive::apply_extrinsic(xt);
 	r.unwrap()
@@ -468,14 +475,6 @@ pub fn can_calculate_fee_for_standalone_message_confirmation_transaction() {
 }
 
 #[test]
-fn treasury_pallet_account_not_none() {
-	assert_eq!(
-		RelayTreasuryPalletAccount::get(),
-		LocationToAccountId::convert_location(&RelayTreasuryLocation::get()).unwrap()
-	)
-}
-
-#[test]
 fn location_conversion_works() {
 	let alice_32 = xcm::prelude::AccountId32 {
 		network: None,
@@ -753,6 +752,39 @@ fn dust_accumulates_instead_of_being_burned() {
 	ExtBuilder::<Runtime>::default().build().execute_with(
 		system_parachains_test_utils::dust_accumulates_instead_of_being_burned::<Runtime>,
 	);
+}
+
+#[test]
+fn legacy_treasuries_drain_to_the_accumulation_account() {
+	use bridge_hub_polkadot_runtime::migrations::{
+		LegacyRelayTreasuryAccount, LegacyTreasuryAccount, Unreleased,
+	};
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		system_parachains_test_utils::legacy_treasuries_drain_to_the_accumulation_account::<
+			Runtime,
+			Unreleased,
+		>(vec![LegacyTreasuryAccount::get(), LegacyRelayTreasuryAccount::get()])
+	});
+}
+
+#[test]
+fn fees_accumulate_and_tips_go_to_collators() {
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		system_parachains_test_utils::fees_accumulate_and_tips_go_to_collators::<
+			Runtime,
+			bridge_hub_polkadot_runtime::DealWithFeesAccumulate,
+		>(bridge_hub_polkadot_runtime::xcm_config::StakingPot::get())
+	});
+}
+
+#[test]
+fn xcm_execution_fees_go_to_the_accumulation_account() {
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		system_parachains_test_utils::xcm_execution_fees_go_to_the_accumulation_account::<
+			Runtime,
+			bridge_hub_polkadot_runtime::xcm_config::XcmConfig,
+		>(bridge_hub_polkadot_runtime::xcm_config::DotRelayLocation::get())
+	});
 }
 
 #[test]
