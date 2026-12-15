@@ -2052,9 +2052,7 @@ pub type TxExtensionV1 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 
 /// The `TransactionExtension` pipeline version 2. Latest.
 ///
-/// Version 1 plus the Scarcity origin modifier, and without the leading unit extension, which
-/// carries nothing. New pipelines are added as a new version rather than by amending a released
-/// one, which would invalidate live signers.
+/// Version 1 plus the Scarcity origin modifier.
 pub type TxExtensionV2 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 	Runtime,
 	(
