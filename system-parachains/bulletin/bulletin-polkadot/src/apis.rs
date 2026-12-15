@@ -35,7 +35,7 @@ impl_runtime_apis! {
 
 	impl cumulus_primitives_core::RelayParentOffsetApi<Block> for Runtime {
 		fn relay_parent_offset() -> u32 {
-			0
+			RELAY_PARENT_OFFSET
 		}
 		fn max_claim_queue_offset() -> u8 {
 			cumulus_pallet_parachain_system::Pallet::<Runtime>::max_claim_queue_offset()
