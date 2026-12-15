@@ -1,7 +1,9 @@
-# Kill switch runbook (Asset Hub Polkadot)
+# Kill switch runbook (Asset Hub Polkadot and Kusama)
 
 What to do when something on Asset Hub Polkadot gets paused through the kill switch
-(`pallet-kill-switch`), who does what, and how long each step is expected to take.
+(`pallet-kill-switch`), who does what, and how long each step is expected to take. Asset Hub
+Kusama works the same way, except for where the origins come from, see
+[Asset Hub Kusama](#asset-hub-kusama).
 
 > Draft. The Fellowship and fix times below come from past fix referenda.
 
@@ -166,6 +168,51 @@ needs Root, which can ride along with the fix.
 Cooldowns are per target. A call lifted on its own can still be paused again through a group it's
 in, and the same calls can be held by a group and by single-call pauses at once. When Root lifts
 something, it should lift the group and its single calls together in one batch.
+
+## Asset Hub Kusama
+
+Asset Hub Kusama has the same kill switch, with the same levels, limits and cooldown. The rest of
+this runbook applies to it too. What's different is where the origins come from.
+
+| Level | Who                                                                 | Pauses for   | Can lift      |
+| ----- | ------------------------------------------------------------------- | ------------ | ------------- |
+| 1     | the Polkadot Fellowship's bots on Polkadot Collectives, over the bridge | 1 hour   | no            |
+| 2     | Polkadot Fellowship fast track, about 15% of rank 3+, over the bridge | 12 hours   | no            |
+| 3     | Polkadot Fellowship fast track, about 45% of rank 3+, over the bridge | 2 days     | no            |
+| 4     | the Kusama Fellowship (its voice from the Kusama relay chain), or the Polkadot Fellowship over the bridge | 7 days | up to level 4 |
+| 255   | Root, Kusama OpenGov on Asset Hub Kusama                            | until lifted | anything      |
+
+There are no kill switch tracks on Kusama itself. The bots and the fast tracks are the same tracks
+as for Asset Hub Polkadot. Their message goes from Collectives to Asset Hub Polkadot, which forwards
+it over the bridge with its origin kept (`InitiateTransfer` with `preserve_origin`), and Asset Hub
+Kusama dispatches `pause` as that track.
+
+The groups are `Swaps`, `AssetTransfers`, `XcmTransfers` and `Staking`, as on Asset Hub Polkadot.
+Kusama has no PSM and no Snowbridge tips, so there's no `PsmMint` or `PsmRedeem`, and `Swaps` is
+just the pools and `execute`. A group encodes the same on both Asset Hubs. The calls that can never
+be paused are in `never_pausable_pallets()` in
+`system-parachains/asset-hubs/asset-hub-kusama/src/kill_switch.rs`. They also include `Claims`,
+which takes unsigned transactions, and `RemoteProxyRelayChain`, which is a proxy wrapper.
+
+- **One proposal per chain.** A pause on one Asset Hub doesn't touch the other. A bot that sees an
+  incident on Kusama opens its own referendum with the Kusama message, and pauses, cooldowns and
+  `clear_cooldown` are kept on each chain separately.
+- **The bridge adds delay.** A pause on Kusama lands a bit after the track's referendum is enacted,
+  and its limit counts from when it lands.
+- **When the bridge is down,** levels 1 to 3 can't reach Kusama. A message stuck in the bridge
+  queue may still land later, and then it pauses for its full limit from that moment. Until the
+  bridge is back, only the Fellowship level and Root can act on Kusama. The Kusama Fellowship can
+  pause and lift without the bridge. The Polkadot Fellowship can't, it reaches Kusama over the
+  bridge too.
+- **Bridge incidents.** If the incident is in the bridge itself, don't count on levels 1 to 3 or
+  on the Polkadot Fellowship for Kusama. Go to the Kusama Fellowship or Root right away.
+- **Kusama Fellowship turnout.** As of December 2026 the Kusama Fellowship has 17 members of rank
+  3+. Few of them vote, and its recent whitelists took two to six days. Until its members line up
+  with the Polkadot Fellowship's, expect the local path to be slow, and use it when the bridge
+  can't be used.
+- **Asset Hub Polkadot's own pauses.** Asset Hub Polkadot must keep forwarding the tracks'
+  messages to Kusama. Any future pause of incoming or outgoing XCM on Asset Hub Polkadot has to let
+  them through, or a pause there would cut Kusama off from the tracks.
 
 ## Fellowship commitments
 
