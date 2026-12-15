@@ -495,7 +495,7 @@ fn nft_xcm_and_fee_free_calls_are_never_paused() {
 				Error::<Runtime>::NotPausable
 			);
 		}
-		// The rest of the pallets still can be.
+		// The rest of the calls still can be.
 		assert_ok!(KillSwitch::pause(root(), single_call("NftClaims", "claim")));
 		assert_ok!(KillSwitch::pause(root(), single_call("Scarcity", "mint")));
 	});
