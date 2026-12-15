@@ -741,6 +741,43 @@ fn dust_accumulates_instead_of_being_burned() {
 }
 
 #[test]
+fn legacy_treasuries_drain_to_the_accumulation_account() {
+	use crate::migrations::{LegacyRelayTreasuryAccount, LegacyTreasuryAccount, Unreleased};
+	parachains_runtimes_test_utils::ExtBuilder::<Runtime>::default()
+		.build()
+		.execute_with(|| {
+			system_parachains_test_utils::legacy_treasuries_drain_to_the_accumulation_account::<
+				Runtime,
+				Unreleased,
+			>(vec![LegacyTreasuryAccount::get(), LegacyRelayTreasuryAccount::get()])
+		});
+}
+
+#[test]
+fn fees_accumulate_and_tips_go_to_collators() {
+	parachains_runtimes_test_utils::ExtBuilder::<Runtime>::default()
+		.build()
+		.execute_with(|| {
+			system_parachains_test_utils::fees_accumulate_and_tips_go_to_collators::<
+				Runtime,
+				crate::DealWithFeesAccumulate,
+			>(crate::xcm_config::StakingPot::get())
+		});
+}
+
+#[test]
+fn xcm_execution_fees_go_to_the_accumulation_account() {
+	parachains_runtimes_test_utils::ExtBuilder::<Runtime>::default()
+		.build()
+		.execute_with(|| {
+			system_parachains_test_utils::xcm_execution_fees_go_to_the_accumulation_account::<
+				Runtime,
+				crate::xcm_config::XcmConfig,
+			>(crate::xcm_config::RelayLocation::get())
+		});
+}
+
+#[test]
 fn forward_period_counts_relay_blocks() {
 	use parachains_runtimes_test_utils::ExtBuilder;
 
