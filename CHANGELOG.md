@@ -22,6 +22,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - People Polkadot: a multi-block migration records in every `indiv-pallet-resources` consumer the personhood statement allowance it was granted, so a later change of the person statement limits revokes the right amount ([individuality-community#207](https://github.com/paritytech/individuality-community/pull/207), [#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)).
 - Asset Hub Polkadot: the dotNS gateway keeps its limits on contract call weight, signature validity and future clock skew in its own storage, where `DotnsGateway::set_limits` moves them between fixed bounds ([individuality-community#253](https://github.com/paritytech/individuality-community/pull/253), [#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)). They start at the values of the `DotnsMaxContractCallWeight`, `DotnsMaxValiditySeconds` and `DotnsMaxFutureSkewSeconds` dynamic parameters, which are removed. The pallet also gains a maintainer account, which calls allow-listed dotNS contract functions through `DotnsGateway::call_as_maintainer`. `Root`, `WhitelistedCaller` and `TechnicalMaintenance` set the limits and call as the maintainer, as they set the removed parameters before. Only `Root` manages the allow-list.
 
+### Changed
+
+- Bulletin Polkadot: switch to slot-based authoring. **Every Bulletin collator must run with `--authoring slot-based` before this upgrade is enacted**: the default lookahead collator stops producing blocks after the upgrade. The runtime sets `RelayParentOffset` to 1, and `UNINCLUDED_SEGMENT_CAPACITY` changes from 3 to 4 for the extra unincluded block ([#1408](https://github.com/polkadot-fellows/runtimes/pull/1408)).
+
 ## [2.7.2] 10.12.2026
 
 ### Added

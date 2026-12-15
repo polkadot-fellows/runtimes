@@ -75,8 +75,7 @@ use system_parachains_constants::{
 	polkadot::{
 		account::ACCUMULATE_FORWARD_PALLET_ID,
 		consensus::{
-			async_backing::UNINCLUDED_SEGMENT_CAPACITY, BLOCK_PROCESSING_VELOCITY,
-			MAX_AURA_AUTHORITIES, RELAY_CHAIN_SLOT_DURATION_MILLIS,
+			BLOCK_PROCESSING_VELOCITY, MAX_AURA_AUTHORITIES, RELAY_CHAIN_SLOT_DURATION_MILLIS,
 		},
 		currency::{system_para_deposit, CENTS, SYSTEM_PARA_EXISTENTIAL_DEPOSIT, UNITS},
 		fee::WeightToFee,
@@ -99,6 +98,9 @@ use xcm_runtime_apis::{
 /// authored every 6s (`BLOCK_PROCESSING_VELOCITY` per relay slot), which is the cadence
 /// `HOURS`/`DAYS` measure — do not derive time constants from this value.
 pub const SLOT_DURATION: u64 = 24_000;
+
+const RELAY_PARENT_OFFSET: u32 = 1;
+const UNINCLUDED_SEGMENT_CAPACITY: u32 = (3 + RELAY_PARENT_OFFSET) * BLOCK_PROCESSING_VELOCITY;
 
 /// The address format for describing accounts.
 pub type Address = MultiAddress<AccountId, ()>;
@@ -355,7 +357,7 @@ impl cumulus_pallet_parachain_system::Config for Runtime {
 	type ReservedXcmpWeight = ReservedXcmpWeight;
 	type CheckAssociatedRelayNumber = RelayNumberMonotonicallyIncreases;
 	type ConsensusHook = ConsensusHook;
-	type RelayParentOffset = ConstU32<0>;
+	type RelayParentOffset = ConstU32<RELAY_PARENT_OFFSET>;
 }
 
 type ConsensusHook = cumulus_pallet_aura_ext::FixedVelocityConsensusHook<
