@@ -18,6 +18,7 @@
 
 use crate::{xcm_config::UniversalLocation, *};
 use alloc::vec::Vec;
+use frame_support::build_struct_json_patch;
 use pallet_revive::AddressMapper;
 use parachains_common::AssetHubPolkadotAuraId;
 use sp_core::sr25519;
@@ -66,45 +67,34 @@ fn asset_hub_polkadot_genesis(
 	// The staging account only receives, so ED is enough for it to exist.
 	balances.push((Dap::staging_account(), ASSET_HUB_POLKADOT_ED));
 
-	serde_json::json!({
-		"balances": BalancesConfig {
-			balances,
-			dev_accounts: None,
-		},
-		"parachainInfo": ParachainInfoConfig {
-			parachain_id: id,
-			..Default::default()
-		},
-		"collatorSelection": CollatorSelectionConfig {
+	build_struct_json_patch!(RuntimeGenesisConfig {
+		balances: BalancesConfig { balances, dev_accounts: None },
+		parachain_info: ParachainInfoConfig { parachain_id: id },
+		collator_selection: CollatorSelectionConfig {
 			invulnerables: invulnerables.iter().cloned().map(|(acc, _, _)| acc).collect(),
 			candidacy_bond: ASSET_HUB_POLKADOT_ED * 16,
-			..Default::default()
 		},
-		"session": SessionConfig {
+		session: SessionConfig {
 			keys: invulnerables
 				.into_iter()
 				.map(|(acc, aura, authority_discovery)| {
 					(
-						acc.clone(),                           // account id
-						acc,                                   // validator id
-						SessionKeys { aura, authority_discovery }, 	// session keys
+						acc.clone(),                               // account id
+						acc,                                       // validator id
+						SessionKeys { aura, authority_discovery }, // session keys
 					)
 				})
 				.collect(),
-			..Default::default()
 		},
-		"polkadotXcm": {
-			"safeXcmVersion": Some(SAFE_XCM_VERSION),
+		polkadot_xcm: PolkadotXcmConfig { safe_xcm_version: Some(SAFE_XCM_VERSION) },
+		network_suffix: NetworkSuffixConfig {
+			network_suffix: INDIVIDUALITY_NETWORK_SUFFIX
+				.to_vec()
+				.try_into()
+				.expect("network suffix fits"),
 		},
-		"networkSuffix": NetworkSuffixConfig {
-			network_suffix: INDIVIDUALITY_NETWORK_SUFFIX.to_vec().try_into().expect("network suffix fits"),
-			..Default::default()
-		},
-		"staking": {
-			"validatorCount": 600,
-			"devStakers": Some((2_000, 25_000)),
-		},
-		"foreignAssets": ForeignAssetsConfig {
+		staking: StakingConfig { validator_count: 600, dev_stakers: Some((2_000, 25_000)) },
+		foreign_assets: ForeignAssetsConfig {
 			assets: foreign_assets
 				.into_iter()
 				.map(|asset| (asset.0, asset.1, false, asset.2))
@@ -113,10 +103,13 @@ fn asset_hub_polkadot_genesis(
 				.into_iter()
 				.map(|asset| (asset.0, asset.1, asset.2))
 				.collect(),
-			..Default::default()
 		},
-		"revive": ReviveConfig {
-			mapped_accounts: endowed_accounts.iter().filter(|x| !<Runtime as pallet_revive::Config>::AddressMapper::is_mapped(x)).cloned().collect(),
+		revive: ReviveConfig {
+			mapped_accounts: endowed_accounts
+				.iter()
+				.filter(|x| !<Runtime as pallet_revive::Config>::AddressMapper::is_mapped(x))
+				.cloned()
+				.collect(),
 			accounts: Vec::new(),
 			debug_settings: None,
 		},
