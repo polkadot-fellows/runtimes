@@ -69,7 +69,15 @@ fn new_test_ext_with(
 		..Default::default()
 	};
 	mutate(&mut transaction_storage);
-	let genesis = RuntimeGenesisConfig { transaction_storage, ..Default::default() };
+	// Fees go to the accumulation account, which is funded with the ED on-chain.
+	let balances = pallet_balances::GenesisConfig {
+		balances: vec![(
+			bulletin_polkadot_runtime::AccumulateForward::accumulation_account(),
+			bulletin_polkadot_runtime::ExistentialDeposit::get(),
+		)],
+		..Default::default()
+	};
+	let genesis = RuntimeGenesisConfig { balances, transaction_storage, ..Default::default() };
 	sp_io::TestExternalities::new(genesis.build_storage().unwrap())
 }
 
@@ -2217,6 +2225,26 @@ fn dust_accumulates_instead_of_being_burned() {
 	new_test_ext().execute_with(
 		system_parachains_test_utils::dust_accumulates_instead_of_being_burned::<Runtime>,
 	);
+}
+
+#[test]
+fn fees_accumulate_and_tips_go_to_collators() {
+	new_test_ext().execute_with(|| {
+		system_parachains_test_utils::fees_accumulate_and_tips_go_to_collators::<
+			Runtime,
+			bulletin_polkadot_runtime::DealWithFeesAccumulate,
+		>(<pallet_collator_selection::StakingPotAccountId<Runtime> as frame_support::traits::TypedGet>::get())
+	});
+}
+
+#[test]
+fn xcm_execution_fees_go_to_the_accumulation_account() {
+	new_test_ext().execute_with(|| {
+		system_parachains_test_utils::xcm_execution_fees_go_to_the_accumulation_account::<
+			Runtime,
+			bulletin_polkadot_runtime::xcm_config::XcmConfig,
+		>(bulletin_polkadot_runtime::xcm_config::DotLocation::get())
+	});
 }
 
 #[test]
