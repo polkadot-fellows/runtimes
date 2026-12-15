@@ -262,9 +262,8 @@ pub mod migrations {
 	pub type SingleBlockMigrations = Unreleased;
 
 	/// MBM migrations to apply on runtime upgrade.
-	pub type MbmMigrations = (
-		indiv_pallet_resources::migration::v2::RecordConsumerAllowances<Runtime>,
-	);
+	pub type MbmMigrations =
+		(indiv_pallet_resources::migration::v2::RecordConsumerAllowances<Runtime>,);
 }
 
 /// Executive: handles dispatch to the various modules.
