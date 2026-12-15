@@ -266,7 +266,7 @@ fn dust_of_at_least_asset_hubs_existential_deposit_goes_to_its_owner() {
 
 		// THEN the balance is teleported to the same account on Asset Hub, the account is
 		// removed, and the stage moves on.
-		assert_stage(Stage::TiCorrection);
+		assert_stage(Stage::CleanupHolds { last_key: None });
 		assert_eq!(sent(), vec![teleport(&[(ALICE, AH_ED)])]);
 		assert_eq!(dust_events(), vec![(ALICE, AH_ED, ALICE)]);
 		assert!(!exists(&ALICE));
@@ -291,7 +291,7 @@ fn dust_below_asset_hubs_existential_deposit_goes_to_the_beneficiary() {
 
 		// THEN both balances go to the sweep beneficiary in one deposit, and both accounts are
 		// removed.
-		assert_stage(Stage::TiCorrection);
+		assert_stage(Stage::CleanupHolds { last_key: None });
 		assert_eq!(sent(), vec![teleport_to_beneficiary(2 * AH_ED - 3)]);
 		assert_eq!(
 			dust_events(),
@@ -327,7 +327,7 @@ fn a_pure_proxys_and_a_pots_dust_goes_to_the_beneficiary() {
 		run_blocks(1);
 
 		// THEN both go to the sweep beneficiary.
-		assert_stage(Stage::TiCorrection);
+		assert_stage(Stage::CleanupHolds { last_key: None });
 		assert_eq!(sent()[proxy_messages..], [teleport_to_beneficiary(2 * AH_ED)]);
 		assert!(!crate::DrainedAnyDelegators::<Test>::contains_key(&pure));
 		let mut expected =
@@ -359,7 +359,7 @@ fn a_referenced_account_is_emptied_and_kept() {
 
 		// THEN its balance goes to its owner, and the record stays, empty, for the session
 		// pallet.
-		assert_stage(Stage::TiCorrection);
+		assert_stage(Stage::CleanupHolds { last_key: None });
 		assert_eq!(sent(), vec![teleport(&[(DAVE, AH_ED)])]);
 		assert_eq!(dust_events(), vec![(DAVE, AH_ED, DAVE)]);
 		assert_eq!(balance_and_refs(&DAVE), ((0, 0, 0), (1, 1)));
@@ -383,7 +383,7 @@ fn an_empty_account_is_removed_if_one_provider_reference_keeps_it() {
 
 		// THEN the first is removed and the second stays as it was. Nothing is sent, reported or
 		// recorded.
-		assert_stage(Stage::TiCorrection);
+		assert_stage(Stage::CleanupHolds { last_key: None });
 		assert!(!exists(&EVE));
 		assert_eq!(balance_and_refs(&FRANK), ((0, 0, 0), (2, 0)));
 		assert!(sent().is_empty());
@@ -409,7 +409,7 @@ fn dust_is_swept_whole_whatever_form_it_is_in() {
 		run_blocks(1);
 
 		// THEN all of it goes to its owner, and the account is removed with its balance records.
-		assert_stage(Stage::TiCorrection);
+		assert_stage(Stage::CleanupHolds { last_key: None });
 		assert_eq!(sent(), vec![teleport(&[(GRACE, 8)])]);
 		assert_eq!(dust_events(), vec![(GRACE, 8, GRACE)]);
 		assert!(!exists(&GRACE));
@@ -429,7 +429,7 @@ fn the_manager_and_accounts_at_the_existential_deposit_are_left_alone() {
 
 		// WHEN the stage runs. THEN neither is touched, and the stage moves on.
 		run_blocks(1);
-		assert_stage(Stage::TiCorrection);
+		assert_stage(Stage::CleanupHolds { last_key: None });
 		assert!(sent().is_empty());
 		assert_eq!((free(&HEIDI), free(&IVAN)), (ED, AH_ED));
 	});
@@ -467,7 +467,7 @@ fn sweep_dust_continues_where_the_last_block_stopped() {
 		assert!(matches!(RcMigrationStage::<Test>::get(), Stage::SweepDust { .. }));
 		// The last block finds both walks exhausted.
 		run_blocks(1);
-		assert_stage(Stage::TiCorrection);
+		assert_stage(Stage::CleanupHolds { last_key: None });
 		assert_eq!(sent().len(), 3);
 		assert_eq!(total_issuance(), 0);
 	});
@@ -493,7 +493,7 @@ fn sweep_dust_retries_when_the_send_fails() {
 		// WHEN the router recovers. THEN the next block sweeps it.
 		SendFails::set(false);
 		run_blocks(1);
-		assert_stage(Stage::TiCorrection);
+		assert_stage(Stage::CleanupHolds { last_key: None });
 		assert_eq!(sent(), vec![teleport(&[(ALICE, AH_ED)])]);
 		assert_eq!(total_issuance(), 0);
 	});
@@ -518,7 +518,7 @@ fn a_block_that_ends_on_the_manager_does_not_end_the_stage() {
 
 		// WHEN the next blocks run. THEN the other account is swept and the stage moves on.
 		run_blocks(2);
-		assert_stage(Stage::TiCorrection);
+		assert_stage(Stage::CleanupHolds { last_key: None });
 		assert_eq!(dust_events(), vec![(other.clone(), AH_ED, other)]);
 		assert_eq!(free(&manager), AH_ED);
 	});
@@ -537,7 +537,7 @@ fn a_record_nothing_references_is_removed() {
 		run_blocks(1);
 
 		// THEN the record is removed, and nothing is sent, reported or recorded.
-		assert_stage(Stage::TiCorrection);
+		assert_stage(Stage::CleanupHolds { last_key: None });
 		assert!(!exists(&EVE));
 		assert!(sent().is_empty());
 		assert!(dust_events().is_empty());
@@ -576,7 +576,7 @@ fn an_old_format_account_with_a_reserve_is_swept_for_what_it_holds() {
 		run_blocks(1);
 
 		// THEN only what it held is burned and teleported, and the account is removed.
-		assert_stage(Stage::TiCorrection);
+		assert_stage(Stage::CleanupHolds { last_key: None });
 		assert_eq!(dust_events(), vec![(DAVE, AH_ED, DAVE)]);
 		assert_eq!(sent(), vec![teleport(&[(DAVE, AH_ED)])]);
 		assert_eq!(total_issuance(), 0);
@@ -596,10 +596,38 @@ fn an_old_format_account_nothing_references_is_swept_for_what_it_holds() {
 		run_blocks(1);
 
 		// THEN its balance is still burned and teleported, and no record is left.
-		assert_stage(Stage::TiCorrection);
+		assert_stage(Stage::CleanupHolds { last_key: None });
 		assert_eq!(dust_events(), vec![(FRANK, AH_ED + 2, FRANK)]);
 		assert_eq!(sent(), vec![teleport(&[(FRANK, AH_ED + 2)])]);
 		assert_eq!(total_issuance(), 0);
 		assert!(!exists(&FRANK));
+	});
+}
+
+#[test]
+fn cleanup_holds_removes_only_the_empty_entries() {
+	new_test_ext().execute_with(|| {
+		// GIVEN two empty entries, one of an account that no longer exists, a real hold, and
+		// room for one entry per block.
+		for who in [ALICE, EVE] {
+			pallet_balances::Holds::<Test>::set(&who, Default::default());
+		}
+		fund(&BOB, 100);
+		stray_hold(&BOB, 10);
+		Limits::<Test>::put(BlockLimits { items_per_xcm: 1, xcm_per_block: 1 });
+		RcMigrationStage::<Test>::put(Stage::CleanupHolds { last_key: None });
+
+		// WHEN a block runs per entry, and one more finds none left.
+		run_blocks(3);
+		assert!(matches!(
+			RcMigrationStage::<Test>::get(),
+			Stage::CleanupHolds { last_key: Some(_) }
+		));
+		run_blocks(1);
+
+		// THEN only the real hold is left, and the stage moves on.
+		assert_stage(Stage::TiCorrection);
+		assert_eq!(pallet_balances::Holds::<Test>::iter_keys().collect::<Vec<_>>(), vec![BOB]);
+		assert_eq!(held(&BOB), 10);
 	});
 }

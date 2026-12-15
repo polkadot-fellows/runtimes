@@ -221,6 +221,27 @@ impl<T: Config> SweepMigrator<T> {
 		out
 	}
 
+	/// Remove the empty `Balances::Holds` entries after `last_key`, up to [`items_per_block`].
+	/// Returns the last key visited, `None` once there is none left.
+	///
+	/// [`items_per_block`]: crate::BlockLimits::items_per_block
+	pub fn remove_empty_holds(last_key: Option<AccountId32>) -> Option<AccountId32> {
+		let mut iter = match last_key {
+			Some(last_key) => pallet_balances::Holds::<T>::iter_keys_from_key(last_key),
+			None => pallet_balances::Holds::<T>::iter_keys(),
+		};
+
+		let mut last_key = None;
+		for _ in 0..Limits::<T>::get().items_per_block() {
+			let Some(who) = iter.next() else { return None };
+			if pallet_balances::Holds::<T>::decode_len(&who) == Some(0) {
+				pallet_balances::Holds::<T>::remove(&who);
+			}
+			last_key = Some(who);
+		}
+		last_key
+	}
+
 	/// Remove `who` if at most one provider reference keeps it. An account with more, or with a
 	/// consumer or sufficient reference, stays.
 	fn remove_if_unreferenced(who: &T::AccountId) {
