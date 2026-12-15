@@ -31,6 +31,7 @@ extern crate alloc;
 
 pub mod genesis_config_presets;
 pub mod governance;
+pub mod kill_switch;
 pub mod migrations;
 pub mod staking;
 pub mod treasury;
@@ -61,7 +62,7 @@ use frame_support::{
 		fungibles,
 		tokens::imbalance::{ResolveAssetTo, ResolveTo},
 		AsEnsureOriginWithArg, ConstBool, ConstU128, ConstU32, ConstU64, ConstU8, EitherOf,
-		EitherOfDiverse, EnsureOrigin, EnsureOriginWithArg, Equals, Everything, InstanceFilter,
+		EitherOfDiverse, EnsureOrigin, EnsureOriginWithArg, Equals, InstanceFilter,
 		LinearStoragePrice, PrivilegeCmp, TransformOrigin, WithdrawReasons,
 	},
 	weights::{ConstantMultiplier, Weight},
@@ -207,7 +208,8 @@ impl pallet_authority_discovery::Config for Runtime {
 
 // Configure FRAME pallets to include in runtime.
 impl frame_system::Config for Runtime {
-	type BaseCallFilter = Everything;
+	// Everything that the kill switch hasn't paused.
+	type BaseCallFilter = TxPause;
 	type BlockWeights = RuntimeBlockWeights;
 	type BlockLength = RuntimeBlockLength;
 	type AccountId = AccountId;
@@ -1520,6 +1522,11 @@ impl EnsureOriginWithArg<RuntimeOrigin, RuntimeParametersKey> for DynamicParamet
 			Issuance(_) => <EnsureRoot<AccountId> as EnsureOrigin<RuntimeOrigin>>::ensure_origin(
 				origin.clone(),
 			),
+			// Root only. Otherwise a track could make its own pauses longer, or its cooldown
+			// shorter.
+			KillSwitch(_) => <EnsureRoot<AccountId> as EnsureOrigin<RuntimeOrigin>>::ensure_origin(
+				origin.clone(),
+			),
 			// technical params, can be controlled by the fellowship voice.
 			Scheduler(_) | MessageQueue(_) => EitherOfDiverse::<
 				EnsureRoot<AccountId>,
@@ -1655,6 +1662,29 @@ pub mod dynamic_params {
 		pub static MaxOnIdleWeight: Option<Weight> =
 			Some(Perbill::from_percent(50) * RuntimeBlockWeights::get().max_block);
 	}
+
+	/// How long each kill switch level can pause for, in relay chain blocks. Zero turns a level
+	/// off. See [`crate::kill_switch`]. The same as on Asset Hub Polkadot.
+	#[dynamic_pallet_params]
+	#[codec(index = 5)]
+	pub mod kill_switch {
+		/// The Polkadot Fellowship's bots, over the bridge.
+		#[codec(index = 0)]
+		pub static BotPauseDuration: BlockNumber = RC_HOURS;
+		/// The Polkadot Fellowship's first fast track, about 15% of rank 3+, over the bridge.
+		#[codec(index = 1)]
+		pub static FastPauseDuration: BlockNumber = 12 * RC_HOURS;
+		/// The Polkadot Fellowship's second fast track, about 45% of rank 3+, over the bridge.
+		#[codec(index = 2)]
+		pub static WidePauseDuration: BlockNumber = 2 * RC_DAYS;
+		/// The Fellowship's voice, Kusama's or Polkadot's.
+		#[codec(index = 3)]
+		pub static FellowshipPauseDuration: BlockNumber = 7 * RC_DAYS;
+		/// How long a target whose pause ran out can only be paused by a higher level than the
+		/// pause reached.
+		#[codec(index = 4)]
+		pub static Cooldown: BlockNumber = 7 * RC_DAYS;
+	}
 }
 
 #[cfg(feature = "runtime-benchmarks")]
@@ -1781,6 +1811,10 @@ construct_runtime!(
 		ChildBounties: pallet_child_bounties = 96,
 		AssetRate: pallet_asset_rate = 97,
 		MultiAssetBounties: pallet_multi_asset_bounties = 98,
+
+		// Emergency pauses, same indices as on Asset Hub Polkadot.
+		TxPause: pallet_tx_pause = 101,
+		KillSwitch: pallet_kill_switch = 102,
 
 		// Asset Hub Migration in the 250s
 		AhOps: pallet_ah_ops = 254,
@@ -1982,6 +2016,7 @@ mod benches {
 		[pallet_child_bounties, ChildBounties]
 		[pallet_multi_asset_bounties, MultiAssetBounties]
 		[pallet_asset_rate, AssetRate]
+		[pallet_kill_switch, KillSwitch]
 		[pallet_indices, Indices]
 		[pallet_recovery, Recovery]
 		[polkadot_runtime_common::claims, Claims]

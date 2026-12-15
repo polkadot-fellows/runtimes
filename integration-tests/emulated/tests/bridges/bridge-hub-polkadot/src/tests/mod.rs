@@ -18,6 +18,7 @@ use crate::*;
 mod aliases;
 mod asset_transfers;
 mod bridged_fellowship;
+mod bridged_kill_switch;
 mod claim_assets;
 mod register_bridged_assets;
 mod send_xcm;
