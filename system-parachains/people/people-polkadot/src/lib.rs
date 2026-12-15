@@ -1049,10 +1049,10 @@ construct_runtime!(
 		Identity: pallet_identity = 50,
 
 		// Individuality: personhood and everything built on it.
+		// Indices follow the individuality-community reference runtime (`next-people-paseo`);
+		// gaps are pallets it has or had that are not deployed here. Exception: `NetworkSuffix`
+		// is 74 there but 75 here, which is already live.
 		People: indiv_pallet_people = 51,
-		// 52: never used.
-		// 53: never used.
-		// 54: never used.
 		Game: indiv_pallet_game = 55,
 		Score: indiv_pallet_score = 56,
 		NftCredits: indiv_pallet_nft_credits = 57,
@@ -1067,7 +1067,6 @@ construct_runtime!(
 		Honour: indiv_pallet_honour = 71,
 		PeopleAirdrops: indiv_pallet_people_airdrops = 72,
 		Parameters: pallet_parameters = 73,
-		// 74: never used.
 		NetworkSuffix: indiv_pallet_network_suffix = 75,
 	}
 );
