@@ -239,3 +239,8 @@ that.
 
 These are targets, not guarantees. The 96 hours leaves about a day for a slower vote or a missing
 large voter.
+
+**On Asset Hub Kusama,** the first two commitments hold the same way: the same bots and tracks
+pause both Asset Hubs, so a pause on Kusama gets looked at within the hour and gets a Fellowship
+vote before the fast tracks run out. The 72 hour target for the fix doesn't apply. On Kusama the
+fix goes through Kusama's own governance, and the Fellowship gets it live as soon as it can.
