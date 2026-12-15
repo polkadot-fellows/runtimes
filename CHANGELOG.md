@@ -17,6 +17,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Asset Hub Polkadot: the DAP budget moves to 30.1% buffer, 45.2% `staker_rewards` and 24.7% `validator_incentive` (from 42.7%, 45.2%, 12.1%), unless governance already changed it. Collation points are era points, so they split both pots. The era in progress is paid pro rata ([#1410](https://github.com/polkadot-fellows/runtimes/pull/1410)).
 - Bulletin Polkadot: switch to slot-based authoring. **Every Bulletin collator must run with `--authoring slot-based` before this upgrade is enacted**: the default lookahead collator stops producing blocks after the upgrade. The runtime sets `RelayParentOffset` to 1, and `UNINCLUDED_SEGMENT_CAPACITY` changes from 3 to 4 for the extra unincluded block ([#1408](https://github.com/polkadot-fellows/runtimes/pull/1408)).
 
+### Changed
+
+- Polkadot Relay: XCM delivery fees, slashes and staking reward remainders go to the DAP on Asset Hub. 80% of transaction and XCM execution fees go to the DAP and the rest to the block author; XCM execution fees used to go 100% to the block author ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+- Polkadot Bridge Hub, Bulletin, Collectives, Coretime and People: transaction, XCM and Snowbridge fees go to the DAP; tips stay with the collators ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+- Polkadot Relay and system chains: migrations drain the legacy treasury accounts to the DAP ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+
+### Removed
+
+- Polkadot system chains: remove the unused treasury accounts and `RelayTreasuryLocation` matchers ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+
 ## [2.7.2] 10.12.2026
 
 ### Added

@@ -89,11 +89,9 @@ fn bulk_revenue_is_accumulated() {
 			// upgrade, or inflows below ED are burnt.
 			let broker_account = BrokerPalletId::get().into_account_truncating();
 			let accumulation_account = AccumulateForward::accumulation_account();
-			let treasury_account = xcm_config::RelayTreasuryPalletAccount::get();
 			assert_ok!(Balances::mint_into(&accumulation_account, ExistentialDeposit::get()));
 			assert_ok!(Balances::mint_into(&AccountId::from(ALICE), 200 * UNITS));
 			let alice_balance_before = Balances::balance(&AccountId::from(ALICE));
-			let treasury_balance_before = Balances::balance(&treasury_account);
 			let broker_balance_before = Balances::balance(&broker_account);
 			let issuance_before = Balances::total_issuance();
 
@@ -108,8 +106,6 @@ fn bulk_revenue_is_accumulated() {
 			assert!(price > 0);
 			// The accumulation account gets the funds.
 			assert_eq!(Balances::balance(&accumulation_account), ExistentialDeposit::get() + price);
-			// Treasury balance does not increase.
-			assert_eq!(Balances::balance(&treasury_account), treasury_balance_before);
 			// Broker pallet account does not increase.
 			assert_eq!(Balances::balance(&broker_account), broker_balance_before);
 			// Nothing is burnt.
@@ -296,6 +292,37 @@ fn dust_accumulates_instead_of_being_burned() {
 	ExtBuilder::<Runtime>::default().build().execute_with(
 		system_parachains_test_utils::dust_accumulates_instead_of_being_burned::<Runtime>,
 	);
+}
+
+#[test]
+fn legacy_treasuries_drain_to_the_accumulation_account() {
+	use crate::migrations::{LegacyRelayTreasuryAccount, LegacyTreasuryAccount, Unreleased};
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		system_parachains_test_utils::legacy_treasuries_drain_to_the_accumulation_account::<
+			Runtime,
+			Unreleased,
+		>(vec![LegacyTreasuryAccount::get(), LegacyRelayTreasuryAccount::get()])
+	});
+}
+
+#[test]
+fn fees_accumulate_and_tips_go_to_collators() {
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		system_parachains_test_utils::fees_accumulate_and_tips_go_to_collators::<
+			Runtime,
+			crate::DealWithFeesAccumulate,
+		>(crate::xcm_config::StakingPot::get())
+	});
+}
+
+#[test]
+fn xcm_execution_fees_go_to_the_accumulation_account() {
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		system_parachains_test_utils::xcm_execution_fees_go_to_the_accumulation_account::<
+			Runtime,
+			crate::xcm_config::XcmConfig,
+		>(crate::xcm_config::DotRelayLocation::get())
+	});
 }
 
 #[test]
