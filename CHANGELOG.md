@@ -16,15 +16,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - People Polkadot: add `indiv-pallet-honour` (index 71), a baseline reputation system ([#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)). A proven person directs up to 256 points at arbitrary subjects, each honourable (+1) or dishonourable (-1), and can redirect or clear a point later. A vote is a general transaction of the transaction extension pipeline version 2, which now also carries the `HonourAuth` origin modifier: it turns a ring proof of personhood into the voter origin. Honour transactions pay no fee. Each use of a point freezes it for 48 hours instead, and a transaction stays valid for 5 minutes after the time it specifies.
 - People Polkadot: the game's per-player statement allowance defaults to 24 KiB and 24 statements. Root or the Technical Maintenance voice can change it through `statement_storage::PlayerStatementLimit`; existing grants are updated during player processing ([#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)).
 - Asset Hub, People and Bulletin Polkadot: a validator's operator can manage its collator session keys through a `StakingOperator` proxy. On Asset Hub the existing `StakingOperator` proxy type can now also call `session.set_keys` and `session.purge_keys`, next to validate, chill, kick and the relay chain keys. People gets new `Staking` and `StakingOperator` proxy types. `StakingOperator` can call `session.set_keys` and `session.purge_keys`, also in `utility.batch`, `batch_all` and `force_batch`. `Staking` can do the same and add or remove `StakingOperator` proxies. Bulletin gets `pallet-proxy` with the proxy types `Any`, `Staking` and `StakingOperator`, with the same filters as People ([#1415](https://github.com/polkadot-fellows/runtimes/pull/1415)).
+- Asset Hub Polkadot and Kusama: `AhOps::remove_empty_holds` lets anyone remove empty `Balances::Holds` entries ([polkadot-fellows/runtimes#1424](https://github.com/polkadot-fellows/runtimes/pull/1424)).
+
 ### Changed
 
 - People Polkadot: the accounts API and notification statement allowances are dynamic parameters that Root or the Technical Maintenance voice can change. Both keep their current values, so the migration records the allowance existing entries were granted ([#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)).
 - People Polkadot: a multi-block migration records in every `indiv-pallet-resources` consumer the personhood statement allowance it was granted, so a later change of the person statement limits revokes the right amount ([individuality-community#207](https://github.com/paritytech/individuality-community/pull/207), [#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)).
 - Asset Hub Polkadot: the dotNS gateway keeps its limits on contract call weight, signature validity and future clock skew in its own storage, where `DotnsGateway::set_limits` moves them between fixed bounds ([individuality-community#253](https://github.com/paritytech/individuality-community/pull/253), [#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)). They start at the values of the `DotnsMaxContractCallWeight`, `DotnsMaxValiditySeconds` and `DotnsMaxFutureSkewSeconds` dynamic parameters, which are removed. The pallet also gains a maintainer account, which calls allow-listed dotNS contract functions through `DotnsGateway::call_as_maintainer`. `Root`, `WhitelistedCaller` and `TechnicalMaintenance` set the limits and call as the maintainer, as they set the removed parameters before. Only `Root` manages the allow-list.
-
-### Changed
-
 - Bulletin Polkadot: switch to slot-based authoring. **Every Bulletin collator must run with `--authoring slot-based` before this upgrade is enacted**: the default lookahead collator stops producing blocks after the upgrade. The runtime sets `RelayParentOffset` to 1, and `UNINCLUDED_SEGMENT_CAPACITY` changes from 3 to 4 for the extra unincluded block ([#1408](https://github.com/polkadot-fellows/runtimes/pull/1408)).
+- Polkadot Relay: XCM delivery fees, slashes and staking reward remainders go to the DAP on Asset Hub. 80% of transaction and XCM execution fees go to the DAP and the rest to the block author; XCM execution fees used to go 100% to the block author ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+- Polkadot Bridge Hub, Bulletin, Collectives, Coretime and People: transaction, XCM and Snowbridge fees go to the DAP; tips stay with the collators ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+- Polkadot Relay and system chains: migrations drain the legacy treasury accounts to the DAP ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+
+### Removed
+
+- Polkadot system chains: remove the unused treasury accounts and `RelayTreasuryLocation` matchers ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
 
 ## [2.7.2] 10.12.2026
 
