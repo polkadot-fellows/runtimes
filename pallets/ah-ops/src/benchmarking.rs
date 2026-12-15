@@ -82,6 +82,27 @@ pub mod benchmarks {
 		assert_eq!(RcCrowdloanReserve::<T>::get((block, para_id, &sender)), None);
 	}
 
+	#[benchmark]
+	fn remove_empty_holds(n: Linear<0, 1000>) {
+		let caller: T::AccountId = whitelisted_caller();
+		let who: Vec<T::AccountId> = (0..n).map(|i| account("empty", i, 0)).collect();
+		for account in &who {
+			pallet_balances::Holds::<T>::set(account, Default::default());
+		}
+
+		#[extrinsic_call]
+		_(RawOrigin::Signed(caller), who.clone());
+
+		for account in &who {
+			assert!(!pallet_balances::Holds::<T>::contains_key(account));
+		}
+		if n > 0 {
+			frame_system::Pallet::<T>::assert_last_event(
+				<T as Config>::RuntimeEvent::from(Event::EmptyHoldsRemoved { removed: n }).into(),
+			);
+		}
+	}
+
 	#[cfg(feature = "std")]
 	pub fn test_unreserve_lease_deposit<T: Config>() {
 		_unreserve_lease_deposit::<T>(true)
