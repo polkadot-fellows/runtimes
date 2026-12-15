@@ -21,6 +21,7 @@ frame-system = { workspace = true, default-features = true }
 pallet-balances = { workspace = true, default-features = true }
 pallet-asset-conversion = { workspace = true, default-features = true }
 pallet-assets = { workspace = true, default-features = true }
+pallet-kill-switch = { workspace = true, default-features = true }
 pallet-message-queue = { workspace = true, default-features = true }
 pallet-whitelist = { workspace = true, default-features = true }
 
@@ -47,6 +48,7 @@ bp-bridge-hub-polkadot = { workspace = true, default-features = true }
 bridge-hub-common = { workspace = true, default-features = true }
 bp-asset-hub-polkadot = { workspace = true, default-features = true }
 bridge-hub-polkadot-runtime = { workspace = true }
+asset-hub-kusama-runtime = { workspace = true }
 asset-hub-polkadot-runtime = { workspace = true }
 collectives-polkadot-runtime = { workspace = true }
 integration-tests-helpers = { workspace = true }
@@ -70,6 +72,7 @@ snowbridge-pallet-system-v2 = { workspace = true }
 
 [features]
 runtime-benchmarks = [
+	"asset-hub-kusama-runtime/runtime-benchmarks",
 	"asset-hub-polkadot-runtime/runtime-benchmarks",
 	"bp-asset-hub-polkadot/runtime-benchmarks",
 	"bp-bridge-hub-polkadot/runtime-benchmarks",
@@ -88,6 +91,7 @@ runtime-benchmarks = [
 	"pallet-balances/runtime-benchmarks",
 	"pallet-bridge-messages/runtime-benchmarks",
 	"pallet-bridge-relayers/runtime-benchmarks",
+	"pallet-kill-switch/runtime-benchmarks",
 	"pallet-message-queue/runtime-benchmarks",
 	"pallet-whitelist/runtime-benchmarks",
 	"pallet-xcm/runtime-benchmarks",
