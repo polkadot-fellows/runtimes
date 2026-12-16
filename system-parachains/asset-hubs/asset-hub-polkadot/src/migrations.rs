@@ -57,7 +57,10 @@ pub type RemoveChildBountyCount = frame_support::migrations::RemoveStorage<
 
 const LOG_TARGET: &str = "runtime::validator-collators";
 
-/// Collation points per authored block on each collating chain.
+/// Collation points per authored block on each collating chain, sized as a share of all era
+/// points. Asset Hub and People get 21% and 19% once all 320 validators collate, and keep these
+/// values at every cap. Bulletin makes 6 s blocks, a third of Asset Hub's, and is set per cap for
+/// 17%: at cap 20 each drawn validator authors about 14,400 / (20 + 8) = 514 blocks per era.
 pub const INITIAL_COLLATION_POINTS: [(u32, u32); 3] = [
 	(polkadot_runtime_constants::system_parachain::ASSET_HUB_ID, 490),
 	(polkadot_runtime_constants::system_parachain::PEOPLE_ID, 440),
