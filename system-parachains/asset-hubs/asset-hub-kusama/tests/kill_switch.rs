@@ -498,7 +498,9 @@ fn groups_encode_like_on_asset_hub_polkadot() {
 
 /// Whether tx-pause has `pallet::call` paused.
 fn tx_paused(pallet: &str, call: &str) -> bool {
-	let Target::Call(name) = single_call(pallet, call) else { unreachable!() };
+	let Target::Call(name) = single_call(pallet, call) else {
+		unreachable!("single_call always builds a Target::Call")
+	};
 	pallet_tx_pause::PausedCalls::<Runtime>::contains_key(name)
 }
 

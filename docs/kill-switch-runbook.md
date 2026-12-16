@@ -173,7 +173,8 @@ something, it should lift the group and its single calls together in one batch.
 ## Asset Hub Kusama
 
 Asset Hub Kusama has the same kill switch, with the same levels, limits and cooldown. The rest of
-this runbook applies to it too. What's different is where the origins come from.
+this runbook applies to it too, except where this section says otherwise. What's different is
+where the origins come from.
 
 | Level | Who                                                                 | Pauses for   | Can lift      |
 | ----- | ------------------------------------------------------------------- | ------------ | ------------- |
@@ -197,6 +198,12 @@ which takes unsigned transactions, and `RemoteProxyRelayChain`, which is a proxy
 tracks can pause a single call only if it's in one of the groups. Any other call takes the
 Fellowship or Root.
 
+A `Staking` pause costs more on Kusama. Its eras are 6 hours, not a day: unbonding takes 28 eras,
+7 days, and rewards stay claimable for 84 eras, 21 days. The `Staking` note above counts an era
+as a day. On Kusama a pause of N days loses the unclaimed rewards of every era that was older
+than 84 − 4N eras when it started, so a Fellowship pause of 7 days can cost 28 eras of rewards.
+Keep a `Staking` pause on Kusama as short as possible.
+
 - **One proposal per chain.** A pause on one Asset Hub doesn't touch the other. A bot that sees an
   incident on Kusama opens its own referendum with the Kusama message, and pauses, cooldowns and
   `clear_cooldown` are kept on each chain separately.
@@ -206,7 +213,10 @@ Fellowship or Root.
   queue may still land later, and then it pauses for its full limit from that moment. Until the
   bridge is back, only the Fellowship level and Root can act on Kusama. The Kusama Fellowship can
   pause and lift without the bridge. The Polkadot Fellowship can't, it reaches Kusama over the
-  bridge too.
+  bridge too. The Kusama Fellowship can also renew the Polkadot Fellowship's pause, since both
+  are the same level. Its votes have taken up to six days, so if a pause has to outlast its seven
+  days, start the renewal vote on day one, not day five, and prepare a Root pause through Kusama
+  OpenGov in parallel in case the renewal doesn't make it in time.
 - **Bridge incidents.** If the incident is in the bridge itself, don't count on levels 1 to 3 or
   on the Polkadot Fellowship for Kusama. Go to the Kusama Fellowship or Root right away.
 - **Kusama Fellowship turnout.** As of December 2026 the Kusama Fellowship has 17 members of rank
