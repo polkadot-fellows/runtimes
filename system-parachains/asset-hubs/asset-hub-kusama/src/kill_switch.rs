@@ -21,9 +21,9 @@
 //!
 //! | Level | Origin | Pauses for |
 //! | --- | --- | --- |
-//! | 1 | the Polkadot Fellowship's bots, over the bridge | `BotPauseDuration`, 1 hour |
-//! | 2 | Polkadot Fellowship fast track, about 15% of rank 3+, over the bridge | `FastPauseDuration`, 12 hours |
-//! | 3 | Polkadot Fellowship fast track, about 45% of rank 3+, over the bridge | `WidePauseDuration`, 2 days |
+//! | 1 | the Polkadot Fellowship's bots track, over the bridge | `BotPauseDuration`, 1 hour |
+//! | 2 | the Polkadot Fellowship's responders track, about 15% of rank 3+, over the bridge | `FastPauseDuration`, 12 hours |
+//! | 3 | the Polkadot Fellowship's confirm track, about 45% of rank 3+, over the bridge | `WidePauseDuration`, 2 days |
 //! | 4 | the Kusama Fellowship's voice, or the Polkadot Fellowship's over the bridge | `FellowshipPauseDuration`, 7 days |
 //! | 255 | Root | until it's lifted |
 //!
@@ -36,10 +36,11 @@
 //! week. When a pause runs out, levels up to the highest it reached can't pause the same target
 //! again for `Cooldown`, 7 days. When a pause is lifted, the levels below whoever lifted it can't
 //! either. A single call counts the cooldowns of the groups it's in, so a group on cooldown can't
-//! be paused call by call.
+//! be paused call by call. The tracks can pause a single call only if it's in a group, so they
+//! can't block the admin calls other governance tracks need to respond.
 //!
-//! The Fellowship's voice and Root can lift a pause up to their level. The bots and the fast
-//! tracks can't lift anything. Nothing but the kill switch can pause or unpause through tx-pause.
+//! The Fellowship's voice and Root can lift a pause up to their level. The tracks can't lift
+//! anything. Nothing but the kill switch can pause or unpause through tx-pause.
 
 use super::*;
 use crate::xcm_config::KillSwitchTracks;
@@ -47,19 +48,19 @@ use frame_support::traits::{
 	Contains, EnsureOrigin, EnsureOriginWithArg, GetCallMetadata, NeverEnsureOrigin,
 	PalletInfoAccess,
 };
-use pallet_kill_switch::{Level, PauseFor, PauseRight, Target};
+use pallet_kill_switch::{Level, PauseFor, PauseGroups, PauseRight, Target};
 use pallet_tx_pause::RuntimeCallNameOf;
 
-/// The Polkadot Fellowship's bots.
+/// The Polkadot Fellowship's bots track.
 pub const BOT_LEVEL: Level = 1;
-/// The Polkadot Fellowship's first fast track.
-pub const FAST_LEVEL: Level = 2;
-/// The Polkadot Fellowship's second fast track.
-pub const WIDE_LEVEL: Level = 3;
+/// The Polkadot Fellowship's responders track.
+pub const RESPONDERS_LEVEL: Level = 2;
+/// The Polkadot Fellowship's confirm track.
+pub const CONFIRM_LEVEL: Level = 3;
 /// The levels that come from [`KillSwitchTracks`] on Polkadot Collectives, as their
 /// `GeneralIndex`. The same as on Asset Hub Polkadot, so one track speaks for the same level on
 /// both Asset Hubs.
-pub const TRACK_LEVELS: [Level; 3] = [BOT_LEVEL, FAST_LEVEL, WIDE_LEVEL];
+pub const TRACK_LEVELS: [Level; 3] = [BOT_LEVEL, RESPONDERS_LEVEL, CONFIRM_LEVEL];
 /// The Fellowship's voice, Kusama's or Polkadot's.
 pub const FELLOWSHIP_LEVEL: Level = 4;
 /// Root.
@@ -269,7 +270,7 @@ impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameO
 
 	fn try_origin(
 		o: RuntimeOrigin,
-		_: &Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>,
+		target: &Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>,
 	) -> Result<Self::Success, RuntimeOrigin> {
 		use dynamic_params::kill_switch::*;
 
@@ -288,12 +289,20 @@ impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameO
 				// longer than a week.
 				(FELLOWSHIP_LEVEL, FellowshipPauseDuration::get(), true)
 			} else {
+				// The tracks can pause a call on its own too, but only one that's in a group.
+				// Anything else, like the admin calls other governance tracks need to respond,
+				// takes the Fellowship or Root.
+				if let Target::Call(call) = target {
+					if <KillSwitchGroups as PauseGroups<_, _>>::groups_of(call).is_empty() {
+						return Err(o);
+					}
+				}
 				let location =
 					<EnsureXcm<KillSwitchTracks> as EnsureOrigin<_>>::try_origin(o.clone())?;
 				let Some(level) = KillSwitchTracks::level(&location) else { return Err(o) };
 				let duration = match level {
 					BOT_LEVEL => BotPauseDuration::get(),
-					FAST_LEVEL => FastPauseDuration::get(),
+					RESPONDERS_LEVEL => FastPauseDuration::get(),
 					// `level` only gives back one of `TRACK_LEVELS`.
 					_ => WidePauseDuration::get(),
 				};
@@ -425,7 +434,6 @@ impl pallet_kill_switch::Config for Runtime {
 mod tests {
 	use super::*;
 	use frame_support::traits::GetCallMetadata;
-	use pallet_kill_switch::PauseGroups;
 
 	#[test]
 	fn every_group_call_exists() {

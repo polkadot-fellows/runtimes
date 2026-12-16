@@ -177,23 +177,25 @@ this runbook applies to it too. What's different is where the origins come from.
 
 | Level | Who                                                                 | Pauses for   | Can lift      |
 | ----- | ------------------------------------------------------------------- | ------------ | ------------- |
-| 1     | the Polkadot Fellowship's bots on Polkadot Collectives, over the bridge | 1 hour   | no            |
-| 2     | Polkadot Fellowship fast track, about 15% of rank 3+, over the bridge | 12 hours   | no            |
-| 3     | Polkadot Fellowship fast track, about 45% of rank 3+, over the bridge | 2 days     | no            |
+| 1     | the Polkadot Fellowship's bots track, over the bridge               | 1 hour       | no            |
+| 2     | the Polkadot Fellowship's responders track, about 15% of rank 3+, over the bridge | 12 hours | no  |
+| 3     | the Polkadot Fellowship's confirm track, about 45% of rank 3+, over the bridge | 2 days | no     |
 | 4     | the Kusama Fellowship (its voice from the Kusama relay chain), or the Polkadot Fellowship over the bridge | 7 days | up to level 4 |
 | 255   | Root, Kusama OpenGov on Asset Hub Kusama                            | until lifted | anything      |
 
-There are no kill switch tracks on Kusama itself. The bots and the fast tracks are the same tracks
-as for Asset Hub Polkadot. Their message goes from Collectives to Asset Hub Polkadot, which forwards
-it over the bridge with its origin kept (`InitiateTransfer` with `preserve_origin`), and Asset Hub
-Kusama dispatches `pause` as that track.
+There are no kill switch tracks on Kusama itself. The bots, responders and confirm tracks are the
+Polkadot Fellowship's tracks on Collectives, the same as for Asset Hub Polkadot. Their message goes
+from Collectives to Asset Hub Polkadot, which forwards it over the bridge with its origin kept
+(`InitiateTransfer` with `preserve_origin`), and Asset Hub Kusama dispatches `pause` as that track.
 
 The groups are `Swaps`, `AssetTransfers`, `XcmTransfers` and `Staking`, as on Asset Hub Polkadot.
 Kusama has no PSM and no Snowbridge tips, so there's no `PsmMint` or `PsmRedeem`, and `Swaps` is
 just the pools and `execute`. A group encodes the same on both Asset Hubs. The calls that can never
 be paused are in `never_pausable_pallets()` in
 `system-parachains/asset-hubs/asset-hub-kusama/src/kill_switch.rs`. They also include `Claims`,
-which takes unsigned transactions, and `RemoteProxyRelayChain`, which is a proxy wrapper.
+which takes unsigned transactions, and `RemoteProxyRelayChain`, which is a proxy wrapper. The
+tracks can pause a single call only if it's in one of the groups. Any other call takes the
+Fellowship or Root.
 
 - **One proposal per chain.** A pause on one Asset Hub doesn't touch the other. A bot that sees an
   incident on Kusama opens its own referendum with the Kusama message, and pauses, cooldowns and

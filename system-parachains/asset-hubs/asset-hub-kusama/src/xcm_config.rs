@@ -258,8 +258,8 @@ impl Contains<Location> for ParentOrParentsPlurality {
 	}
 }
 
-/// The Polkadot Fellowship's kill switch tracks on Polkadot Collectives, over the bridge: its bots
-/// and its fast tracks. The `GeneralIndex` is the track's level in the kill switch, see
+/// The Polkadot Fellowship's kill switch tracks on Polkadot Collectives, over the bridge: bots,
+/// responders and confirm. The `GeneralIndex` is the track's level in the kill switch, see
 /// [`crate::kill_switch`].
 pub struct KillSwitchTracks;
 impl KillSwitchTracks {
