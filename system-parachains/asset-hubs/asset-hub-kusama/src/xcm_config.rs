@@ -50,7 +50,9 @@ use parachains_common::xcm_config::{
 use polkadot_parachain_primitives::primitives::Sibling;
 use snowbridge_inbound_queue_primitives::EthereumLocationsConverterFor;
 use sp_runtime::traits::TryConvertInto;
-use system_parachains_constants::kusama::fellowship::{BridgedKillSwitchTracks, IsFellowshipVoice};
+use system_parachains_constants::kusama::fellowship::{
+	IsFellowshipVoice, KillSwitchTrackLocations,
+};
 use xcm::latest::prelude::*;
 use xcm_builder::{
 	AccountId32Aliases, AliasChildLocation, AliasOriginRootUsingFilter,
@@ -258,14 +260,15 @@ impl Contains<Location> for ParentOrParentsPlurality {
 	}
 }
 
-/// The Polkadot Fellowship's kill switch tracks on Polkadot Collectives, over the bridge: bots,
-/// responders and confirm. The `GeneralIndex` is the track's level in the kill switch, see
+/// The kill switch tracks: the Kusama Fellowship's on the relay chain, and the Polkadot
+/// Fellowship's on Polkadot Collectives over the bridge. Their bots, responders and confirm
+/// tracks. The `GeneralIndex` is the track's level in the kill switch, see
 /// [`crate::kill_switch`].
 pub struct KillSwitchTracks;
 impl KillSwitchTracks {
 	/// The kill switch level `location` speaks for, if it's one of the tracks.
 	pub fn level(location: &Location) -> Option<pallet_kill_switch::Level> {
-		let index = BridgedKillSwitchTracks::index(location)?;
+		let index = KillSwitchTrackLocations::index(location)?;
 		crate::kill_switch::TRACK_LEVELS
 			.into_iter()
 			.find(|track| u128::from(*track) == index)

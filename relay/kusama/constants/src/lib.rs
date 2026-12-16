@@ -194,6 +194,11 @@ pub mod proxy {
 		Spokesperson,
 		#[codec(index = 10)]
 		ParaRegistration,
+		/// Can only vote on, open and place the decision deposit for Fellowship referenda of one
+		/// track. Meant for the kill switch bots: a Fellow points one at their bot, so a leaked
+		/// bot key can only act on that track, with that Fellow's vote and deposits.
+		#[codec(index = 11)]
+		Track(u16),
 	}
 
 	/// Remote proxy interface that uses the relay chain as remote location.
@@ -281,7 +286,24 @@ pub mod xcm {
 	pub mod body {
 		// The body corresponding to the Kusama OpenGov FellowshipAdmin Origin.
 		pub const FELLOWSHIP_ADMIN_INDEX: u32 = 1;
+		/// The Kusama Fellowship's kill switch tracks on the relay chain, below the full
+		/// Fellowship. Used with `Plurality { id: BodyId::Index(..), part: BodyPart::Voice }`,
+		/// followed by `GeneralIndex(level)`. The same index as Polkadot's kill switch body.
+		pub const KILL_SWITCH_INDEX: u32 = 4;
 	}
+}
+
+/// The kill switch on Asset Hub Kusama. The Kusama Fellowship's tracks on the relay chain send
+/// from `[Plurality { id: BodyId::Index(xcm::body::KILL_SWITCH_INDEX), part: Voice },
+/// GeneralIndex(level)]`, with one of these levels. They're the same as Polkadot's, so a track of
+/// either Fellowship pauses at the same level on Asset Hub Kusama.
+pub mod kill_switch {
+	/// The Fellowship's bots.
+	pub const BOT_LEVEL: u8 = 1;
+	/// The Fellowship's responders: the first humans, about 15% of rank 3+.
+	pub const RESPONDERS_LEVEL: u8 = 2;
+	/// The Fellowship's confirm track, about 45% of rank 3+.
+	pub const CONFIRM_LEVEL: u8 = 3;
 }
 
 #[cfg(test)]

@@ -18,21 +18,25 @@
 
 use super::{
 	parachains_origin, AccountId, AccumulateForward, AllPalletsWithSystem, Balances, Dmp, Fellows,
-	GeneralAdmin, ParaId, Runtime, RuntimeCall, RuntimeEvent, RuntimeOrigin, StakingAdmin,
-	TransactionByteFee, Treasury, WeightToFee, XcmPallet,
+	GeneralAdmin, KillSwitchBots, KillSwitchConfirm, KillSwitchResponders, ParaId, Runtime,
+	RuntimeCall, RuntimeEvent, RuntimeOrigin, StakingAdmin, TransactionByteFee, Treasury,
+	WeightToFee, XcmPallet,
 };
 use frame_support::{
 	parameter_types,
-	traits::{Contains, Disabled, Equals, Everything, Nothing},
+	traits::{Contains, Disabled, EnsureOrigin, Equals, Everything, Nothing},
 };
 use frame_system::EnsureRoot;
-use kusama_runtime_constants::{currency::CENTS, system_parachain::*};
+use kusama_runtime_constants::{
+	currency::CENTS, system_parachain::*, xcm::body::KILL_SWITCH_INDEX,
+};
 use pallet_xcm::XcmPassthrough;
 use polkadot_runtime_common::{
 	xcm_sender::{ChildParachainRouter, ExponentialPrice},
 	ToAuthor,
 };
 use sp_core::ConstU32;
+use sp_runtime::traits::TryConvert;
 use xcm::latest::prelude::*;
 use xcm_builder::{
 	AccountId32Aliases, AliasChildLocation, AllowExplicitUnpaidExecutionFrom,
@@ -166,10 +170,12 @@ impl Contains<Location> for OnlyParachains {
 	}
 }
 
+/// Matches local pluralities and indices inside those pluralities, like the kill switch tracks'
+/// levels.
 pub struct LocalPlurality;
 impl Contains<Location> for LocalPlurality {
 	fn contains(loc: &Location) -> bool {
-		matches!(loc.unpack(), (0, [Plurality { .. }]))
+		matches!(loc.unpack(), (0, [Plurality { .. }]) | (0, [Plurality { .. }, GeneralIndex(_)]))
 	}
 }
 
@@ -296,6 +302,26 @@ pub type FellowsToPlurality = OriginToPluralityVoice<RuntimeOrigin, Fellows, Fel
 pub type GeneralAdminToPlurality =
 	OriginToPluralityVoice<RuntimeOrigin, GeneralAdmin, GeneralAdminBodyId>;
 
+/// Converts the kill switch track origins to the `Location` they pause from on Asset Hub Kusama:
+/// `[Plurality { id: Index(KILL_SWITCH_INDEX), part: Voice }, GeneralIndex(level)]`, with the
+/// track's level.
+pub struct KillSwitchTracksToLocation;
+impl TryConvert<RuntimeOrigin, Location> for KillSwitchTracksToLocation {
+	fn try_convert(o: RuntimeOrigin) -> Result<Location, RuntimeOrigin> {
+		let level = KillSwitchBots::try_origin(o)
+			.or_else(KillSwitchResponders::try_origin)
+			.or_else(KillSwitchConfirm::try_origin)?;
+		Ok(Location {
+			parents: 0,
+			interior: [
+				Plurality { id: BodyId::Index(KILL_SWITCH_INDEX), part: BodyPart::Voice },
+				GeneralIndex(level.into()),
+			]
+			.into(),
+		})
+	}
+}
+
 /// Type to convert a pallet `Origin` type value into a `Location` value which represents an
 /// interior location of this chain for a destination chain.
 pub type LocalPalletOrSignedOriginToLocation = (
@@ -305,6 +331,8 @@ pub type LocalPalletOrSignedOriginToLocation = (
 	StakingAdminToPlurality,
 	// Fellows origin to be used in XCM as a corresponding Plurality `Location` value.
 	FellowsToPlurality,
+	// The kill switch tracks, to pause on Asset Hub Kusama.
+	KillSwitchTracksToLocation,
 	// And a usual Signed origin to be used in XCM as a corresponding `AccountId32`.
 	SignedToAccountId32<RuntimeOrigin, AccountId, ThisNetwork>,
 );

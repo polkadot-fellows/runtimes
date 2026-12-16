@@ -174,18 +174,34 @@ something, it should lift the group and its single calls together in one batch.
 Asset Hub Kusama has the same kill switch, with the same levels, limits and cooldown. The rest of
 this runbook applies to it too. What's different is where the origins come from.
 
-| Level | Who                                                                 | Pauses for   | Can lift      |
-| ----- | ------------------------------------------------------------------- | ------------ | ------------- |
-| 1     | the Polkadot Fellowship's bots track, over the bridge               | 1 hour       | no            |
-| 2     | the Polkadot Fellowship's responders track, about 15% of rank 3+, over the bridge | 12 hours | no  |
-| 3     | the Polkadot Fellowship's confirm track, about 45% of rank 3+, over the bridge | 2 days | no     |
-| 4     | the Kusama Fellowship (its voice from the Kusama relay chain), or the Polkadot Fellowship over the bridge | 7 days | up to level 4 |
-| 255   | Root, Kusama OpenGov on Asset Hub Kusama                            | until lifted | anything      |
+Every level up to the Fellowship has two sources: the Kusama Fellowship on the Kusama relay chain,
+and the Polkadot Fellowship on Polkadot Collectives, over the bridge. Both speak for the same level.
 
-There are no kill switch tracks on Kusama itself. The bots, responders and confirm tracks are the
-Polkadot Fellowship's tracks on Collectives, the same as for Asset Hub Polkadot. Their message goes
+| Level | Who                                                              | Pauses for   | Can lift      |
+| ----- | ---------------------------------------------------------------- | ------------ | ------------- |
+| 1     | the bots track of either Fellowship                              | 1 hour       | no            |
+| 2     | the responders track of either Fellowship, about 15% of rank 3+  | 12 hours     | no            |
+| 3     | the confirm track of either Fellowship, about 45% of rank 3+     | 2 days       | no            |
+| 4     | the voice of either Fellowship                                   | 7 days       | up to level 4 |
+| 255   | Root, Kusama OpenGov on Asset Hub Kusama                         | until lifted | anything      |
+
+The Kusama Fellowship's tracks are on the Kusama relay chain, with the same IDs (41, 42, 43),
+thresholds and limits as the Polkadot Fellowship's on Collectives. Only rank 3+ can open referenda
+on them, as on Collectives. Its referendum sends `pause` to
+Asset Hub Kusama from `[Plurality { id: Index(4), part: Voice }, GeneralIndex(level)]`, the same
+body index as on Polkadot. A Fellow points their bot at the bots track with a `Track(41)` proxy on
+the relay chain, which can only open, vote on and place the decision deposit for referenda on that
+track.
+
+The Polkadot Fellowship's tracks are the same ones as for Asset Hub Polkadot. Their message goes
 from Collectives to Asset Hub Polkadot, which forwards it over the bridge with its origin kept
 (`InitiateTransfer` with `preserve_origin`), and Asset Hub Kusama dispatches `pause` as that track.
+
+**First come, first served.** Whichever Fellowship's referendum lands first pauses. The other
+one's at the same level then fails with `AlreadyPaused`, which is fine: the target is paused. A
+higher level from either Fellowship raises it. Levels and cooldowns are per target, not per
+Fellowship: when a Kusama bot pause runs out, the Polkadot bots can't pause that target on Kusama
+for 7 days either.
 
 The groups are `Swaps`, `AssetTransfers`, `XcmTransfers` and `Staking`, as on Asset Hub Polkadot.
 Kusama has no PSM and no Snowbridge tips, so there's no `PsmMint` or `PsmRedeem`, and `Swaps` is
@@ -201,17 +217,22 @@ Fellowship or Root.
   `clear_cooldown` are kept on each chain separately.
 - **The bridge adds delay.** A pause on Kusama lands a bit after the track's referendum is enacted,
   and its limit counts from when it lands.
-- **When the bridge is down,** levels 1 to 3 can't reach Kusama. A message stuck in the bridge
-  queue may still land later, and then it pauses for its full limit from that moment. Until the
-  bridge is back, only the Fellowship level and Root can act on Kusama. The Kusama Fellowship can
-  pause and lift without the bridge. The Polkadot Fellowship can't, it reaches Kusama over the
-  bridge too.
-- **Bridge incidents.** If the incident is in the bridge itself, don't count on levels 1 to 3 or
-  on the Polkadot Fellowship for Kusama. Go to the Kusama Fellowship or Root right away.
-- **Kusama Fellowship turnout.** As of December 2026 the Kusama Fellowship has 17 members of rank
-  3+. Few of them vote, and its recent whitelists took two to six days. Until its members line up
-  with the Polkadot Fellowship's, expect the local path to be slow, and use it when the bridge
-  can't be used.
+- **When the bridge is down,** only the Kusama Fellowship's tracks and voice and Root can act on
+  Kusama. The Polkadot Fellowship's tracks and voice reach Kusama over the bridge. A message stuck
+  in the bridge queue may still land later, and then it pauses for its full limit from that moment,
+  or fails as already paused if a Kusama track got there first.
+- **Bridge incidents.** If the incident is in the bridge itself, don't count on the Polkadot
+  Fellowship for Kusama. Use the Kusama Fellowship's tracks, or Root.
+- **Who votes on the Kusama tracks.** As of December 2026 the Kusama Fellowship has 17 members of
+  rank 3+, so the bots track takes 5 of them, the responders 3 and the confirm track 8. Only 4
+  people are rank 3+ in both Fellowships, so the Kusama bots track needs Kusama Fellows running
+  bots of their own. Few Kusama Fellows vote: its recent whitelists took two to six days. Until its
+  members line up with the Polkadot Fellowship's, expect the Polkadot tracks to be first most of
+  the time, and the Kusama tracks to be the fallback when the bridge can't be used.
+- **Until AHM v2.** The Kusama Fellowship's tracks and voice live on the relay chain, and AHM v2
+  turns them off: from the start of Kusama's migration, the relay chain filters its Fellowship
+  referenda and XCM `send`. From then on, only the Polkadot Fellowship over the bridge and Root
+  can act on Kusama.
 - **Asset Hub Polkadot's own pauses.** Asset Hub Polkadot must keep forwarding the tracks'
   messages to Kusama. Any future pause of incoming or outgoing XCM on Asset Hub Polkadot has to let
   them through, or a pause there would cut Kusama off from the tracks.
@@ -241,7 +262,7 @@ that.
 These are targets, not guarantees. The 96 hours leaves about a day for a slower vote or a missing
 large voter.
 
-**On Asset Hub Kusama,** the first two commitments hold the same way: the same bots and tracks
-pause both Asset Hubs, so a pause on Kusama gets looked at within the hour and gets a Fellowship
-vote before the fast tracks run out. The 72 hour target for the fix doesn't apply. On Kusama the
-fix goes through Kusama's own governance, and the Fellowship gets it live as soon as it can.
+**On Asset Hub Kusama,** the first two commitments hold the same way, whichever Fellowship's track
+paused: a pause on Kusama gets looked at within the hour and gets a Fellowship vote before the fast
+tracks run out. The 72 hour target for the fix doesn't apply. On Kusama the fix goes through
+Kusama's own governance, and the Fellowship gets it live as soon as it can.
