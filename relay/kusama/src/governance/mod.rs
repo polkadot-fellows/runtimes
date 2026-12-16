@@ -26,12 +26,13 @@ use frame_system::EnsureRootWithSuccess;
 mod origins;
 pub use origins::{
 	pallet_custom_origins, AuctionAdmin, Fellows, FellowshipAdmin, FellowshipExperts,
-	FellowshipInitiates, FellowshipMasters, GeneralAdmin, LeaseAdmin, Origin, ReferendumCanceller,
-	ReferendumKiller, Spender, StakingAdmin, Treasurer, WhitelistedCaller,
+	FellowshipInitiates, FellowshipMasters, GeneralAdmin, KillSwitchBots, KillSwitchConfirm,
+	KillSwitchResponders, LeaseAdmin, Origin, ReferendumCanceller, ReferendumKiller, Spender,
+	StakingAdmin, Treasurer, WhitelistedCaller,
 };
 mod tracks;
 pub use tracks::TracksInfo;
-mod fellowship;
+pub mod fellowship;
 pub use fellowship::{FellowshipCollectiveInstance, FellowshipReferendaInstance};
 
 parameter_types! {

@@ -1507,6 +1507,7 @@ dependencies = [
  "pallet-assets",
  "pallet-balances",
  "pallet-collator-selection",
+ "pallet-kill-switch",
  "pallet-message-queue",
  "pallet-treasury",
  "pallet-utility",

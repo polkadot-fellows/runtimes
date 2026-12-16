@@ -19,6 +19,7 @@ mod claim_assets;
 mod exchange_asset;
 mod foreign_assets;
 mod hybrid_transfers;
+mod kill_switch;
 mod reserve_transfer;
 mod send;
 mod set_asset_claimer;

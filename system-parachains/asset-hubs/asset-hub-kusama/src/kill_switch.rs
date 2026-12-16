@@ -21,15 +21,18 @@
 //!
 //! | Level | Origin | Pauses for |
 //! | --- | --- | --- |
-//! | 1 | the Polkadot Fellowship's bots track, over the bridge | `BotPauseDuration`, 1 hour |
-//! | 2 | the Polkadot Fellowship's responders track, about 15% of rank 3+, over the bridge | `FastPauseDuration`, 12 hours |
-//! | 3 | the Polkadot Fellowship's confirm track, about 45% of rank 3+, over the bridge | `WidePauseDuration`, 2 days |
-//! | 4 | the Kusama Fellowship's voice, or the Polkadot Fellowship's over the bridge | `FellowshipPauseDuration`, 7 days |
+//! | 1 | the bots track | `BotPauseDuration`, 1 hour |
+//! | 2 | the responders track, about 15% of rank 3+ | `FastPauseDuration`, 12 hours |
+//! | 3 | the confirm track, about 45% of rank 3+ | `WidePauseDuration`, 2 days |
+//! | 4 | the Fellowship's voice | `FellowshipPauseDuration`, 7 days |
 //! | 255 | Root | until it's lifted |
 //!
-//! Levels 1 to 3 come from the tracks on Polkadot Collectives and depend on the bridge. Level 4
-//! takes the Kusama Fellowship too, so a pause and a lift still work locally when the bridge is
-//! down.
+//! Every level up to 4 has two sources: the Kusama Fellowship on the relay chain, and the
+//! Polkadot Fellowship on Polkadot Collectives over the bridge. Both speak for the same level, so
+//! whichever is first pauses, and the other one's pause at that level then fails as already
+//! paused. Levels and cooldowns are per target, not per source. The Kusama Fellowship's tracks
+//! keep the kill switch working when the bridge is down, until AHM v2 turns the relay chain's
+//! Fellowship off.
 //!
 //! A pause can only be raised by a higher level, so every step acts on a pause once. The
 //! Fellowship can also renew its own pause, to keep it going for a fix that takes longer than a
@@ -51,15 +54,10 @@ use frame_support::traits::{
 use pallet_kill_switch::{Level, PauseFor, PauseRight, Target};
 use pallet_tx_pause::RuntimeCallNameOf;
 
-/// The Polkadot Fellowship's bots track.
-pub const BOT_LEVEL: Level = 1;
-/// The Polkadot Fellowship's responders track.
-pub const RESPONDERS_LEVEL: Level = 2;
-/// The Polkadot Fellowship's confirm track.
-pub const CONFIRM_LEVEL: Level = 3;
-/// The levels that come from [`KillSwitchTracks`] on Polkadot Collectives, as their
-/// `GeneralIndex`. The same as on Asset Hub Polkadot, so one track speaks for the same level on
-/// both Asset Hubs.
+/// The levels of the Fellowship's tracks, shared with the relay chain. They're the same as
+/// Polkadot's, so a track pauses at the same level on both Asset Hubs.
+pub use kusama_runtime_constants::kill_switch::{BOT_LEVEL, CONFIRM_LEVEL, RESPONDERS_LEVEL};
+/// The levels that come from [`KillSwitchTracks`], as their `GeneralIndex`.
 pub const TRACK_LEVELS: [Level; 3] = [BOT_LEVEL, RESPONDERS_LEVEL, CONFIRM_LEVEL];
 /// The Fellowship's voice, Kusama's or Polkadot's.
 pub const FELLOWSHIP_LEVEL: Level = 4;

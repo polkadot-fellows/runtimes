@@ -36,7 +36,7 @@ use cumulus_primitives_core::relay_chain::AuthorityDiscoveryId;
 use frame_support::{
 	assert_noop, assert_ok,
 	traits::{Contains, Get, Hooks},
-	weights::WeightMeter,
+	weights::{Weight, WeightMeter},
 };
 use pallet_kill_switch::{Error, Level, Pauses, Target, TargetOf};
 use parachains_common::{AccountId, AuraId};
@@ -53,7 +53,7 @@ const BOB: [u8; 32] = [2u8; 32];
 /// Polkadot Collectives. Spelled out rather than taken from the constants, so a wrong constant
 /// fails here.
 const POLKADOT_COLLECTIVES: u32 = 1001;
-/// The Polkadot Fellowship's kill switch body, `KILL_SWITCH_INDEX` in the Polkadot constants.
+/// The kill switch body, `KILL_SWITCH_INDEX` in the Polkadot and the Kusama constants.
 const KILL_SWITCH_BODY: u32 = 4;
 
 type TestRuntimeHelper = RuntimeHelper<Runtime, AllPalletsWithoutSystem>;
@@ -126,8 +126,25 @@ fn track_location(level: u128) -> Location {
 	)
 }
 
+/// A kill switch track of the Polkadot Fellowship, over the bridge.
 fn track(level: Level) -> RuntimeOrigin {
 	pallet_xcm::Origin::Xcm(track_location(level.into())).into()
+}
+
+/// Where a kill switch track of the Kusama Fellowship on the relay chain sends from.
+fn kusama_track_location(level: u128) -> Location {
+	Location::new(
+		1,
+		[
+			Plurality { id: BodyId::Index(KILL_SWITCH_BODY), part: BodyPart::Voice },
+			GeneralIndex(level),
+		],
+	)
+}
+
+/// A kill switch track of the Kusama Fellowship.
+fn kusama_track(level: Level) -> RuntimeOrigin {
+	pallet_xcm::Origin::Xcm(kusama_track_location(level.into())).into()
 }
 
 /// The Kusama Fellowship's voice, from the relay chain.
@@ -284,18 +301,26 @@ fn the_kusama_fellowship_works_without_the_bridge() {
 fn tracks_can_pause_single_calls() {
 	test_ext().execute_with(|| {
 		// As targeted as possible: just the one call, out of a group.
-		assert_ok!(KillSwitch::pause(track(BOT_LEVEL), single_call("Assets", "transfer")));
+		assert_ok!(KillSwitch::pause(kusama_track(BOT_LEVEL), single_call("Assets", "transfer")));
 		assert!(is_filtered(asset_transfer()));
 		assert!(!is_filtered(balance_transfer()));
 
-		// Also a call that's in no group, so an incident outside the groups can be paused too.
-		for (level, (pallet, call)) in [
-			(BOT_LEVEL, ("Staking", "cancel_deferred_slash")),
-			(RESPONDERS_LEVEL, ("Treasury", "spend")),
-			(CONFIRM_LEVEL, ("Balances", "transfer_allow_death")),
+		// Also a call that's in no group, so an incident outside the groups can be paused too, by
+		// either Fellowship's tracks.
+		for (level, calls) in [
+			(BOT_LEVEL, [("Staking", "cancel_deferred_slash"), ("Recovery", "create_recovery")]),
+			(RESPONDERS_LEVEL, [("Treasury", "spend"), ("Society", "bid")]),
+			(CONFIRM_LEVEL, [("Balances", "transfer_allow_death"), ("Bounties", "propose_bounty")]),
 		] {
-			assert_ok!(KillSwitch::pause(track(level), single_call(pallet, call)));
-			assert_eq!(pause_of(single_call(pallet, call)).map(|(level, _)| level), Some(level));
+			for (origin, (pallet, call)) in
+				[track(level), kusama_track(level)].into_iter().zip(calls)
+			{
+				assert_ok!(KillSwitch::pause(origin, single_call(pallet, call)));
+				assert_eq!(
+					pause_of(single_call(pallet, call)).map(|(level, _)| level),
+					Some(level)
+				);
+			}
 		}
 
 		// But not a call whose group the Fellowship just lifted.
@@ -308,6 +333,56 @@ fn tracks_can_pause_single_calls() {
 			),
 			Error::<Runtime>::CoolingDown
 		);
+	});
+}
+
+#[test]
+fn whichever_fellowship_is_first_pauses() {
+	test_ext().execute_with(|| {
+		// The Kusama bots are first, the Polkadot bots then find it paused.
+		assert_ok!(KillSwitch::pause(kusama_track(BOT_LEVEL), transfers()));
+		let until = relay_block() + BotPauseDuration::get();
+		assert_eq!(pause_of(transfers()), Some((BOT_LEVEL, Some(until))));
+		assert_noop!(
+			KillSwitch::pause(track(BOT_LEVEL), transfers()),
+			Error::<Runtime>::AlreadyPaused
+		);
+
+		// Either Fellowship's responders raise it, and the other's then find it paused.
+		set_relay_block(10);
+		assert_ok!(KillSwitch::pause(track(RESPONDERS_LEVEL), transfers()));
+		assert_noop!(
+			KillSwitch::pause(kusama_track(RESPONDERS_LEVEL), transfers()),
+			Error::<Runtime>::AlreadyPaused
+		);
+		set_relay_block(20);
+		assert_ok!(KillSwitch::pause(kusama_track(CONFIRM_LEVEL), transfers()));
+		assert_eq!(
+			pause_of(transfers()),
+			Some((CONFIRM_LEVEL, Some(20 + WidePauseDuration::get())))
+		);
+
+		// A level cools down for both: it's the level, not who used it.
+		assert_ok!(KillSwitch::unpause(fellowship(), transfers()));
+		for level in TRACK_LEVELS {
+			for origin in [track(level), kusama_track(level)] {
+				assert_noop!(KillSwitch::pause(origin, transfers()), Error::<Runtime>::CoolingDown);
+			}
+		}
+	});
+}
+
+#[test]
+fn the_kusama_tracks_work_without_the_bridge() {
+	test_ext().execute_with(|| {
+		for (level, target) in TRACK_LEVELS.into_iter().zip([
+			group(KillSwitchGroup::Swaps),
+			group(KillSwitchGroup::XcmTransfers),
+			group(KillSwitchGroup::Staking),
+		]) {
+			assert_ok!(KillSwitch::pause(kusama_track(level), target.clone()));
+			assert_eq!(pause_of(target).map(|(l, _)| l), Some(level));
+		}
 	});
 }
 
@@ -326,7 +401,7 @@ fn only_the_fellowship_and_root_lift_pauses() {
 		assert_ok!(KillSwitch::unpause(fellowship(), transfers()));
 		assert!(!is_filtered(asset_transfer()));
 		// The bots and the fast tracks can't pause it again against that.
-		for level in TRACK_LEVELS {
+		for level in [BOT_LEVEL, RESPONDERS_LEVEL, CONFIRM_LEVEL] {
 			assert_noop!(
 				KillSwitch::pause(track(level), transfers()),
 				Error::<Runtime>::CoolingDown
@@ -370,27 +445,33 @@ fn a_pause_that_runs_out_cools_down() {
 }
 
 #[test]
-fn only_the_three_bridged_tracks_are_tracks() {
+fn only_the_three_tracks_of_each_fellowship_are_tracks() {
 	test_ext().execute_with(|| {
 		for level in TRACK_LEVELS {
 			assert_eq!(KillSwitchTracks::level(&track_location(level.into())), Some(level));
+			assert_eq!(KillSwitchTracks::level(&kusama_track_location(level.into())), Some(level));
 		}
 		// Not a level the tracks have.
 		for level in [0, 4, 255, 256] {
-			assert_eq!(KillSwitchTracks::level(&track_location(level)), None);
-			assert_noop!(
-				KillSwitch::pause(
-					pallet_xcm::Origin::Xcm(track_location(level)).into(),
-					transfers()
-				),
-				DispatchError::BadOrigin
-			);
+			for location in [track_location(level), kusama_track_location(level)] {
+				assert_eq!(KillSwitchTracks::level(&location), None);
+				assert_noop!(
+					KillSwitch::pause(pallet_xcm::Origin::Xcm(location).into(), transfers()),
+					DispatchError::BadOrigin
+				);
+			}
 		}
 		let body = Plurality { id: BodyId::Index(KILL_SWITCH_BODY), part: BodyPart::Voice };
-		// The same location but local: on Kusama, para 1001 isn't Polkadot Collectives.
+		// The Polkadot location but local: on Kusama, para 1001 isn't Polkadot Collectives.
 		let local = Location::new(1, [Parachain(POLKADOT_COLLECTIVES), body, GeneralIndex(1)]);
-		// The same body on the Kusama relay chain: the Kusama Fellowship has no tracks.
-		let kusama_relay = Location::new(1, [body, GeneralIndex(1)]);
+		// The Kusama tracks from anywhere but the relay chain, or another relay body.
+		let kusama_para = Location::new(1, [Parachain(1001), body, GeneralIndex(1)]);
+		let kusama_here = Location::new(0, [body, GeneralIndex(1)]);
+		let kusama_other_body = Location::new(
+			1,
+			[Plurality { id: BodyId::Index(1), part: BodyPart::Voice }, GeneralIndex(1)],
+		);
+		let kusama_no_level = Location::new(1, [body]);
 		// The same body on another Polkadot chain, on another network, or without a level.
 		let elsewhere = Location::new(
 			2,
@@ -409,7 +490,16 @@ fn only_the_three_bridged_tracks_are_tracks() {
 			2,
 			[GlobalConsensus(NetworkId::Polkadot), Parachain(POLKADOT_COLLECTIVES), body],
 		);
-		for location in [local, kusama_relay, elsewhere, other_network, no_level] {
+		for location in [
+			local,
+			elsewhere,
+			other_network,
+			no_level,
+			kusama_para,
+			kusama_here,
+			kusama_other_body,
+			kusama_no_level,
+		] {
 			assert!(!KillSwitchTracks::contains(&location), "{location:?}");
 			assert_noop!(
 				KillSwitch::pause(pallet_xcm::Origin::Xcm(location).into(), transfers()),
@@ -439,8 +529,10 @@ fn tracks_dont_pay_for_xcm() {
 	test_ext().execute_with(|| {
 		for level in TRACK_LEVELS {
 			assert!(WaivedLocations::contains(&track_location(level.into())));
+			assert!(WaivedLocations::contains(&kusama_track_location(level.into())));
 		}
 		assert!(!WaivedLocations::contains(&track_location(4)));
+		assert!(!WaivedLocations::contains(&kusama_track_location(4)));
 	});
 }
 
@@ -454,6 +546,61 @@ fn xcm_transact_respects_pauses() {
 
 		assert!(!SafeCallFilter::contains(&asset_transfer()));
 		assert!(SafeCallFilter::contains(&balance_transfer()));
+	});
+}
+
+/// Executes `pause(transfers())` as an XCM from `origin`, which first descends into `descend`.
+fn pause_by_xcm(origin: Location, descend: impl Into<Junctions>) -> Outcome {
+	use codec::Encode;
+	let pause =
+		RuntimeCall::KillSwitch(pallet_kill_switch::Call::pause { target: transfers() }).encode();
+	let message = Xcm::<RuntimeCall>(vec![
+		DescendOrigin(descend.into()),
+		UnpaidExecution { weight_limit: Unlimited, check_origin: None },
+		Transact { origin_kind: OriginKind::Xcm, call: pause.into(), fallback_max_weight: None },
+		ExpectTransactStatus(MaybeErrorCode::Success),
+	]);
+	let mut id = [0u8; 32];
+	xcm_executor::XcmExecutor::<XcmConfig>::prepare_and_execute(
+		origin,
+		message,
+		&mut id,
+		Weight::MAX,
+		Weight::zero(),
+	)
+}
+
+#[test]
+fn only_the_relay_chain_speaks_as_its_tracks() {
+	test_ext().execute_with(|| {
+		let track_junctions = |level: u128| {
+			[
+				Plurality { id: BodyId::Index(KILL_SWITCH_BODY), part: BodyPart::Voice },
+				GeneralIndex(level),
+			]
+		};
+		// Descending into a track from anywhere below the relay chain gives another location,
+		// which the barrier doesn't let in unpaid.
+		for origin in [
+			Location::new(1, [Parachain(2000)]),
+			Location::new(1, [Parachain(POLKADOT_COLLECTIVES)]),
+			Location::new(1, [AccountId32 { network: None, id: ALICE }]),
+			Location::new(2, [GlobalConsensus(NetworkId::Polkadot), Parachain(1000)]),
+		] {
+			let outcome = pause_by_xcm(origin.clone(), track_junctions(BOT_LEVEL.into()));
+			assert_eq!(
+				outcome.clone().ensure_complete().map_err(|e| e.error),
+				Err(XcmError::Barrier),
+				"{origin:?}: {outcome:?}"
+			);
+		}
+		assert_eq!(pause_of(transfers()), None);
+
+		// The relay chain itself does, which only its tracks' origins can make it do.
+		assert_ok!(
+			pause_by_xcm(Location::parent(), track_junctions(BOT_LEVEL.into())).ensure_complete()
+		);
+		assert_eq!(pause_of(transfers()).map(|(level, _)| level), Some(BOT_LEVEL));
 	});
 }
 

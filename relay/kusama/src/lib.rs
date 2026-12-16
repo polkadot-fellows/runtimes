@@ -156,8 +156,8 @@ pub mod xcm_config;
 // Governance configurations.
 pub mod governance;
 use governance::{
-	pallet_custom_origins, AuctionAdmin, Fellows, GeneralAdmin, LeaseAdmin, StakingAdmin,
-	Treasurer, TreasurySpender,
+	pallet_custom_origins, AuctionAdmin, Fellows, GeneralAdmin, KillSwitchBots, KillSwitchConfirm,
+	KillSwitchResponders, LeaseAdmin, StakingAdmin, Treasurer, TreasurySpender,
 };
 
 #[cfg(test)]
@@ -1344,6 +1344,23 @@ impl InstanceFilter<RuntimeCall> for TransparentProxyType {
 				RuntimeCall::System(frame_system::Call::remark { .. }) |
 					RuntimeCall::System(frame_system::Call::remark_with_event { .. })
 			),
+			ProxyType::Track(track) => match c {
+				RuntimeCall::FellowshipCollective(pallet_ranked_collective::Call::vote {
+					poll,
+					..
+				}) |
+				RuntimeCall::FellowshipReferenda(
+					pallet_referenda::Call::place_decision_deposit { index: poll },
+				) => fellowship_track_of(*poll) == Some(track),
+				RuntimeCall::FellowshipReferenda(pallet_referenda::Call::submit {
+					proposal_origin,
+					..
+				}) => {
+					use pallet_referenda::TracksInfo as _;
+					governance::fellowship::TracksInfo::track_for(proposal_origin) == Ok(track)
+				},
+				_ => false,
+			},
 			ProxyType::ParaRegistration => matches!(
 				c,
 				RuntimeCall::Registrar(paras_registrar::Call::reserve { .. }) |
@@ -1363,8 +1380,22 @@ impl InstanceFilter<RuntimeCall> for TransparentProxyType {
 			// `Auction` admits `Registrar::swap`; `NonTransfer` omits it on purpose.
 			(ProxyType::NonTransfer, ProxyType::Auction) => false,
 			(ProxyType::NonTransfer, _) => true,
+			// It allows every Fellowship referenda and voting call.
+			(ProxyType::Governance, ProxyType::Track(_)) => true,
 			_ => false,
 		}
+	}
+}
+
+/// The track of an ongoing Fellowship referendum.
+///
+/// Reads the referendum from storage. Proxy filters aren't metered, but it's one read and only
+/// `ProxyType::Track` proxies do it.
+fn fellowship_track_of(index: u32) -> Option<u16> {
+	use pallet_referenda::{ReferendumInfo, ReferendumInfoFor};
+	match ReferendumInfoFor::<Runtime, governance::FellowshipReferendaInstance>::get(index) {
+		Some(ReferendumInfo::Ongoing(status)) => Some(status.track),
+		_ => None,
 	}
 }
 
