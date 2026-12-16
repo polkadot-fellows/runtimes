@@ -1024,7 +1024,7 @@ impl pallet_session::Config for Runtime {
 	type ShouldEndSession = ValidatorCollators;
 	type NextSessionRotation = pallet_session::PeriodicSessions<Period, Offset>;
 	type SessionManager =
-		pallet_session::UnionSessionManager<CollatorSelection, ValidatorCollators>;
+		system_parachains_common::validator_collators::InterleavedSessionManager<Runtime>;
 	// Essentially just Aura, but let's be pedantic.
 	type SessionHandler = <SessionKeys as sp_runtime::traits::OpaqueKeys>::KeyTypeIdProviders;
 	type Keys = SessionKeys;

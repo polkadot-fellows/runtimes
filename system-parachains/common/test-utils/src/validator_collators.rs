@@ -46,10 +46,10 @@ use std::collections::BTreeSet;
 use xcm::{latest::prelude::*, VersionedXcm, MAX_XCM_DECODE_DEPTH};
 use xcm_executor::traits::ConvertLocation;
 
-/// A chain with two invulnerables, which have genesis keys, and `funded`, which can pay the key
-/// deposit.
+/// A chain with two invulnerables, which have genesis keys, and `funded`, which can each pay the
+/// key deposit.
 fn ext_with_two_invulnerables<Runtime>(
-	funded: &AccountIdOf<Runtime>,
+	funded: &[AccountIdOf<Runtime>],
 ) -> (TestExternalities, Vec<AccountIdOf<Runtime>>)
 where
 	Runtime:
@@ -62,7 +62,7 @@ where
 	let funds = <Runtime as pallet_session::Config>::KeyDeposit::get() + ed;
 
 	let mut ext = ExtBuilder::<Runtime>::default()
-		.with_balances(vec![(funded.clone(), funds)])
+		.with_balances(funded.iter().map(|who| (who.clone(), funds)).collect())
 		.with_collators(invulnerables.clone())
 		.with_safe_xcm_version(xcm::latest::VERSION)
 		// Genesis keys are not checked for ownership.
@@ -100,7 +100,8 @@ pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalle
 {
 	let with_keys: AccountIdOf<Runtime> = [2u8; 32].into();
 	let without_keys: AccountIdOf<Runtime> = [3u8; 32].into();
-	let (mut ext, invulnerables) = ext_with_two_invulnerables::<Runtime>(&with_keys);
+	let (mut ext, invulnerables) =
+		ext_with_two_invulnerables::<Runtime>(core::slice::from_ref(&with_keys));
 
 	ext.execute_with(|| {
 		let dispatch = |origin: RawOrigin<AccountIdOf<Runtime>>,
@@ -159,7 +160,7 @@ pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalle
 		));
 		next_two_blocks();
 
-		// THEN the validator with keys collates after the invulnerables
+		// THEN the validator with keys collates in the gap after the last invulnerable
 		assert_eq!(Session::<Runtime>::current_index(), session_before + 4);
 		let mut expected = collator_selection();
 		expected.push(with_keys.clone().into());
@@ -189,7 +190,8 @@ pub fn governance_stops_validator_collation<Runtime, AllPalletsWithoutSystem>(
 		OnInitialize<BlockNumberFor<Runtime>> + OnFinalize<BlockNumberFor<Runtime>>,
 {
 	let validator: AccountIdOf<Runtime> = [2u8; 32].into();
-	let (mut ext, invulnerables) = ext_with_two_invulnerables::<Runtime>(&validator);
+	let (mut ext, invulnerables) =
+		ext_with_two_invulnerables::<Runtime>(core::slice::from_ref(&validator));
 
 	ext.execute_with(|| {
 		let dispatch = |origin: RawOrigin<AccountIdOf<Runtime>>,
@@ -237,7 +239,7 @@ pub fn governance_stops_validator_collation<Runtime, AllPalletsWithoutSystem>(
 		deliver(1, vec![validator.clone()]);
 		next_two_blocks();
 		assert_eq!(drawn(), Some((1, vec![validator.clone()])));
-		// AND it collates after the invulnerables and its blocks reach Asset Hub
+		// AND it collates in the gap after the last invulnerable and its blocks reach Asset Hub
 		let mut with_validator = collator_selection();
 		with_validator.push(validator.clone().into());
 		assert_eq!(Session::<Runtime>::validators(), with_validator);
@@ -262,6 +264,110 @@ pub fn governance_stops_validator_collation<Runtime, AllPalletsWithoutSystem>(
 		// THEN the validator stays out
 		assert_eq!(drawn(), Some((1, vec![])));
 		assert_eq!(Session::<Runtime>::validators(), collator_selection());
+	});
+}
+
+/// Drawn validators sit after the invulnerables in the session and in Aura, so no-shows among them
+/// leave short gaps instead of one long gap every round. Candidates stay last, followed by no drawn
+/// validator.
+///
+/// `generate_keys` and `deliver` are as in
+/// [`validators_collate_only_after_governance_raises_the_cap`].
+pub fn drawn_validators_sit_between_the_invulnerables<Runtime, AllPalletsWithoutSystem>(
+	generate_keys: impl Fn(&AccountIdOf<Runtime>) -> (SessionKeysOf<Runtime>, Vec<u8>),
+	deliver: impl Fn(u32, Vec<AccountIdOf<Runtime>>),
+) where
+	Runtime: BasicParachainRuntime
+		+ pallet_validator_collators::Config
+		+ pallet_aura::Config
+		+ pallet_session::Config<Currency = pallet_balances::Pallet<Runtime>>,
+	<Runtime as frame_system::Config>::RuntimeCall:
+		From<pallet_session::Call<Runtime>> + From<pallet_validator_collators::Call<Runtime>>,
+	AccountIdOf<Runtime>: From<[u8; 32]>,
+	ValidatorIdOf<Runtime>: From<AccountIdOf<Runtime>>,
+	AllPalletsWithoutSystem:
+		OnInitialize<BlockNumberFor<Runtime>> + OnFinalize<BlockNumberFor<Runtime>>,
+{
+	let validators: Vec<AccountIdOf<Runtime>> = vec![[2u8; 32].into(), [3u8; 32].into()];
+	let candidate: AccountIdOf<Runtime> = [5u8; 32].into();
+	let funded = [validators.clone(), vec![candidate.clone()]].concat();
+	let (mut ext, invulnerables) = ext_with_two_invulnerables::<Runtime>(&funded);
+
+	ext.execute_with(|| {
+		let dispatch = |origin: RawOrigin<AccountIdOf<Runtime>>,
+		                call: <Runtime as frame_system::Config>::RuntimeCall| {
+			call.dispatch(origin.into()).map(|_| ()).map_err(|e| e.error)
+		};
+
+		// GIVEN two invulnerables, a candidate, two validators, all with keys, and a cap of two
+		for who in &funded {
+			let (keys, proof) = generate_keys(who);
+			assert_ok!(dispatch(
+				RawOrigin::Signed(who.clone()),
+				pallet_session::Call::<Runtime>::set_keys { keys, proof }.into()
+			));
+		}
+		pallet_collator_selection::CandidateList::<Runtime>::put(
+			frame_support::BoundedVec::truncate_from(vec![
+				pallet_collator_selection::CandidateInfo {
+					who: candidate.clone(),
+					deposit: Zero::zero(),
+				},
+			]),
+		);
+		pallet_collator_selection::DesiredCandidates::<Runtime>::put(1);
+		assert_ok!(dispatch(
+			RawOrigin::Root,
+			pallet_validator_collators::Call::<Runtime>::set_max_collators {
+				max: CollatorDraw::UpTo(2)
+			}
+			.into()
+		));
+
+		// WHEN the validator set of era 1 arrives and the two forced rotations enact the draw
+		deliver(1, validators.clone());
+		let now: u32 = System::<Runtime>::block_number()
+			.try_into()
+			.unwrap_or_else(|_| panic!("the block number fits a u32"));
+		RuntimeHelper::<Runtime, AllPalletsWithoutSystem>::run_to_block(
+			now + 2,
+			invulnerables[0].clone(),
+		);
+
+		// THEN both validators are drawn
+		let drawn = DrawnCollators::<Runtime>::get()
+			.map(|drawn| drawn.collators.into_inner())
+			.unwrap_or_default();
+		assert_eq!(
+			drawn.iter().cloned().collect::<BTreeSet<_>>(),
+			validators.into_iter().collect()
+		);
+		// AND each follows an invulnerable, the first invulnerable still first
+		// AND the candidate comes last, followed across the wrap by the first invulnerable
+		let invulnerables = pallet_collator_selection::Invulnerables::<Runtime>::get();
+		let expected: Vec<ValidatorIdOf<Runtime>> = vec![
+			invulnerables[0].clone().into(),
+			drawn[0].clone().into(),
+			invulnerables[1].clone().into(),
+			drawn[1].clone().into(),
+			candidate.into(),
+		];
+		assert_eq!(Session::<Runtime>::validators(), expected);
+		// AND Aura gives out slots in the same order
+		let aura = sp_runtime::KeyTypeId(*b"aura");
+		let expected_authorities = expected
+			.iter()
+			.map(|who| {
+				pallet_session::NextKeys::<Runtime>::get(who)
+					.and_then(|keys| {
+						sp_runtime::traits::OpaqueKeys::get::<
+							<Runtime as pallet_aura::Config>::AuthorityId,
+						>(&keys, aura)
+					})
+					.expect("every session validator has an Aura key")
+			})
+			.collect::<Vec<_>>();
+		assert_eq!(pallet_aura::Authorities::<Runtime>::get().into_inner(), expected_authorities);
 	});
 }
 

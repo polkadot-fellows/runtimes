@@ -1762,6 +1762,23 @@ mod validator_collators {
 		}
 
 		#[test]
+		fn drawn_validators_sit_between_the_invulnerables() {
+			system_parachains_test_utils::validator_collators::drawn_validators_sit_between_the_invulnerables::<
+				Runtime,
+				AllPalletsWithoutSystem,
+			>(
+				|owner| {
+					let generated = SessionKeys::generate(&owner.encode(), None);
+					(generated.keys, generated.proof.encode())
+				},
+				|era, validators| {
+					enable_validator_collation();
+					AnnounceValidatorSet::on_era_start(era, &validators)
+				},
+			);
+		}
+
+		#[test]
 		#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 		fn governance_stops_validator_collation() {
 			system_parachains_test_utils::validator_collators::governance_stops_validator_collation::<

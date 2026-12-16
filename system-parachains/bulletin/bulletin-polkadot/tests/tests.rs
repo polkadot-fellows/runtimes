@@ -2289,6 +2289,26 @@ mod validator_collators {
 	}
 
 	#[test]
+	fn drawn_validators_sit_between_the_invulnerables() {
+		system_parachains_test_utils::validator_collators::drawn_validators_sit_between_the_invulnerables::<
+			Runtime,
+			AllPalletsWithoutSystem,
+		>(
+			|owner| {
+				let generated = SessionKeys::generate(&owner.encode(), None);
+				(generated.keys, generated.proof.encode())
+			},
+			|era, validators| {
+				assert_ok!(ValidatorCollators::set_validators(
+					asset_hub_origin(),
+					era,
+					validators.into_iter().collect::<std::collections::BTreeSet<_>>().try_into().unwrap(),
+				));
+			},
+		);
+	}
+
+	#[test]
 	#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 	fn governance_stops_validator_collation() {
 		system_parachains_test_utils::validator_collators::governance_stops_validator_collation::<
