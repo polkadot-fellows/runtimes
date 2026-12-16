@@ -68,6 +68,7 @@ fn data_stages() -> Vec<Stage> {
 		Stage::PayAssetTraps,
 		Stage::Sweep,
 		Stage::SweepDust { last_key: None },
+		Stage::CleanupHolds { last_key: None },
 		Stage::TiCorrection,
 	]
 }
@@ -1074,6 +1075,7 @@ fn the_stage_predicates_say_what_their_consumers_need() {
 			Stage::PayAssetTraps |
 			Stage::Sweep |
 			Stage::SweepDust { .. } |
+			Stage::CleanupHolds { .. } |
 			Stage::TiCorrection |
 			Stage::CoolOff { .. } |
 			Stage::ReapManager { .. } |
@@ -1103,6 +1105,7 @@ fn the_stage_predicates_say_what_their_consumers_need() {
 		Stage::PayAssetTraps,
 		Stage::Sweep,
 		Stage::SweepDust { last_key: None },
+		Stage::CleanupHolds { last_key: None },
 		Stage::TiCorrection,
 		Stage::CoolOff { end_at: 10 },
 		Stage::ReapManager { retries: 0 },
@@ -1152,6 +1155,7 @@ fn each_stage_allows_only_its_own_call_set() {
 				Stage::PayAssetTraps |
 				Stage::Sweep |
 				Stage::SweepDust { .. } |
+				Stage::CleanupHolds { .. } |
 				Stage::TiCorrection |
 				Stage::CoolOff { .. } |
 				Stage::ReapManager { .. } |
