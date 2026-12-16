@@ -14,13 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Changed
 
 - Bulletin Polkadot: switch to slot-based authoring. **Every Bulletin collator must run with `--authoring slot-based` before this upgrade is enacted**: the default lookahead collator stops producing blocks after the upgrade. The runtime sets `RelayParentOffset` to 1, and `UNINCLUDED_SEGMENT_CAPACITY` changes from 3 to 4 for the extra unincluded block ([#1408](https://github.com/polkadot-fellows/runtimes/pull/1408)).
-
-### Changed
-
 - Polkadot Relay: XCM delivery fees, slashes and staking reward remainders go to the DAP on Asset Hub. 80% of transaction and XCM execution fees go to the DAP and the rest to the block author; XCM execution fees used to go 100% to the block author ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
 - Polkadot Bridge Hub, Bulletin, Collectives, Coretime and People: transaction, XCM and Snowbridge fees go to the DAP; tips stay with the collators ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
 - Polkadot Relay and system chains: migrations drain the legacy treasury accounts to the DAP ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
-- Polkadot Relay: a migration removes 666 `Session::KeyOwner` entries of the `asgn`, `babe`, `gran` and `para` key types whose recorded owner holds no such key in `Session::NextKeys` or `Session::QueuedKeys`. Each entry is checked again before removal and kept if its owner changed or if any registered or queued session keys hold the key ([#1425](https://github.com/polkadot-fellows/runtimes/issues/1425)).
+- Polkadot Relay: a migration removes 666 `Session::KeyOwner` entries of the `asgn`, `babe`, `gran` and `para` key types whose recorded owner holds no such key in `Session::NextKeys` or `Session::QueuedKeys`. Each entry is checked again before removal and kept if its owner changed or if any registered or queued session keys hold the key ([#1433](https://github.com/polkadot-fellows/runtimes/pull/1433)).
 
 ### Removed
 
