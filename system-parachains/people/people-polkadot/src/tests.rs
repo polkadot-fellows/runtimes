@@ -1482,6 +1482,10 @@ fn honour_calls_need_a_proof_of_personhood() {
 		.execute_with(|| {
 			let _person = seed_people_ring_with_one_person();
 			pallet_timestamp::Now::<Runtime>::put(NOW * 1_000);
+			// GIVEN the accumulation account holds its ED, so that it can receive the fee.
+			let ed: crate::Balance = ExistentialDeposit::get();
+			let accumulation_account = AccumulateForward::accumulation_account();
+			assert_ok!(<Balances as Mutate<_>>::mint_into(&accumulation_account, ed));
 			let alice = AccountId::from(ALICE);
 			assert_ok!(<Balances as Mutate<_>>::mint_into(&alice, UNITS));
 
