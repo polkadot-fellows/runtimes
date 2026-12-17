@@ -176,18 +176,20 @@ Asset Hub Kusama has the same kill switch, with the same levels, limits and cool
 this runbook applies to it too, except where this section says otherwise. What's different is
 where the origins come from.
 
-| Level | Who                                                                 | Pauses for   | Can lift      |
-| ----- | ------------------------------------------------------------------- | ------------ | ------------- |
-| 1     | the Polkadot Fellowship's bots track, over the bridge               | 1 hour       | no            |
-| 2     | the Polkadot Fellowship's responders track, about 15% of rank 3+, over the bridge | 12 hours | no  |
-| 3     | the Polkadot Fellowship's confirm track, about 45% of rank 3+, over the bridge | 2 days | no     |
-| 4     | the Kusama Fellowship (its voice from the Kusama relay chain), or the Polkadot Fellowship over the bridge | 7 days | up to level 4 |
-| 255   | Root, Kusama OpenGov on Asset Hub Kusama                            | until lifted | anything      |
+| Level | Who                                             | Pauses for   | Can lift      |
+| ----- | ----------------------------------------------- | ------------ | ------------- |
+| 1     | Polkadot bots track                             | 1 hour       | no            |
+| 2     | Polkadot responders track, about 15% of rank 3+ | 12 hours     | no            |
+| 3     | Polkadot confirm track, about 45% of rank 3+    | 2 days       | no            |
+| 4     | the voice of either Fellowship                  | 7 days       | up to level 4 |
+| 255   | Root, Kusama OpenGov on Asset Hub Kusama        | until lifted | anything      |
 
 There are no kill switch tracks on Kusama itself. The bots, responders and confirm tracks are the
 Polkadot Fellowship's tracks on Collectives, the same as for Asset Hub Polkadot. Their message goes
 from Collectives to Asset Hub Polkadot, which forwards it over the bridge with its origin kept
 (`InitiateTransfer` with `preserve_origin`), and Asset Hub Kusama dispatches `pause` as that track.
+The Fellowship level is either Fellowship's voice: the Kusama Fellowship's from the Kusama relay
+chain, or the Polkadot Fellowship's over the bridge.
 
 The groups are `Swaps`, `AssetTransfers`, `XcmTransfers` and `Staking`, as on Asset Hub Polkadot.
 Kusama has no PSM and no Snowbridge tips, so there's no `PsmMint` or `PsmRedeem`, and `Swaps` is
