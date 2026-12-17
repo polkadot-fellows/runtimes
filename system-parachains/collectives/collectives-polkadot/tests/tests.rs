@@ -279,3 +279,12 @@ fn forward_period_counts_relay_blocks() {
 		)
 	});
 }
+
+/// `pallet_xcm`'s trap account migration funds the trap account and keeps old traps claimable.
+#[test]
+fn pallet_xcm_trap_account_migration_works() {
+	parachains_runtimes_test_utils::test_cases::pallet_xcm_trap_account_migration_works::<Runtime>(
+		Default::default(),
+		polkadot_runtime_constants::system_parachain::COLLECTIVES_ID,
+	)
+}
