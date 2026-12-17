@@ -959,9 +959,10 @@ where
 	});
 }
 
-/// `Migration` sets the initial cap `max` at the upgrade to `version`, keeps a cap governance set,
-/// and draws again from a stored set, so a chain upgraded after Asset Hub does not wait an era.
-pub fn set_max_collators_respects_governance<Runtime, Migration>(
+/// `Migration` sets the initial cap `max` at the upgrade to `version`, replaces a cap governance
+/// set, and draws again from a stored set, so a chain upgraded after Asset Hub does not wait an
+/// era.
+pub fn set_max_collators_replaces_governance_cap<Runtime, Migration>(
 	max: CollatorDraw,
 	version: u32,
 	asset_hub: Location,
@@ -999,8 +1000,15 @@ pub fn set_max_collators_respects_governance<Runtime, Migration>(
 		set_last_upgrade::<Runtime>(version - 1);
 		// WHEN the upgrade runs
 		Migration::on_runtime_upgrade();
-		// THEN governance's cap is kept
-		assert_eq!(MaxCollators::<Runtime>::get(), CollatorDraw::UpTo(3));
+		// THEN the initial cap replaces it
+		assert_eq!(MaxCollators::<Runtime>::get(), max);
+
+		// WHEN the migrations run a second time, as try-runtime does
+		System::<Runtime>::reset_events();
+		Migration::on_runtime_upgrade();
+		// THEN nothing changes, no event is emitted
+		assert_eq!(MaxCollators::<Runtime>::get(), max);
+		assert!(System::<Runtime>::events().is_empty());
 	});
 
 	ExtBuilder::<Runtime>::default().build().execute_with(|| {

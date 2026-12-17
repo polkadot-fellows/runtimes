@@ -2707,7 +2707,7 @@ mod validator_collators {
 		}
 
 		#[test]
-		fn keeps_what_governance_set() {
+		fn replaces_what_governance_set() {
 			ExtBuilder::<Runtime>::default().build().execute_with(|| {
 				// GIVEN governance set People's points, a cap, the switch off and another DAP
 				// split
@@ -2741,11 +2741,17 @@ mod validator_collators {
 				previous_release();
 				// WHEN the upgrade runs
 				Upgrade::on_runtime_upgrade();
-				// THEN governance's points, cap, switch and DAP split are kept and the rest is set
-				assert_eq!([1000, 1004, 1010].map(points), [490, 7, 1_600]);
-				assert_eq!(MaxCollators::<Runtime>::get(), CollatorDraw::UpTo(3));
-				assert!(!validator_collation::Enabled::get());
-				assert_eq!(split(), vec![500_000_000, 400_000_000, 100_000_000]);
+				// THEN the points, cap, switch and DAP split are the initial values
+				assert_eq!([1000, 1004, 1010].map(points), [490, 440, 1_600]);
+				assert_eq!(MaxCollators::<Runtime>::get(), CollatorDraw::UpTo(20));
+				assert!(validator_collation::Enabled::get());
+				assert_eq!(split(), vec![301_000_000, 452_000_000, 247_000_000]);
+
+				// WHEN the migrations run a second time, as try-runtime does
+				frame_system::Pallet::<Runtime>::reset_events();
+				Upgrade::on_runtime_upgrade();
+				// THEN nothing changes, no event is emitted
+				assert_eq!(super::events(), vec![]);
 			});
 		}
 

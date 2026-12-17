@@ -28,7 +28,7 @@ pub type Unreleased = (
 		AdMigrationVersion,
 		ad_migration::KeysTranslator,
 	>,
-	// Sets the initial cap of validator collators, unless governance set one.
+	// Sets the initial cap of validator collators.
 	system_parachains_common::validator_collators::SetMaxCollators<
 		Runtime,
 		ConstU32<{ system_parachains_common::validator_collators::INITIAL_MAX_COLLATORS }>,

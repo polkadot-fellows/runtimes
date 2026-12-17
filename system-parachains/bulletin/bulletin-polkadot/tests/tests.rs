@@ -2413,8 +2413,8 @@ mod validator_collators {
 	}
 
 	#[test]
-	fn set_max_collators_respects_governance() {
-		system_parachains_test_utils::validator_collators::set_max_collators_respects_governance::<
+	fn set_max_collators_replaces_governance_cap() {
+		system_parachains_test_utils::validator_collators::set_max_collators_replaces_governance_cap::<
 			Runtime,
 			bulletin_polkadot_runtime::migrations::SingleBlockMigrations,
 		>(

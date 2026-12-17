@@ -255,13 +255,12 @@ pub fn upgraded_before<Runtime: frame_system::Config>(version: u32) -> bool {
 		.is_none_or(|last| last.spec_version.0 < version)
 }
 
-/// Sets the cap with `set_max_collators` unless governance already stored one.
-pub fn set_max_collators_unless_stored<Runtime: pallet_validator_collators::Config>(
+/// Sets the cap with `set_max_collators` if the stored one differs.
+pub fn set_max_collators_if_different<Runtime: pallet_validator_collators::Config>(
 	max: CollatorDraw,
 ) -> Weight {
 	let read = <Runtime as frame_system::Config>::DbWeight::get().reads(1);
-	if MaxCollators::<Runtime>::exists() {
-		log::info!(target: LOG_TARGET, "cap already stored, kept");
+	if MaxCollators::<Runtime>::get() == max {
 		return read;
 	}
 	if let Err(error) = pallet_validator_collators::Pallet::<Runtime>::set_max_collators(
@@ -279,7 +278,7 @@ pub fn set_max_collators_unless_stored<Runtime: pallet_validator_collators::Conf
 /// migrations that set it.
 pub const INITIAL_MAX_COLLATORS: u32 = 20;
 
-/// Sets the cap to `UpTo(Max)` at the upgrade to `Version`, unless governance already set one.
+/// Sets the cap to `UpTo(Max)` at the upgrade to `Version`, also over a cap governance set.
 pub struct SetMaxCollators<Runtime, Max, Version>(PhantomData<(Runtime, Max, Version)>);
 
 impl<Runtime, Max, Version> OnRuntimeUpgrade for SetMaxCollators<Runtime, Max, Version>
@@ -291,7 +290,7 @@ where
 	fn on_runtime_upgrade() -> Weight {
 		let read = <Runtime as frame_system::Config>::DbWeight::get().reads(1);
 		match upgraded_before::<Runtime>(Version::get()) {
-			true => read.saturating_add(set_max_collators_unless_stored::<Runtime>(
+			true => read.saturating_add(set_max_collators_if_different::<Runtime>(
 				CollatorDraw::UpTo(Max::get()),
 			)),
 			false => read,
@@ -300,19 +299,24 @@ where
 
 	#[cfg(feature = "try-runtime")]
 	fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
-		let stored = MaxCollators::<Runtime>::exists().then(MaxCollators::<Runtime>::get);
-		Ok((upgraded_before::<Runtime>(Version::get()), stored).encode())
+		let gated_in = upgraded_before::<Runtime>(Version::get());
+		frame_support::ensure!(
+			!gated_in ||
+				!MaxCollators::<Runtime>::exists() ||
+				MaxCollators::<Runtime>::get() == CollatorDraw::UpTo(Max::get()),
+			"a stored cap would be replaced"
+		);
+		Ok(gated_in.encode())
 	}
 
 	#[cfg(feature = "try-runtime")]
 	fn post_upgrade(state: Vec<u8>) -> Result<(), sp_runtime::TryRuntimeError> {
-		let (gated_in, stored): (bool, Option<CollatorDraw>) =
+		let gated_in: bool =
 			codec::Decode::decode(&mut &state[..]).map_err(|_| "cannot decode the pre-state")?;
-		if !gated_in {
-			return Ok(());
-		}
-		let expected = stored.unwrap_or(CollatorDraw::UpTo(Max::get()));
-		frame_support::ensure!(MaxCollators::<Runtime>::get() == expected, "unexpected cap");
+		frame_support::ensure!(
+			!gated_in || MaxCollators::<Runtime>::get() == CollatorDraw::UpTo(Max::get()),
+			"unexpected cap"
+		);
 		Ok(())
 	}
 }

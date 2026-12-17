@@ -21,7 +21,7 @@ use frame_support::{traits::OnRuntimeUpgrade, weights::Weight};
 use frame_system::RawOrigin;
 use sp_runtime::Perbill;
 use system_parachains_common::validator_collators::{
-	set_max_collators_unless_stored, upgraded_before,
+	set_max_collators_if_different, upgraded_before,
 };
 
 /// Unreleased migrations. Add new ones here:
@@ -75,7 +75,7 @@ pub const INITIAL_COLLATION_BUDGET: [Perbill; 3] = [
 	Perbill::from_parts(247_000_000),
 ];
 
-/// DAP split on chain when the release was made. The upgrade replaces only this one.
+/// DAP split on chain when the release was made.
 pub const BUDGET_BEFORE_COLLATION: [Perbill; 3] = [
 	Perbill::from_parts(427_000_000),
 	Perbill::from_parts(452_000_000),
@@ -113,6 +113,7 @@ fn budget_allocation(
 	.expect("three recipients fit the budget map")
 }
 
+#[cfg(feature = "try-runtime")]
 fn validator_collation_enabled_key() -> crate::RuntimeParametersKey {
 	use crate::dynamic_params::validator_collation::{Enabled, ParametersKey};
 	ParametersKey::from(Enabled).into()
@@ -121,14 +122,15 @@ fn validator_collation_enabled_key() -> crate::RuntimeParametersKey {
 /// Turns validator collation on: points per authored block, cap, DAP split and the
 /// `ValidatorCollation` switch, last. Calls each dispatchable with Root.
 ///
-/// A nonzero points value, cap or switch that governance already stored is kept. The DAP split is
-/// set only if it still is [`BUDGET_BEFORE_COLLATION`]. A split governance changed since is kept
-/// and logged as an error, and `pre_upgrade` fails on it.
+/// Each value is set unless it already holds its target, so values governance stored before
+/// enactment are replaced. `pre_upgrade` fails on a stored value other than the target, and on a
+/// DAP split other than [`BUDGET_BEFORE_COLLATION`] or the target.
 pub struct EnableValidatorCollation;
 
 impl OnRuntimeUpgrade for EnableValidatorCollation {
 	fn on_runtime_upgrade() -> Weight {
 		use crate::dynamic_params::validator_collation;
+		use frame_support::traits::Get;
 		use pallet_staking_async_points_converter::{PointsPerService, WeightInfo as _};
 		use sp_staking::ServiceKind::Collation;
 
@@ -141,11 +143,11 @@ impl OnRuntimeUpgrade for EnableValidatorCollation {
 
 		for (para, points) in INITIAL_COLLATION_POINTS {
 			weight.saturating_accrue(db.reads(1));
-			if PointsPerService::<Runtime>::contains_key(
+			if PointsPerService::<Runtime>::get(
 				cumulus_primitives_core::ParaId::from(para),
 				Collation,
-			) {
-				log::info!(target: LOG_TARGET, "points of {para} already stored, kept");
+			) == points
+			{
 				continue;
 			}
 			crate::StakingPointsConverter::set_points_per_service(
@@ -160,15 +162,14 @@ impl OnRuntimeUpgrade for EnableValidatorCollation {
 			);
 		}
 
-		weight.saturating_accrue(set_max_collators_unless_stored::<Runtime>(
+		weight.saturating_accrue(set_max_collators_if_different::<Runtime>(
 			pallet_validator_collators::CollatorDraw::UpTo(
 				system_parachains_common::validator_collators::INITIAL_MAX_COLLATORS,
 			),
 		));
 
 		weight.saturating_accrue(db.reads(1));
-		let split = pallet_dap::BudgetAllocation::<Runtime>::get();
-		if split == budget_allocation_before_collation() {
+		if pallet_dap::BudgetAllocation::<Runtime>::get() != initial_collation_budget_allocation() {
 			crate::Dap::set_budget_allocation(
 				RawOrigin::Root.into(),
 				initial_collation_budget_allocation(),
@@ -177,14 +178,10 @@ impl OnRuntimeUpgrade for EnableValidatorCollation {
 			weight.saturating_accrue(
 				<<Runtime as pallet_dap::Config>::WeightInfo as pallet_dap::WeightInfo>::set_budget_allocation(),
 			);
-		} else if split != initial_collation_budget_allocation() {
-			log::error!(target: LOG_TARGET, "DAP split changed since the release, kept: {split:?}");
 		}
 
 		weight.saturating_accrue(db.reads(1));
-		if pallet_parameters::Parameters::<Runtime>::contains_key(validator_collation_enabled_key())
-		{
-			log::info!(target: LOG_TARGET, "switch already stored, kept");
+		if validator_collation::Enabled::get() {
 			return weight;
 		}
 		crate::Parameters::set_parameter(
@@ -203,34 +200,44 @@ impl OnRuntimeUpgrade for EnableValidatorCollation {
 	#[cfg(feature = "try-runtime")]
 	fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
 		use codec::Encode;
-		use frame_support::traits::Get;
+		use frame_support::{ensure, traits::Get};
 		use pallet_staking_async_points_converter::PointsPerService;
-		use pallet_validator_collators::MaxCollators;
+		use pallet_validator_collators::{CollatorDraw, MaxCollators};
+		use sp_staking::ServiceKind::Collation;
 
-		let points: Vec<Option<u32>> = INITIAL_COLLATION_POINTS
-			.iter()
-			.map(|(para, _)| {
-				let para = cumulus_primitives_core::ParaId::from(*para);
-				PointsPerService::<Runtime>::contains_key(para, sp_staking::ServiceKind::Collation)
-					.then(|| {
-						PointsPerService::<Runtime>::get(para, sp_staking::ServiceKind::Collation)
-					})
-			})
-			.collect();
-		let cap = MaxCollators::<Runtime>::exists().then(MaxCollators::<Runtime>::get);
 		let gated_in = upgraded_before::<Runtime>(crate::ValidatorCollationMigrationVersion::get());
-		let split = pallet_dap::BudgetAllocation::<Runtime>::get();
-		frame_support::ensure!(
-			!gated_in ||
-				split == budget_allocation_before_collation() ||
-				split == initial_collation_budget_allocation(),
-			"DAP split changed since the release, the upgrade would not set the initial split"
+		if !gated_in {
+			return Ok(gated_in.encode());
+		}
+		for (para, points) in INITIAL_COLLATION_POINTS {
+			let para = cumulus_primitives_core::ParaId::from(para);
+			ensure!(
+				!PointsPerService::<Runtime>::contains_key(para, Collation) ||
+					PointsPerService::<Runtime>::get(para, Collation) == points,
+				"stored points per block would be replaced"
+			);
+		}
+		ensure!(
+			!MaxCollators::<Runtime>::exists() ||
+				MaxCollators::<Runtime>::get() ==
+					CollatorDraw::UpTo(
+						system_parachains_common::validator_collators::INITIAL_MAX_COLLATORS
+					),
+			"a stored cap would be replaced"
 		);
-		let switch = pallet_parameters::Parameters::<Runtime>::contains_key(
-			validator_collation_enabled_key(),
-		)
-		.then(crate::dynamic_params::validator_collation::Enabled::get);
-		Ok((gated_in, points, cap, switch).encode())
+		let split = pallet_dap::BudgetAllocation::<Runtime>::get();
+		ensure!(
+			split == budget_allocation_before_collation() ||
+				split == initial_collation_budget_allocation(),
+			"DAP split changed since the release, the upgrade would replace it"
+		);
+		ensure!(
+			!pallet_parameters::Parameters::<Runtime>::contains_key(
+				validator_collation_enabled_key()
+			) || crate::dynamic_params::validator_collation::Enabled::get(),
+			"a stored switch would be replaced"
+		);
+		Ok(gated_in.encode())
 	}
 
 	#[cfg(feature = "try-runtime")]
@@ -239,35 +246,28 @@ impl OnRuntimeUpgrade for EnableValidatorCollation {
 		use frame_support::{ensure, traits::Get};
 		use pallet_validator_collators::{CollatorDraw, MaxCollators};
 
-		let (gated_in, points, cap, switch): (
-			bool,
-			Vec<Option<u32>>,
-			Option<CollatorDraw>,
-			Option<bool>,
-		) = Decode::decode(&mut &state[..]).map_err(|_| "cannot decode the pre-state")?;
+		let gated_in: bool =
+			Decode::decode(&mut &state[..]).map_err(|_| "cannot decode the pre-state")?;
 		if !gated_in {
 			return Ok(());
 		}
-		for ((para, initial), stored) in INITIAL_COLLATION_POINTS.into_iter().zip(points) {
+		for (para, points) in INITIAL_COLLATION_POINTS {
 			ensure!(
 				pallet_staking_async_points_converter::PointsPerService::<Runtime>::get(
 					cumulus_primitives_core::ParaId::from(para),
 					sp_staking::ServiceKind::Collation,
-				) == stored.unwrap_or(initial),
+				) == points,
 				"unexpected points per block"
 			);
 		}
 		ensure!(
 			MaxCollators::<Runtime>::get() ==
-				cap.unwrap_or(CollatorDraw::UpTo(
+				CollatorDraw::UpTo(
 					system_parachains_common::validator_collators::INITIAL_MAX_COLLATORS
-				)),
+				),
 			"unexpected cap"
 		);
-		ensure!(
-			crate::dynamic_params::validator_collation::Enabled::get() == switch.unwrap_or(true),
-			"unexpected switch"
-		);
+		ensure!(crate::dynamic_params::validator_collation::Enabled::get(), "unexpected switch");
 
 		let allocation = pallet_dap::BudgetAllocation::<Runtime>::get();
 		ensure!(allocation == initial_collation_budget_allocation(), "unexpected DAP split");
