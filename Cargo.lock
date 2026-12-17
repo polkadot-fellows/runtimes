@@ -5626,42 +5626,36 @@ dependencies = [
 [[package]]
 name = "encointer-balances-tx-payment"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a961010b38f3623164542a75764428057bb3d7d389f3d4cd7f0961732c59e375"
 dependencies = [
  "encointer-primitives",
- "frame-support 50.0.0",
- "frame-system 50.0.0",
+ "frame-support 51.0.0",
+ "frame-system 51.0.0",
  "log",
- "pallet-asset-tx-payment 51.0.0",
+ "pallet-asset-tx-payment 52.0.0",
  "pallet-encointer-balances",
  "pallet-encointer-ceremonies",
- "pallet-transaction-payment 51.0.0",
- "sp-runtime 50.0.0",
+ "pallet-transaction-payment 52.0.0",
+ "sp-runtime 51.0.0",
 ]
 
 [[package]]
 name = "encointer-balances-tx-payment-rpc-runtime-api"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "46588726518f68fd261c44855ca830d5af99e44e0f95cef0648d2b1cf1ec728a"
 dependencies = [
  "encointer-primitives",
- "frame-support 50.0.0",
+ "frame-support 51.0.0",
  "parity-scale-codec",
  "scale-info",
- "sp-api 45.0.0",
+ "sp-api 46.0.0",
  "sp-std",
 ]
 
 [[package]]
 name = "encointer-ceremonies-assignment"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5008ba797a6caf9b0c98a303221922a7e0da617fa3943496604bd405d33ff9b7"
 dependencies = [
  "encointer-primitives",
- "sp-runtime 50.0.0",
+ "sp-runtime 51.0.0",
  "sp-std",
 ]
 
@@ -5811,22 +5805,18 @@ dependencies = [
 [[package]]
 name = "encointer-meetup-validation"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "216f33ab86faeab26f3d1882e9b9faf41deb2d9bb1b0a0113219c104c774eed1"
 dependencies = [
  "encointer-primitives",
  "parity-scale-codec",
  "scale-info",
  "serde",
- "sp-runtime 50.0.0",
+ "sp-runtime 51.0.0",
  "sp-std",
 ]
 
 [[package]]
 name = "encointer-offline-payment-core"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c93e9438059d30461c415b68d9ef79ca71612bc3a854dfa4e27f1aafeee8a6c"
 dependencies = [
  "ark-bn254 0.4.0",
  "ark-crypto-primitives",
@@ -5843,20 +5833,18 @@ dependencies = [
 [[package]]
 name = "encointer-primitives"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2a468a2887fcc9a7b665118dc154ef55e85044b3313d1a1e0da82b2528ae0fc6"
 dependencies = [
  "bs58",
  "crc",
  "ep-core",
- "frame-support 50.0.0",
+ "frame-support 51.0.0",
  "log",
  "parity-scale-codec",
  "scale-info",
  "serde",
- "sp-core 44.0.0",
- "sp-io 50.0.0",
- "sp-runtime 50.0.0",
+ "sp-core 45.0.0",
+ "sp-io 51.0.0",
+ "sp-runtime 51.0.0",
  "sp-std",
  "substrate-geohash",
 ]
@@ -5975,17 +5963,15 @@ checksum = "e48c92028aaa870e83d51c64e5d4e0b6981b360c522198c23959f219a4e1b15b"
 [[package]]
 name = "ep-core"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ef01e7ccdb17901a15ec450b66f36f10426d263cc771be5f87dd5e9415fa315"
 dependencies = [
  "array-bytes 6.2.2",
  "impl-serde",
  "parity-scale-codec",
  "scale-info",
  "serde",
- "sp-arithmetic 29.0.0",
- "sp-core 44.0.0",
- "sp-runtime 50.0.0",
+ "sp-arithmetic 23.0.0",
+ "sp-core 45.0.0",
+ "sp-runtime 51.0.0",
  "sp-std",
  "substrate-fixed",
 ]
@@ -12019,177 +12005,157 @@ dependencies = [
 [[package]]
 name = "pallet-encointer-balances"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "265eabc5cb0f21f1272c854ac3c4afd4a4ae8a77e6f88b9fbfd5cd8a7e54190e"
 dependencies = [
  "approx",
  "encointer-primitives",
- "frame-benchmarking 51.0.0",
- "frame-support 50.0.0",
- "frame-system 50.0.0",
+ "frame-benchmarking 52.0.0",
+ "frame-support 51.0.0",
+ "frame-system 51.0.0",
  "log",
- "pallet-asset-tx-payment 51.0.0",
- "pallet-transaction-payment 51.0.0",
+ "pallet-asset-tx-payment 52.0.0",
+ "pallet-transaction-payment 52.0.0",
  "parity-scale-codec",
  "scale-info",
- "sp-runtime 50.0.0",
+ "sp-runtime 51.0.0",
  "sp-std",
 ]
 
 [[package]]
 name = "pallet-encointer-bazaar"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25661d70d1482424ddbb06936f754a361a4e3ac7d29588de5b10aa5c5ae603a9"
 dependencies = [
  "encointer-primitives",
- "frame-benchmarking 51.0.0",
- "frame-support 50.0.0",
- "frame-system 50.0.0",
+ "frame-benchmarking 52.0.0",
+ "frame-support 51.0.0",
+ "frame-system 51.0.0",
  "log",
  "pallet-encointer-communities",
  "parity-scale-codec",
  "scale-info",
- "sp-core 44.0.0",
+ "sp-core 45.0.0",
  "sp-std",
 ]
 
 [[package]]
 name = "pallet-encointer-bazaar-rpc-runtime-api"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4d275c90ff49f9b37b7b38056bdbee835e612e51605e501f81197b0532fd40f1"
 dependencies = [
  "encointer-primitives",
- "frame-support 50.0.0",
+ "frame-support 51.0.0",
  "parity-scale-codec",
- "sp-api 45.0.0",
+ "sp-api 46.0.0",
  "sp-std",
 ]
 
 [[package]]
 name = "pallet-encointer-ceremonies"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c61c70c46531c18915a801720cf918c222242d2a9d640feb0703508766df6919"
 dependencies = [
  "encointer-ceremonies-assignment",
  "encointer-meetup-validation",
  "encointer-primitives",
- "frame-benchmarking 51.0.0",
- "frame-support 50.0.0",
- "frame-system 50.0.0",
+ "frame-benchmarking 52.0.0",
+ "frame-support 51.0.0",
+ "frame-system 51.0.0",
  "log",
  "pallet-encointer-balances",
  "pallet-encointer-communities",
  "pallet-encointer-scheduler",
- "pallet-timestamp 50.0.0",
+ "pallet-timestamp 51.0.0",
  "parity-scale-codec",
  "scale-info",
- "sp-application-crypto 50.0.0",
- "sp-core 44.0.0",
- "sp-io 50.0.0",
- "sp-runtime 50.0.0",
+ "sp-application-crypto 51.0.0",
+ "sp-core 45.0.0",
+ "sp-io 51.0.0",
+ "sp-runtime 51.0.0",
  "sp-std",
 ]
 
 [[package]]
 name = "pallet-encointer-ceremonies-rpc-runtime-api"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c59703d4e8bbef281a5c3361d437e80d7f3497d1bd36727e0a6c4cfce4fd8464"
 dependencies = [
  "encointer-primitives",
- "frame-support 50.0.0",
+ "frame-support 51.0.0",
  "parity-scale-codec",
- "sp-api 45.0.0",
+ "sp-api 46.0.0",
  "sp-std",
 ]
 
 [[package]]
 name = "pallet-encointer-communities"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "767d139b04bf9d08457f7e0979fc1b931464fb6ae6cb02e310f6eb6fb3f0944c"
 dependencies = [
  "encointer-primitives",
- "frame-benchmarking 51.0.0",
- "frame-support 50.0.0",
- "frame-system 50.0.0",
+ "frame-benchmarking 52.0.0",
+ "frame-support 51.0.0",
+ "frame-system 51.0.0",
  "log",
  "pallet-encointer-balances",
  "pallet-encointer-scheduler",
  "parity-scale-codec",
  "scale-info",
- "sp-io 50.0.0",
- "sp-runtime 50.0.0",
+ "sp-io 51.0.0",
+ "sp-runtime 51.0.0",
  "sp-std",
 ]
 
 [[package]]
 name = "pallet-encointer-communities-rpc-runtime-api"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "303bfb8e772aad6e4c5beb87a87f1c15acdf499fb89b9a9a50f3a3bdb50d27bf"
 dependencies = [
  "encointer-primitives",
  "parity-scale-codec",
- "sp-api 45.0.0",
+ "sp-api 46.0.0",
  "sp-std",
 ]
 
 [[package]]
 name = "pallet-encointer-democracy"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df17e8a94063b4d1fc6f4ae8bed214d3b5f964a642797d2aa0cfa86602ede72f"
 dependencies = [
  "encointer-primitives",
- "frame-benchmarking 51.0.0",
- "frame-support 50.0.0",
- "frame-system 50.0.0",
+ "frame-benchmarking 52.0.0",
+ "frame-support 51.0.0",
+ "frame-system 51.0.0",
  "log",
  "pallet-encointer-ceremonies",
  "pallet-encointer-communities",
  "pallet-encointer-reputation-commitments",
  "pallet-encointer-scheduler",
  "pallet-encointer-treasuries",
- "pallet-timestamp 50.0.0",
+ "pallet-timestamp 51.0.0",
  "parity-scale-codec",
  "scale-info",
- "sp-application-crypto 50.0.0",
- "sp-core 44.0.0",
- "sp-io 50.0.0",
- "sp-runtime 50.0.0",
+ "sp-application-crypto 51.0.0",
+ "sp-core 45.0.0",
+ "sp-io 51.0.0",
+ "sp-runtime 51.0.0",
  "sp-std",
 ]
 
 [[package]]
 name = "pallet-encointer-faucet"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "92a125e310cdc9c33afe9fd5c224c66e6fa635067f6ebbeffa45dee3aaf58480"
 dependencies = [
  "approx",
  "encointer-primitives",
- "frame-benchmarking 51.0.0",
- "frame-support 50.0.0",
- "frame-system 50.0.0",
+ "frame-benchmarking 52.0.0",
+ "frame-support 51.0.0",
+ "frame-system 51.0.0",
  "log",
  "pallet-encointer-communities",
  "pallet-encointer-reputation-commitments",
  "parity-scale-codec",
  "scale-info",
- "sp-core 44.0.0",
- "sp-runtime 50.0.0",
+ "sp-core 45.0.0",
+ "sp-runtime 51.0.0",
  "sp-std",
 ]
 
 [[package]]
 name = "pallet-encointer-offline-payment"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b12de4b22a4c582adc496d02777a0db782597fe2446fb3822921eaca085ce3a7"
 dependencies = [
  "ark-bn254 0.4.0",
  "ark-crypto-primitives",
@@ -12203,118 +12169,108 @@ dependencies = [
  "ark-std 0.4.0",
  "encointer-offline-payment-core",
  "encointer-primitives",
- "frame-benchmarking 51.0.0",
- "frame-support 50.0.0",
- "frame-system 50.0.0",
+ "frame-benchmarking 52.0.0",
+ "frame-support 51.0.0",
+ "frame-system 51.0.0",
  "log",
  "pallet-encointer-balances",
  "pallet-encointer-communities",
  "parity-scale-codec",
  "scale-info",
- "sp-core 44.0.0",
- "sp-io 50.0.0",
- "sp-runtime 50.0.0",
+ "sp-core 45.0.0",
+ "sp-io 51.0.0",
+ "sp-runtime 51.0.0",
  "sp-std",
 ]
 
 [[package]]
 name = "pallet-encointer-reputation-commitments"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9eeef4884570a0df95b2e5c2e73b4c9812e5acaf0c9a5001c05978307cc3bb88"
 dependencies = [
  "approx",
  "encointer-primitives",
- "frame-benchmarking 51.0.0",
- "frame-support 50.0.0",
- "frame-system 50.0.0",
+ "frame-benchmarking 52.0.0",
+ "frame-support 51.0.0",
+ "frame-system 51.0.0",
  "log",
  "pallet-encointer-ceremonies",
  "pallet-encointer-communities",
  "pallet-encointer-scheduler",
- "pallet-timestamp 50.0.0",
+ "pallet-timestamp 51.0.0",
  "parity-scale-codec",
  "scale-info",
- "sp-core 44.0.0",
- "sp-runtime 50.0.0",
+ "sp-core 45.0.0",
+ "sp-runtime 51.0.0",
  "sp-std",
 ]
 
 [[package]]
 name = "pallet-encointer-reputation-rings"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c258608ec6518b4094c81dc4882378463fcea760b5939752d3ee4ef684f9560f"
 dependencies = [
  "encointer-primitives",
- "frame-benchmarking 51.0.0",
- "frame-support 50.0.0",
- "frame-system 50.0.0",
+ "frame-benchmarking 52.0.0",
+ "frame-support 51.0.0",
+ "frame-system 51.0.0",
  "log",
  "pallet-encointer-ceremonies",
  "pallet-encointer-communities",
  "pallet-encointer-scheduler",
  "parity-scale-codec",
  "scale-info",
- "sp-core 44.0.0",
- "sp-io 50.0.0",
- "sp-runtime 50.0.0",
+ "sp-core 45.0.0",
+ "sp-io 51.0.0",
+ "sp-runtime 51.0.0",
  "sp-std",
 ]
 
 [[package]]
 name = "pallet-encointer-scheduler"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "427e6e1345fa0bdc906e04f49256d24fc2fccfc7306ca60bd3c38fc3583471dc"
 dependencies = [
  "encointer-primitives",
- "frame-benchmarking 51.0.0",
- "frame-support 50.0.0",
- "frame-system 50.0.0",
+ "frame-benchmarking 52.0.0",
+ "frame-support 51.0.0",
+ "frame-system 51.0.0",
  "impl-trait-for-tuples",
  "log",
- "pallet-timestamp 50.0.0",
+ "pallet-timestamp 51.0.0",
  "parity-scale-codec",
  "scale-info",
- "sp-runtime 50.0.0",
+ "sp-runtime 51.0.0",
  "sp-std",
 ]
 
 [[package]]
 name = "pallet-encointer-treasuries"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "464d3f69ff8593bf1e14eab5b1a9ef4b73e163d287ca9c24d284f21169bdec22"
 dependencies = [
  "approx",
  "encointer-primitives",
- "frame-benchmarking 51.0.0",
- "frame-support 50.0.0",
- "frame-system 50.0.0",
+ "frame-benchmarking 52.0.0",
+ "frame-support 51.0.0",
+ "frame-system 51.0.0",
  "log",
  "pallet-encointer-balances",
  "pallet-encointer-communities",
  "pallet-encointer-reputation-commitments",
- "pallet-timestamp 50.0.0",
+ "pallet-timestamp 51.0.0",
  "parity-scale-codec",
  "scale-info",
- "sp-core 44.0.0",
- "sp-runtime 50.0.0",
+ "sp-core 45.0.0",
+ "sp-runtime 51.0.0",
  "sp-std",
 ]
 
 [[package]]
 name = "pallet-encointer-treasuries-rpc-runtime-api"
 version = "26.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2729c4d6ebae1831f8421e2e5fa232dcbbd971d1b5bd3bb96287712e5a15877c"
 dependencies = [
  "encointer-primitives",
- "frame-support 50.0.0",
+ "frame-support 51.0.0",
  "parity-scale-codec",
  "scale-info",
- "sp-api 45.0.0",
+ "sp-api 46.0.0",
  "sp-std",
 ]
 
