@@ -54,7 +54,6 @@ use frame_system::{
 };
 use pallet_xcm::{EnsureXcm, IsVoiceOfBody};
 use parachains_common::{
-	impls::DealWithFees,
 	message_queue::{NarrowOriginToSibling, ParaIdToSibling},
 	AccountId, AuraId, Balance, BlockNumber, Hash, Header, Nonce, Signature,
 };
@@ -75,8 +74,7 @@ use system_parachains_constants::{
 	polkadot::{
 		account::ACCUMULATE_FORWARD_PALLET_ID,
 		consensus::{
-			async_backing::UNINCLUDED_SEGMENT_CAPACITY, BLOCK_PROCESSING_VELOCITY,
-			MAX_AURA_AUTHORITIES, RELAY_CHAIN_SLOT_DURATION_MILLIS,
+			BLOCK_PROCESSING_VELOCITY, MAX_AURA_AUTHORITIES, RELAY_CHAIN_SLOT_DURATION_MILLIS,
 		},
 		currency::{system_para_deposit, CENTS, SYSTEM_PARA_EXISTENTIAL_DEPOSIT, UNITS},
 		fee::WeightToFee,
@@ -99,6 +97,9 @@ use xcm_runtime_apis::{
 /// authored every 6s (`BLOCK_PROCESSING_VELOCITY` per relay slot), which is the cadence
 /// `HOURS`/`DAYS` measure — do not derive time constants from this value.
 pub const SLOT_DURATION: u64 = 24_000;
+
+const RELAY_PARENT_OFFSET: u32 = 1;
+const UNINCLUDED_SEGMENT_CAPACITY: u32 = (3 + RELAY_PARENT_OFFSET) * BLOCK_PROCESSING_VELOCITY;
 
 /// The address format for describing accounts.
 pub type Address = MultiAddress<AccountId, ()>;
@@ -324,12 +325,24 @@ impl pallet_accumulate_and_forward::Config for Runtime {
 parameter_types! {
 	/// Relay Chain `TransactionByteFee` / 10
 	pub const TransactionByteFee: Balance = system_parachains_constants::polkadot::fee::TRANSACTION_BYTE_FEE;
+	/// Share of tx and XCM execution fees for the DAP; tips go to the collators.
+	pub const AccumulateForwardFeePercent: sp_runtime::Percent = sp_runtime::Percent::from_percent(100);
 }
+
+/// Sends fees to the DAP, via the accumulation account, and tips to the collators.
+pub type DealWithFeesAccumulate = pallet_accumulate_and_forward::DealWithFeesSplit<
+	Runtime,
+	AccumulateForwardFeePercent,
+	frame_support::traits::tokens::imbalance::ResolveTo<
+		pallet_collator_selection::StakingPotAccountId<Runtime>,
+		Balances,
+	>,
+>;
 
 impl pallet_transaction_payment::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
 	type OnChargeTransaction =
-		pallet_transaction_payment::FungibleAdapter<Balances, DealWithFees<Runtime>>;
+		pallet_transaction_payment::FungibleAdapter<Balances, DealWithFeesAccumulate>;
 	type OperationalFeeMultiplier = ConstU8<5>;
 	type WeightToFee = WeightToFee<Self>;
 	type LengthToFee = ConstantMultiplier<Balance, TransactionByteFee>;
@@ -360,7 +373,7 @@ impl cumulus_pallet_parachain_system::Config for Runtime {
 	type ReservedXcmpWeight = ReservedXcmpWeight;
 	type CheckAssociatedRelayNumber = RelayNumberMonotonicallyIncreases;
 	type ConsensusHook = ConsensusHook;
-	type RelayParentOffset = ConstU32<0>;
+	type RelayParentOffset = ConstU32<RELAY_PARENT_OFFSET>;
 }
 
 type ConsensusHook = cumulus_pallet_aura_ext::FixedVelocityConsensusHook<

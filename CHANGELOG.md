@@ -9,6 +9,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Added
 
 - Asset Hub, People and Bulletin Polkadot: a validator's operator can manage its collator session keys through a `StakingOperator` proxy. On Asset Hub the existing `StakingOperator` proxy type can now also call `session.set_keys` and `session.purge_keys`, next to validate, chill, kick and the relay chain keys. People gets new `Staking` and `StakingOperator` proxy types. `StakingOperator` can call `session.set_keys` and `session.purge_keys`, also in `utility.batch`, `batch_all` and `force_batch`. `Staking` can do the same and add or remove `StakingOperator` proxies. Bulletin gets `pallet-proxy` with the proxy types `Any`, `Staking` and `StakingOperator`, with the same filters as People ([#1415](https://github.com/polkadot-fellows/runtimes/pull/1415)).
+- Asset Hub Polkadot and Kusama: `AhOps::remove_empty_holds` lets anyone remove empty `Balances::Holds` entries ([polkadot-fellows/runtimes#1424](https://github.com/polkadot-fellows/runtimes/pull/1424)).
+
+### Changed
+
+- Bulletin Polkadot: switch to slot-based authoring. **Every Bulletin collator must run with `--authoring slot-based` before this upgrade is enacted**: the default lookahead collator stops producing blocks after the upgrade. The runtime sets `RelayParentOffset` to 1, and `UNINCLUDED_SEGMENT_CAPACITY` changes from 3 to 4 for the extra unincluded block ([#1408](https://github.com/polkadot-fellows/runtimes/pull/1408)).
+
+### Changed
+
+- Polkadot Relay: XCM delivery fees, slashes and staking reward remainders go to the DAP on Asset Hub. 80% of transaction and XCM execution fees go to the DAP and the rest to the block author; XCM execution fees used to go 100% to the block author ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+- Polkadot Bridge Hub, Bulletin, Collectives, Coretime and People: transaction, XCM and Snowbridge fees go to the DAP; tips stay with the collators ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+- Polkadot Relay and system chains: migrations drain the legacy treasury accounts to the DAP ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+
+### Removed
+
+- Polkadot system chains: remove the unused treasury accounts and `RelayTreasuryLocation` matchers ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
 
 ### Changed
 
