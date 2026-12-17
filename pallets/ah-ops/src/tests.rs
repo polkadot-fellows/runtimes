@@ -222,3 +222,37 @@ fn moonbeam_stellaswap_double_derived_translation() {
 		));
 	});
 }
+
+#[test]
+fn remove_empty_holds() {
+	use crate::{mock::*, Event};
+	use frame_support::{
+		dispatch::Pays,
+		traits::fungible::{Mutate, MutateHold},
+	};
+	type Holds = pallet_balances::Holds<AssetHub>;
+	let acc = |i: u8| AccountId32::from([i; 32]);
+	let call = |who: Vec<u8>| {
+		let who = who.into_iter().map(acc).collect();
+		AhOps::remove_empty_holds(RuntimeOrigin::signed(acc(0)), who).unwrap().pays_fee
+	};
+
+	new_test_ext().execute_with(|| {
+		System::set_block_number(1);
+		// 1..=9 have an empty entry, 10 has a hold, 11 has no entry.
+		(1..=9).map(acc).for_each(|a| Holds::insert(&a, Holds::get(&a)));
+		let reason = RuntimeHoldReason::Staking(pallet_staking_async::HoldReason::Staking);
+		assert_ok!(Balances::mint_into(&acc(10), 100));
+		assert_ok!(Balances::hold(&reason, &acc(10), 40));
+		let holds = Holds::get(acc(10));
+
+		// 8 of 10 removed: paid.
+		assert_eq!(call(vec![1, 2, 3, 4, 5, 6, 7, 8, 10, 11]), Pays::Yes);
+		System::assert_last_event(Event::EmptyHoldsRemoved { removed: 8 }.into());
+		assert!((1..=8).all(|i| !Holds::contains_key(acc(i))));
+		assert_eq!(Holds::get(acc(10)), holds);
+		// 1 of 1 removed: free. Nothing left: paid.
+		assert_eq!(call(vec![9]), Pays::No);
+		assert_eq!(call(vec![9]), Pays::Yes);
+	});
+}
