@@ -333,6 +333,25 @@ serial_test = { version = "3" }
 # TODO 2612-review: remove once stable2612 is on crates.io, and set the six `git` workspace
 # dependencies above back to their published versions.
 [patch.crates-io]
+# TODO encointer: local encointer-pallets on stable2612; drop once published
+encointer-balances-tx-payment = { path = "../pallets/balances-tx-payment" }
+encointer-balances-tx-payment-rpc-runtime-api = { path = "../pallets/balances-tx-payment/rpc/runtime-api" }
+encointer-primitives = { path = "../pallets/primitives" }
+pallet-encointer-balances = { path = "../pallets/balances" }
+pallet-encointer-bazaar = { path = "../pallets/bazaar" }
+pallet-encointer-bazaar-rpc-runtime-api = { path = "../pallets/bazaar/rpc/runtime-api" }
+pallet-encointer-ceremonies = { path = "../pallets/ceremonies" }
+pallet-encointer-ceremonies-rpc-runtime-api = { path = "../pallets/ceremonies/rpc/runtime-api" }
+pallet-encointer-communities = { path = "../pallets/communities" }
+pallet-encointer-communities-rpc-runtime-api = { path = "../pallets/communities/rpc/runtime-api" }
+pallet-encointer-democracy = { path = "../pallets/democracy" }
+pallet-encointer-faucet = { path = "../pallets/faucet" }
+pallet-encointer-offline-payment = { path = "../pallets/offline-payment" }
+pallet-encointer-reputation-commitments = { path = "../pallets/reputation-commitments" }
+pallet-encointer-reputation-rings = { path = "../pallets/reputation-rings" }
+pallet-encointer-scheduler = { path = "../pallets/scheduler" }
+pallet-encointer-treasuries = { path = "../pallets/treasuries" }
+pallet-encointer-treasuries-rpc-runtime-api = { path = "../pallets/treasuries/rpc/runtime-api" }
 asset-test-utils = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc1" }
 assets-common = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc1" }
 binary-merkle-tree = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc1" }
