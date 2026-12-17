@@ -38,6 +38,11 @@ fn people_kusama_genesis(
 					AccumulateForward::accumulation_account(),
 					PEOPLE_KUSAMA_ED,
 				)))
+				.chain(core::iter::once((
+					crate::PolkadotXcm::trap_account()
+						.expect("the trap location converts to an account"),
+					PEOPLE_KUSAMA_ED,
+				)))
 				.collect(),
 			dev_accounts: None,
 		},

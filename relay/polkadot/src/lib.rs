@@ -434,6 +434,17 @@ impl pallet_accumulate_and_forward::Config for Runtime {
 	type MinTransferAmount = MinForwardAmount;
 	type BlockNumberProvider = System;
 	type WeightInfo = weights::pallet_accumulate_and_forward::WeightInfo<Runtime>;
+	#[cfg(feature = "runtime-benchmarks")]
+	type BenchmarkHelper = xcm_builder::TeleportForwarderBenchmarkHelper<
+		polkadot_runtime_common::xcm_sender::ToParachainDeliveryHelper<
+			xcm_config::XcmConfig,
+			(),
+			xcm_config::PriceForChildParachainDelivery,
+			polkadot_runtime_constants::system_parachain::AssetHubParaId,
+			Dmp,
+		>,
+		AssetHubLocation,
+	>;
 }
 
 parameter_types! {
@@ -545,25 +556,6 @@ type DealWithFeesAccumulate = pallet_accumulate_and_forward::DealWithFeesSplit<
 	AccumulateForwardFeePercent,
 	ToAuthor<Runtime>,
 >;
-
-/// Splits XCM execution fees the same way as transaction fees.
-///
-/// TODO: remove once `DealWithFeesSplit` handles single payments upstream; its default
-/// `on_unbalanced` burns the XCM trader's fee. Fixed by
-/// <https://github.com/paritytech/polkadot-sdk/pull/14256> (issue
-/// <https://github.com/paritytech/polkadot-sdk/issues/14255>). Once a release with the fix is
-/// in, switch the XCM trader to `DealWithFeesAccumulate` and drop this wrapper.
-pub struct DealWithXcmFeesAccumulate;
-
-impl
-	frame_support::traits::OnUnbalanced<
-		frame_support::traits::fungible::Credit<AccountId, Balances>,
-	> for DealWithXcmFeesAccumulate
-{
-	fn on_nonzero_unbalanced(fee: frame_support::traits::fungible::Credit<AccountId, Balances>) {
-		DealWithFeesAccumulate::on_unbalanceds(core::iter::once(fee));
-	}
-}
 
 impl pallet_transaction_payment::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
@@ -2044,6 +2036,7 @@ pub mod migrations {
 		RemoveElectionProviderMultiPhasePallet,
 		stale_dmp_queues::RemoveStaleDmpQueues,
 		DrainLegacyTreasuryToAccumulationAccount,
+		pallet_xcm::migration::v2::MigrateToV2<Runtime>,
 	);
 
 	/// All migrations that will run on the next runtime upgrade.
@@ -2159,11 +2152,8 @@ mod benches {
 		}
 	}
 	impl pallet_offences_benchmarking::Config for Runtime {}
-	impl frame_system_benchmarking::Config for Runtime {
-		fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-			Some(RuntimeCall::Utility(pallet_utility::Call::batch { calls }))
-		}
-	}
+	// TODO 2612-review: restore `batch_call` with polkadot-sdk#14307.
+	impl frame_system_benchmarking::Config for Runtime {}
 	impl frame_benchmarking::baseline::Config for Runtime {}
 
 	parameter_types! {
@@ -2228,14 +2218,16 @@ mod benches {
 
 		/// `Utility::batch`, so weighing a `Transact` recurses over every nested call.
 		fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-			Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch { calls }))
+			Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch {
+				calls: calls.into_iter().map(Into::into).collect(),
+			}))
 		}
 
 		/// `Multisig::as_multi_threshold_1`, a single-call dispatcher to nest calls with.
 		fn wrap_call(call: RuntimeCall) -> Option<RuntimeCall> {
 			Some(RuntimeCall::Multisig(pallet_multisig::Call::<Runtime>::as_multi_threshold_1 {
 				other_signatories: Vec::new(),
-				call: alloc::boxed::Box::new(call),
+				call: alloc::boxed::Box::new(call.into()),
 			}))
 		}
 	}

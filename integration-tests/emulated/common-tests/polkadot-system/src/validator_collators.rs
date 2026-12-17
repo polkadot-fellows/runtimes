@@ -214,12 +214,24 @@ where
 	let alice = Sr25519Keyring::Alice.to_account_id();
 	let report_three_blocks_of_alice = || {
 		CollatingChain::execute_with(|| {
+			DrawnCollators::<RuntimeOf<CollatingChain>>::put(
+				pallet_validator_collators::EraCollators {
+					era: 1,
+					collators: vec![alice.clone()].try_into().unwrap(),
+				},
+			);
 			for _ in 0..3 {
 				<ValidatorCollators<RuntimeOf<CollatingChain>> as pallet_authorship::EventHandler<
 					_,
 					_,
 				>>::note_author(alice.clone());
 			}
+			assert_eq!(
+				pallet_validator_collators::AuthoredBlocks::<RuntimeOf<CollatingChain>>::get(
+					&alice
+				),
+				3
+			);
 			// The emulator does not run `on_poll`.
 			<ValidatorCollators<RuntimeOf<CollatingChain>> as Hooks<_>>::on_poll(
 				pallet_validator_collators::ReportPeriod::<RuntimeOf<CollatingChain>>::get(),

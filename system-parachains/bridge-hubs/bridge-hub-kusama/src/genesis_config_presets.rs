@@ -40,6 +40,11 @@ fn bridge_hub_kusama_genesis(
 					AccumulateForward::accumulation_account(),
 					BRIDGE_HUB_KUSAMA_ED,
 				)))
+				.chain(core::iter::once((
+					crate::PolkadotXcm::trap_account()
+						.expect("the trap location converts to an account"),
+					BRIDGE_HUB_KUSAMA_ED,
+				)))
 				.collect(),
 			dev_accounts: None,
 		},

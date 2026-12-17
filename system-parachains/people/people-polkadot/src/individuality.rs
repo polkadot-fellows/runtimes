@@ -811,7 +811,7 @@ pub mod benchmark_utils {
 
 			// Fake HRMP egress channels so benchmarks that send XCM succeed. They use para ids
 			// `0..MaxSubscribers` and `1000..1000 + MaxSubscribers`.
-			let max_subscribers =
+			let max_subscribers: u32 =
 				<Runtime as indiv_pallet_members_notifier::Config>::MaxSubscribers::get();
 			let channel = AbridgedHrmpChannel {
 				max_capacity: 1000,

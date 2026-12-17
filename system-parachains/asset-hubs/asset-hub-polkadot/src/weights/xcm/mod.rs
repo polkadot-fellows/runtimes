@@ -61,6 +61,7 @@ impl WeighAssets for Assets {
 }
 
 pub struct AssetHubPolkadotXcmWeight<Call>(core::marker::PhantomData<Call>);
+// TODO 2612-review: switch to `weigh_assets_with_base` with polkadot-sdk#14283.
 impl<Call> XcmWeightInfo<Call> for AssetHubPolkadotXcmWeight<Call> {
 	fn withdraw_asset(assets: &Assets) -> Weight {
 		assets.weigh_assets(XcmFungibleWeight::<Runtime>::withdraw_asset())

@@ -38,6 +38,11 @@ fn people_polkadot_genesis(
 					AccumulateForward::accumulation_account(),
 					PEOPLE_POLKADOT_ED,
 				)))
+				.chain(core::iter::once((
+					crate::PolkadotXcm::trap_account()
+						.expect("the trap location converts to an account"),
+					PEOPLE_POLKADOT_ED,
+				)))
 				.collect(),
 			dev_accounts: None,
 		},

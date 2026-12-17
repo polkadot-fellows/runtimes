@@ -144,7 +144,7 @@ fn proxy_type_superset_relation_matches_call_filters() {
 		RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![] }),
 		RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
 			other_signatories: vec![],
-			call: Box::new(remark),
+			call: Box::new(remark.into()),
 		}),
 		RuntimeCall::Proxy(pallet_proxy::Call::reject_announcement {
 			delegate: who.clone().into(),

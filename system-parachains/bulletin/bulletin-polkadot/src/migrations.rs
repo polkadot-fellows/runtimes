@@ -28,6 +28,7 @@ pub type Unreleased = (
 		AdMigrationVersion,
 		ad_migration::KeysTranslator,
 	>,
+	pallet_xcm::migration::v2::MigrateToV2<crate::Runtime>,
 );
 
 /// Migrations/checks that do not need to be versioned and can run on every update.

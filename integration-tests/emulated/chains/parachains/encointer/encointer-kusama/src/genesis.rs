@@ -38,6 +38,11 @@ pub fn genesis() -> sp_core::storage::Storage {
 				.into_iter()
 				.chain([TreasuryAccount::get(), StakingPot::get()])
 				.map(|k| (k, ED * 4096 * 4096))
+				.chain([(
+					encointer_kusama_runtime::PolkadotXcm::trap_account()
+						.expect("the trap location converts to an account"),
+					ED,
+				)])
 				.collect(),
 			dev_accounts: None,
 		},

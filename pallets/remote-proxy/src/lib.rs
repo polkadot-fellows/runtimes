@@ -135,7 +135,9 @@ pub mod pallet {
 	use super::*;
 	use cumulus_pallet_parachain_system::OnSystemEvent;
 	use cumulus_primitives_core::PersistedValidationData;
-	use frame_support::{dispatch_context, pallet_prelude::*, traits::IsSubType};
+	use frame_support::{
+		dispatch::CachedCall, dispatch_context, pallet_prelude::*, traits::IsSubType,
+	};
 	use frame_system::pallet_prelude::*;
 	use sp_runtime::traits::{Dispatchable, StaticLookup, Zero};
 
@@ -302,13 +304,13 @@ pub mod pallet {
 			origin: OriginFor<T>,
 			real: AccountIdLookupOf<T>,
 			force_proxy_type: Option<T::ProxyType>,
-			call: Box<<T as pallet_proxy::Config>::RuntimeCall>,
+			call: Box<CachedCall<<T as pallet_proxy::Config>::RuntimeCall>>,
 			proof: RemoteProxyProof<RemoteBlockNumberOf<T, I>>,
 		) -> DispatchResult {
 			let who = ensure_signed(origin)?;
 			let real = T::Lookup::lookup(real)?;
 
-			Self::do_remote_proxy(who, real, force_proxy_type, *call, proof)
+			Self::do_remote_proxy(who, real, force_proxy_type, (*call).into_inner(), proof)
 		}
 
 		/// Register a given remote proxy proof in the current [`dispatch_context`].
@@ -382,7 +384,7 @@ pub mod pallet {
 			origin: OriginFor<T>,
 			real: AccountIdLookupOf<T>,
 			force_proxy_type: Option<T::ProxyType>,
-			call: Box<<T as pallet_proxy::Config>::RuntimeCall>,
+			call: Box<CachedCall<<T as pallet_proxy::Config>::RuntimeCall>>,
 		) -> DispatchResult {
 			let who = ensure_signed(origin)?;
 			let real = T::Lookup::lookup(real)?;
@@ -394,7 +396,7 @@ pub mod pallet {
 			.flatten()
 			.ok_or(Error::<T, I>::ProxyProofNotRegistered)?;
 
-			Self::do_remote_proxy(who, real, force_proxy_type, *call, proof)
+			Self::do_remote_proxy(who, real, force_proxy_type, (*call).into_inner(), proof)
 		}
 	}
 

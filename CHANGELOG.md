@@ -13,10 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- Update all runtimes to `polkadot-sdk` `stable2612` ([#TBD](https://github.com/polkadot-fellows/runtimes/pull/TBD)).
+- All runtimes with `pallet-xcm` (all but Glutton): trapped XCM assets are held by a trap account and can be claimed in parts. A migration mints one existential deposit into the trap account on each chain. Issuers of non-sufficient assets should call `assets.touch_other(asset_id, trap_account)` once, otherwise their asset is burned when trapped. Assets trapped before the upgrade are claimed as before, but must be claimed before December 2027, when they are removed ([SDK #13716](https://github.com/paritytech/polkadot-sdk/pull/13716), [#TBD](https://github.com/polkadot-fellows/runtimes/pull/TBD)).
+- Asset Hub Polkadot and Kusama: `unbond` uses the full `BondingDuration` for validators and for stashes that were validator candidates in the last `BondingDuration` eras. `withdraw_unbonded` waits until the slashes of the active era are applied ([SDK #14338](https://github.com/paritytech/polkadot-sdk/pull/14338), [#TBD](https://github.com/polkadot-fellows/runtimes/pull/TBD)).
 - Bulletin Polkadot: switch to slot-based authoring. **Every Bulletin collator must run with `--authoring slot-based` before this upgrade is enacted**: the default lookahead collator stops producing blocks after the upgrade. The runtime sets `RelayParentOffset` to 1, and `UNINCLUDED_SEGMENT_CAPACITY` changes from 3 to 4 for the extra unincluded block ([#1408](https://github.com/polkadot-fellows/runtimes/pull/1408)).
-
-### Changed
-
 - Polkadot Relay: XCM delivery fees, slashes and staking reward remainders go to the DAP on Asset Hub. 80% of transaction and XCM execution fees go to the DAP and the rest to the block author; XCM execution fees used to go 100% to the block author ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
 - Polkadot Bridge Hub, Bulletin, Collectives, Coretime and People: transaction, XCM and Snowbridge fees go to the DAP; tips stay with the collators ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
 - Polkadot Relay and system chains: migrations drain the legacy treasury accounts to the DAP ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).

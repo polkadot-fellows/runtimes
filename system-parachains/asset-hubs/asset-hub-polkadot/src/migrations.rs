@@ -32,6 +32,7 @@ pub type Unreleased = (
 		crate::AdMigrationVersion,
 		ad_migration::KeysTranslator,
 	>,
+	pallet_xcm::migration::v2::MigrateToV2<crate::Runtime>,
 );
 
 frame_support::parameter_types! {

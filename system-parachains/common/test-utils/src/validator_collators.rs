@@ -124,10 +124,10 @@ pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalle
 
 		// THEN two forced rotations draw no validator and the invulnerables collate unchanged
 		assert_eq!(Session::<Runtime>::current_index(), session_before + 2);
-		// AND both blocks counted their author
+		// AND blocks of invulnerables are not counted
 		assert_eq!(
 			pallet_validator_collators::AuthoredBlocks::<Runtime>::iter_values().sum::<u32>(),
-			2
+			0
 		);
 		assert_eq!(PendingRotation::<Runtime>::get(), RotationState::Idle);
 		assert_eq!(
@@ -381,7 +381,7 @@ pub fn report_reaches_asset_hub_as_an_unpaid_transact<Runtime, OutboundMessages>
 		.with_safe_xcm_version(xcm::latest::VERSION)
 		.build()
 		.execute_with(|| {
-			// GIVEN a set with Alice, and blocks of Alice and of an invulnerable
+			// GIVEN a set with Alice drawn, and blocks of Alice and of an invulnerable
 			cumulus_pallet_parachain_system::Pallet::<Runtime>::open_outbound_hrmp_channel_for_benchmarks_or_tests(
 				asset_hub_id.into(),
 			);
@@ -394,6 +394,12 @@ pub fn report_reaches_asset_hub_as_an_unpaid_transact<Runtime, OutboundMessages>
 					.try_into()
 					.unwrap_or_else(|_| panic!("one validator fits `MaxValidators`")),
 			));
+			DrawnCollators::<Runtime>::put(pallet_validator_collators::EraCollators {
+				era: 1,
+				collators: vec![alice.clone()]
+					.try_into()
+					.unwrap_or_else(|_| panic!("one validator fits `MaxValidators`")),
+			});
 			for who in [&alice, &alice, &alice, &invulnerable] {
 				<ValidatorCollators<Runtime> as pallet_authorship::EventHandler<_, _>>::note_author(
 					who.clone(),
@@ -411,7 +417,7 @@ pub fn report_reaches_asset_hub_as_an_unpaid_transact<Runtime, OutboundMessages>
 			// THEN only Alice's count is reported
 			let reported: <Runtime as frame_system::Config>::RuntimeEvent =
 				pallet_validator_collators::Event::<Runtime>::BlocksReported {
-					authors: 2,
+					authors: 1,
 					reported: 1,
 				}
 				.into();

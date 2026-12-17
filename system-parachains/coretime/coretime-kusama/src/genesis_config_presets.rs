@@ -41,6 +41,11 @@ fn coretime_kusama_genesis(
 					AccumulateForward::accumulation_account(),
 					CORETIME_KUSAMA_ED,
 				)))
+				.chain(core::iter::once((
+					crate::PolkadotXcm::trap_account()
+						.expect("the trap location converts to an account"),
+					CORETIME_KUSAMA_ED,
+				)))
 				.collect(),
 			dev_accounts: None,
 		},

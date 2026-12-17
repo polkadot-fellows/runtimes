@@ -1033,7 +1033,7 @@ fn staking_proxy_can_manage_staking_operator() {
 				RuntimeOrigin::signed(bob.clone()),
 				<Runtime as frame_system::Config>::Lookup::unlookup(alice.clone()),
 				None,
-				Box::new(add_call)
+				Box::new(add_call.into())
 			));
 
 			// Then: Carol is Alice's StakingOperator proxy
@@ -1057,7 +1057,7 @@ fn staking_proxy_can_manage_staking_operator() {
 				RuntimeOrigin::signed(bob.clone()),
 				<Runtime as frame_system::Config>::Lookup::unlookup(alice.clone()),
 				None,
-				Box::new(add_any_call),
+				Box::new(add_any_call.into()),
 			));
 
 			// Then: The ProxyExecuted event should contain CallFiltered error
@@ -1097,7 +1097,7 @@ fn staking_proxy_can_manage_staking_operator() {
 				RuntimeOrigin::signed(bob.clone()),
 				<Runtime as frame_system::Config>::Lookup::unlookup(alice.clone()),
 				None,
-				Box::new(remove_call)
+				Box::new(remove_call.into())
 			));
 
 			// Then: Carol is no longer Alice's StakingOperator proxy
@@ -1151,16 +1151,16 @@ fn staking_operator_filter_allows_validator_ops_and_session_keys() {
 	// StakingOperator cannot use other utility calls
 	assert!(!operator.filter(&RuntimeCall::Utility(pallet_utility::Call::as_derivative {
 		index: 0,
-		call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] })),
+		call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] }).into()),
 	})));
 	assert!(!operator.filter(&RuntimeCall::Utility(pallet_utility::Call::dispatch_as {
 		as_origin: Box::new(asset_hub_polkadot_runtime::OriginCaller::system(
 			frame_system::RawOrigin::Root,
 		)),
-		call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] })),
+		call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] }).into()),
 	})));
 	assert!(!operator.filter(&RuntimeCall::Utility(pallet_utility::Call::with_weight {
-		call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] })),
+		call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] }).into()),
 		weight: Default::default(),
 	})));
 
@@ -1231,7 +1231,7 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 				RuntimeOrigin::signed(controller.clone()),
 				pure_stash.clone().into(),
 				None,
-				Box::new(add_operator_call),
+				Box::new(add_operator_call.into()),
 			));
 
 			// THEN: operator can call chill on behalf of pure proxy stash
@@ -1240,7 +1240,7 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 				RuntimeOrigin::signed(operator.clone()),
 				pure_stash.clone().into(),
 				None,
-				Box::new(chill_call),
+				Box::new(chill_call.into()),
 			));
 
 			// THEN: operator can call validate on behalf of pure proxy stash
@@ -1251,7 +1251,7 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 				RuntimeOrigin::signed(operator.clone()),
 				pure_stash.clone().into(),
 				None,
-				Box::new(validate_call),
+				Box::new(validate_call.into()),
 			));
 
 			// THEN: operator can call purge_keys (session key management on AssetHub)
@@ -1263,7 +1263,7 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 				RuntimeOrigin::signed(operator.clone()),
 				pure_stash.clone().into(),
 				None,
-				Box::new(purge_keys_call),
+				Box::new(purge_keys_call.into()),
 			));
 
 			// THEN: operator CANNOT call bond (fund management is forbidden)
@@ -1275,7 +1275,7 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 				RuntimeOrigin::signed(operator.clone()),
 				pure_stash.clone().into(),
 				None,
-				Box::new(bond_call),
+				Box::new(bond_call.into()),
 			));
 			// Check that the proxied call failed due to filter (CallFiltered error)
 			frame_system::Pallet::<Runtime>::assert_last_event(
@@ -2171,9 +2171,17 @@ mod validator_collators {
 						&mut frame_support::weights::WeightMeter::new(),
 					);
 				};
-				// GIVEN era 1 is active with Alice exposed and the stored set of Alice
+				// GIVEN era 1 is active with Alice exposed, and Alice drawn from the stored set
 				activate_era_one_with(&alice);
 				assert_ok!(ValidatorCollators::receive_validator_set(1, [alice.clone()]));
+				pallet_validator_collators::DrawnCollators::<Runtime>::put(
+					pallet_validator_collators::EraCollators {
+						era: 1,
+						collators: vec![alice.clone()]
+							.try_into()
+							.expect("one validator fits `MaxValidators`"),
+					},
+				);
 
 				// WHEN Alice's blocks are reported under the default points
 				report();

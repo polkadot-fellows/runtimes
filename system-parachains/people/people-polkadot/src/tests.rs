@@ -926,7 +926,7 @@ mod proxies {
 			&[
 				RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
 					other_signatories: vec![],
-					call: Box::new(set_keys()),
+					call: Box::new(set_keys().into()),
 				}),
 				RuntimeCall::Identity(pallet_identity::Call::clear_identity {}),
 				RuntimeCall::Identity(pallet_identity::Call::quit_sub {}),
@@ -953,11 +953,11 @@ mod proxies {
 			RuntimeCall::Utility(pallet_utility::Call::force_batch { calls: vec![] }),
 			RuntimeCall::Utility(pallet_utility::Call::as_derivative {
 				index: 0,
-				call: Box::new(remark.clone()),
+				call: Box::new(remark.clone().into()),
 			}),
 			RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
 				other_signatories: vec![],
-				call: Box::new(remark),
+				call: Box::new(remark.into()),
 			}),
 			RuntimeCall::Proxy(pallet_proxy::Call::reject_announcement {
 				delegate: who.clone(),

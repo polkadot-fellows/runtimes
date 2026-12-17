@@ -51,6 +51,7 @@ use core::marker::PhantomData;
 /// Weight functions for `runtime_parachains::inclusion`.
 pub struct WeightInfo<T>(PhantomData<T>);
 impl<T: frame_system::Config> runtime_parachains::inclusion::WeightInfo for WeightInfo<T> {
+	// TODO 2612-bench: copied from polkadot-sdk stable2612 westend
 	/// Storage: `ParasShared::CurrentSessionIndex` (r:1 w:0)
 	/// Proof: `ParasShared::CurrentSessionIndex` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `ParaSessionInfo::AccountKeys` (r:1 w:0)
@@ -59,8 +60,8 @@ impl<T: frame_system::Config> runtime_parachains::inclusion::WeightInfo for Weig
 	/// Proof: `Session::Validators` (`max_values`: Some(1), `max_size`: None, mode: `Measured`)
 	/// Storage: `StakingAhClient::Mode` (r:1 w:0)
 	/// Proof: `StakingAhClient::Mode` (`max_values`: Some(1), `max_size`: Some(1), added: 496, mode: `MaxEncodedLen`)
-	/// Storage: `Staking::ActiveEra` (r:1 w:0)
-	/// Proof: `Staking::ActiveEra` (`max_values`: Some(1), `max_size`: Some(13), added: 508, mode: `MaxEncodedLen`)
+	/// Storage: `StakingAhClient::ValidatorPoints` (r:1 w:1)
+	/// Proof: `StakingAhClient::ValidatorPoints` (`max_values`: None, `max_size`: Some(44), added: 2519, mode: `MaxEncodedLen`)
 	/// Storage: `Paras::FutureCodeHash` (r:1 w:1)
 	/// Proof: `Paras::FutureCodeHash` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `Paras::CurrentCodeHash` (r:1 w:0)
@@ -86,17 +87,17 @@ impl<T: frame_system::Config> runtime_parachains::inclusion::WeightInfo for Weig
 	/// Storage: `MessageQueue::BookStateFor` (r:1 w:1)
 	/// Proof: `MessageQueue::BookStateFor` (`max_values`: None, `max_size`: Some(55), added: 2530, mode: `MaxEncodedLen`)
 	/// Storage: `MessageQueue::Pages` (r:1 w:3)
-	/// Proof: `MessageQueue::Pages` (`max_values`: None, `max_size`: Some(65586), added: 68061, mode: `MaxEncodedLen`)
+	/// Proof: `MessageQueue::Pages` (`max_values`: None, `max_size`: Some(131122), added: 133597, mode: `MaxEncodedLen`)
 	/// Storage: `Hrmp::HrmpChannelDigests` (r:3 w:3)
 	/// Proof: `Hrmp::HrmpChannelDigests` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `Hrmp::HrmpChannels` (r:2 w:2)
 	/// Proof: `Hrmp::HrmpChannels` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `Hrmp::HrmpChannelContents` (r:2 w:2)
 	/// Proof: `Hrmp::HrmpChannelContents` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// Storage: `ParaInclusion::RecentProvides` (r:1 w:1)
+	/// Proof: `ParaInclusion::RecentProvides` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `Paras::FutureCodeUpgrades` (r:1 w:0)
 	/// Proof: `Paras::FutureCodeUpgrades` (`max_values`: None, `max_size`: None, mode: `Measured`)
-	/// Storage: `Registrar::Paras` (r:1 w:0)
-	/// Proof: `Registrar::Paras` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: UNKNOWN KEY `0x3a72656c61795f64697370617463685f71756575655f72656d61696e696e675f` (r:0 w:1)
 	/// Proof: UNKNOWN KEY `0x3a72656c61795f64697370617463685f71756575655f72656d61696e696e675f` (r:0 w:1)
 	/// Storage: `Hrmp::HrmpWatermarks` (r:0 w:1)
@@ -114,27 +115,51 @@ impl<T: frame_system::Config> runtime_parachains::inclusion::WeightInfo for Weig
 	/// The range of component `u` is `[0, 2]`.
 	/// The range of component `h` is `[0, 2]`.
 	/// The range of component `c` is `[0, 1]`.
-	fn enact_candidate(u: u32, h: u32, c: u32, ) -> Weight {
+	/// The range of component `p` is `[0, 1]`.
+	fn enact_candidate(u: u32, h: u32, c: u32, p: u32, ) -> Weight {
 		// Proof Size summary in bytes:
-		//  Measured:  `1258 + c * (15992 ±0) + h * (92 ±0) + u * (65723 ±0)`
-		//  Estimated: `69051 + c * (17562 ±2_184) + h * (12156 ±2_962) + u * (38785 ±2_962)`
-		// Minimum execution time: 486_811_000 picoseconds.
-		Weight::from_parts(510_740_000, 0)
-			.saturating_add(Weight::from_parts(0, 69051))
-			// Standard Error: 1_486_041
-			.saturating_add(Weight::from_parts(78_946_198, 0).saturating_mul(u.into()))
-			// Standard Error: 1_486_041
-			.saturating_add(Weight::from_parts(132_447_161, 0).saturating_mul(h.into()))
-			.saturating_add(T::DbWeight::get().reads(10))
+		//  Measured:  `764 + c * (15992 ±0) + h * (92 ±0) + p * (4141 ±0) + u * (131259 ±0)`
+		//  Estimated: `134587 + c * (22615 ±4_202) + h * (6068 ±2_279) + p * (15399 ±3_711) + u * (59322 ±2_279)`
+		// Minimum execution time: 1_126_485_000 picoseconds.
+		Weight::from_parts(38_284_673, 0)
+			.saturating_add(Weight::from_parts(0, 134587))
+			// Standard Error: 1_938_161
+			.saturating_add(Weight::from_parts(493_804_549, 0).saturating_mul(u.into()))
+			// Standard Error: 1_938_161
+			.saturating_add(Weight::from_parts(565_566_519, 0).saturating_mul(h.into()))
+			// Standard Error: 3_209_585
+			.saturating_add(Weight::from_parts(88_416_686, 0).saturating_mul(c.into()))
+			// Standard Error: 3_209_585
+			.saturating_add(Weight::from_parts(33_715_902, 0).saturating_mul(p.into()))
+			.saturating_add(T::DbWeight::get().reads(8))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(u.into())))
 			.saturating_add(T::DbWeight::get().reads((3_u64).saturating_mul(h.into())))
 			.saturating_add(T::DbWeight::get().reads((9_u64).saturating_mul(c.into())))
-			.saturating_add(T::DbWeight::get().writes(4))
+			.saturating_add(T::DbWeight::get().reads((2_u64).saturating_mul(p.into())))
+			.saturating_add(T::DbWeight::get().writes(3))
 			.saturating_add(T::DbWeight::get().writes((3_u64).saturating_mul(u.into())))
 			.saturating_add(T::DbWeight::get().writes((4_u64).saturating_mul(h.into())))
 			.saturating_add(T::DbWeight::get().writes((8_u64).saturating_mul(c.into())))
-			.saturating_add(Weight::from_parts(0, 17562).saturating_mul(c.into()))
-			.saturating_add(Weight::from_parts(0, 12156).saturating_mul(h.into()))
-			.saturating_add(Weight::from_parts(0, 38785).saturating_mul(u.into()))
+			.saturating_add(T::DbWeight::get().writes((2_u64).saturating_mul(p.into())))
+			.saturating_add(Weight::from_parts(0, 22615).saturating_mul(c.into()))
+			.saturating_add(Weight::from_parts(0, 6068).saturating_mul(h.into()))
+			.saturating_add(Weight::from_parts(0, 15399).saturating_mul(p.into()))
+			.saturating_add(Weight::from_parts(0, 59322).saturating_mul(u.into()))
+	}
+	// TODO 2612-bench: copied from polkadot-sdk stable2612 westend
+	/// Storage: `ParaInclusion::RecentProvides` (r:256 w:0)
+	/// Proof: `ParaInclusion::RecentProvides` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	/// The range of component `r` is `[1, 256]`.
+	fn requires_satisfied(r: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `36 + r * (4117 ±0)`
+		//  Estimated: `1028 + r * (6593 ±0)`
+		// Minimum execution time: 9_449_000 picoseconds.
+		Weight::from_parts(9_815_000, 0)
+			.saturating_add(Weight::from_parts(0, 1028))
+			// Standard Error: 4_200
+			.saturating_add(Weight::from_parts(8_703_044, 0).saturating_mul(r.into()))
+			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(r.into())))
+			.saturating_add(Weight::from_parts(0, 6593).saturating_mul(r.into()))
 	}
 }
