@@ -1092,7 +1092,7 @@ parameter_types! {
 		+ <<Runtime as pallet_collator_selection::Config>::MaxInvulnerables as Get<u32>>::get()
 		+ <<Runtime as pallet_collator_selection::Config>::MaxCandidates as Get<u32>>::get()
 		+ LEFT_AUTHORS_BUFFER;
-	// Validators contribute no collators until governance raises the cap.
+	// No validators collate while no cap is stored.
 	pub const DefaultMaxCollators: pallet_validator_collators::CollatorDraw =
 		pallet_validator_collators::CollatorDraw::None;
 }

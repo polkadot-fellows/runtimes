@@ -325,9 +325,10 @@ where
 mod tests {
 	use super::*;
 
-	/// `invulnerables` accounts from `0`, then `candidates`, and `m` drawn validators from `1000`.
-	fn sets(invulnerables: u32, candidates: u32, m: u32) -> (Vec<u32>, Vec<u32>) {
-		((0..invulnerables + candidates).collect(), (1000..1000 + m).collect())
+	/// `invulnerables` accounts from `0`, then `candidates`, and `num_drawn` drawn validators from
+	/// `1000`.
+	fn sets(invulnerables: u32, candidates: u32, num_drawn: u32) -> (Vec<u32>, Vec<u32>) {
+		((0..invulnerables + candidates).collect(), (1000..1000 + num_drawn).collect())
 	}
 
 	fn is_drawn(id: &u32) -> bool {
@@ -356,8 +357,8 @@ mod tests {
 			.any(|(id, next)| is_candidate(id) && is_drawn(next))
 	}
 
-	fn interleave_all(a: &[u32], b: &[u32], invulnerables: u32) -> Vec<u32> {
-		interleave(Some(a.to_vec()), Some(b.to_vec()), invulnerables, u32::MAX)
+	fn interleave_all(collators: &[u32], drawn: &[u32], num_invulnerables: u32) -> Vec<u32> {
+		interleave(Some(collators.to_vec()), Some(drawn.to_vec()), num_invulnerables, u32::MAX)
 			.expect("both sides are set")
 	}
 
@@ -369,7 +370,7 @@ mod tests {
 			(8, 0, 20, 3),
 			(14, 0, 14, 1),
 			(3, 11, 20, 7),
-			// Without invulnerables they are spread after the candidates.
+			// Without invulnerables each candidate is followed by an even share.
 			(0, 4, 8, 2),
 		];
 		for (invulnerables, candidates, m, longest) in cases {
