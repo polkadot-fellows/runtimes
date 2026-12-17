@@ -14,12 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Changed
 
 - Bulletin Polkadot: switch to slot-based authoring. **Every Bulletin collator must run with `--authoring slot-based` before this upgrade is enacted**: the default lookahead collator stops producing blocks after the upgrade. The runtime sets `RelayParentOffset` to 1, and `UNINCLUDED_SEGMENT_CAPACITY` changes from 3 to 4 for the extra unincluded block ([#1408](https://github.com/polkadot-fellows/runtimes/pull/1408)).
-
-### Changed
-
 - Polkadot Relay: XCM delivery fees, slashes and staking reward remainders go to the DAP on Asset Hub. 80% of transaction and XCM execution fees go to the DAP and the rest to the block author; XCM execution fees used to go 100% to the block author ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
 - Polkadot Bridge Hub, Bulletin, Collectives, Coretime and People: transaction, XCM and Snowbridge fees go to the DAP; tips stay with the collators ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
 - Polkadot Relay and system chains: migrations drain the legacy treasury accounts to the DAP ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+- Polkadot and Kusama Relay: migrations remove the `Session::KeyOwner` entries of the `imon` key type left over from `im-online`, 157 on Polkadot and 166 on Kusama. They are removed only while `imon` is not a key type in `SessionKeys` ([#PR_NUMBER](https://github.com/polkadot-fellows/runtimes/pull/PR_NUMBER)).
 
 ### Removed
 

@@ -1937,6 +1937,7 @@ pub type TxExtension = (
 pub mod migrations {
 	use super::*;
 
+	pub mod im_online_key_owners;
 	pub mod stale_dmp_queues;
 
 	frame_support::parameter_types! {
@@ -2044,6 +2045,7 @@ pub mod migrations {
 		RemoveElectionProviderMultiPhasePallet,
 		stale_dmp_queues::RemoveStaleDmpQueues,
 		DrainLegacyTreasuryToAccumulationAccount,
+		im_online_key_owners::RemoveImOnlineKeyOwners,
 	);
 
 	/// All migrations that will run on the next runtime upgrade.
