@@ -19,6 +19,7 @@ use crate::{ad_migration, Runtime};
 use alloc::vec::Vec;
 use frame_support::{traits::OnRuntimeUpgrade, weights::Weight};
 use frame_system::RawOrigin;
+use sp_runtime::Perbill;
 use system_parachains_common::validator_collators::{
 	set_max_collators_unless_stored, upgraded_before,
 };
@@ -67,11 +68,19 @@ pub const INITIAL_COLLATION_POINTS: [(u32, u32); 3] = [
 	(polkadot_runtime_constants::system_parachain::BULLETIN_ID, 1_600),
 ];
 
-/// DAP split, in parts per billion of `buffer`, `staker_rewards` and `validator_incentive`.
-pub const INITIAL_COLLATION_BUDGET: [u32; 3] = [301_000_000, 452_000_000, 247_000_000];
+/// DAP split of `buffer`, `staker_rewards` and `validator_incentive`.
+pub const INITIAL_COLLATION_BUDGET: [Perbill; 3] = [
+	Perbill::from_parts(301_000_000),
+	Perbill::from_parts(452_000_000),
+	Perbill::from_parts(247_000_000),
+];
 
 /// DAP split on chain when the release was made. The upgrade replaces only this one.
-pub const BUDGET_BEFORE_COLLATION: [u32; 3] = [427_000_000, 452_000_000, 121_000_000];
+pub const BUDGET_BEFORE_COLLATION: [Perbill; 3] = [
+	Perbill::from_parts(427_000_000),
+	Perbill::from_parts(452_000_000),
+	Perbill::from_parts(121_000_000),
+];
 
 /// The DAP split of [`INITIAL_COLLATION_BUDGET`].
 pub fn initial_collation_budget_allocation() -> pallet_dap::BudgetAllocationMap {
@@ -83,7 +92,7 @@ pub fn budget_allocation_before_collation() -> pallet_dap::BudgetAllocationMap {
 	budget_allocation(BUDGET_BEFORE_COLLATION)
 }
 
-fn budget_allocation(parts: [u32; 3]) -> pallet_dap::BudgetAllocationMap {
+fn budget_allocation(parts: [Perbill; 3]) -> pallet_dap::BudgetAllocationMap {
 	use pallet_staking_async::{Seed, StakerRewardRecipient, ValidatorIncentiveRecipient};
 	use sp_staking::budget::BudgetRecipient;
 	type Pots = Seed<crate::staking::StakingPotsPalletId>;
@@ -93,7 +102,7 @@ fn budget_allocation(parts: [u32; 3]) -> pallet_dap::BudgetAllocationMap {
 		<ValidatorIncentiveRecipient<Pots> as BudgetRecipient<crate::AccountId>>::budget_key(),
 	]
 	.into_iter()
-	.zip(parts.map(sp_runtime::Perbill::from_parts))
+	.zip(parts)
 	.collect::<alloc::collections::BTreeMap<_, _>>()
 	.try_into()
 	.expect("three recipients fit the budget map")
@@ -224,7 +233,6 @@ impl OnRuntimeUpgrade for EnableValidatorCollation {
 		use codec::Decode;
 		use frame_support::{ensure, traits::Get};
 		use pallet_validator_collators::{CollatorDraw, MaxCollators};
-		use sp_runtime::Perbill;
 
 		let (gated_in, points, cap, switch): (
 			bool,
