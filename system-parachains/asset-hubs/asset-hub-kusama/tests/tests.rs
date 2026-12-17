@@ -1367,3 +1367,12 @@ fn asset_balance_changes_are_mirrored_as_erc20_transfer_logs() {
 			);
 		});
 }
+
+/// `pallet_xcm`'s trap account migration funds the trap account and keeps old traps claimable.
+#[test]
+fn pallet_xcm_trap_account_migration_works() {
+	parachains_runtimes_test_utils::test_cases::pallet_xcm_trap_account_migration_works::<Runtime>(
+		collator_session_keys(),
+		kusama_runtime_constants::system_parachain::ASSET_HUB_ID,
+	)
+}
