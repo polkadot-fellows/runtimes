@@ -92,27 +92,30 @@ pub fn budget_allocation_before_collation() -> pallet_dap::BudgetAllocationMap {
 	budget_allocation(BUDGET_BEFORE_COLLATION)
 }
 
-fn budget_allocation(parts: [Perbill; 3]) -> pallet_dap::BudgetAllocationMap {
+fn budget_allocation(
+	[buffer, staker_rewards, validator_incentive]: [Perbill; 3],
+) -> pallet_dap::BudgetAllocationMap {
 	use pallet_staking_async::{Seed, StakerRewardRecipient, ValidatorIncentiveRecipient};
 	use sp_staking::budget::BudgetRecipient;
 	type Pots = Seed<crate::staking::StakingPotsPalletId>;
-	[
-		<crate::Dap as BudgetRecipient<crate::AccountId>>::budget_key(),
-		<StakerRewardRecipient<Pots> as BudgetRecipient<crate::AccountId>>::budget_key(),
-		<ValidatorIncentiveRecipient<Pots> as BudgetRecipient<crate::AccountId>>::budget_key(),
-	]
-	.into_iter()
-	.zip(parts)
-	.collect::<alloc::collections::BTreeMap<_, _>>()
+	alloc::collections::BTreeMap::from([
+		(<crate::Dap as BudgetRecipient<crate::AccountId>>::budget_key(), buffer),
+		(
+			<StakerRewardRecipient<Pots> as BudgetRecipient<crate::AccountId>>::budget_key(),
+			staker_rewards,
+		),
+		(
+			<ValidatorIncentiveRecipient<Pots> as BudgetRecipient<crate::AccountId>>::budget_key(),
+			validator_incentive,
+		),
+	])
 	.try_into()
 	.expect("three recipients fit the budget map")
 }
 
-fn validator_collation_key() -> crate::RuntimeParametersKey {
-	use crate::dynamic_params::validator_collation;
-	crate::RuntimeParametersKey::ValidatorCollation(validator_collation::ParametersKey::Enabled(
-		validator_collation::Enabled,
-	))
+fn validator_collation_enabled_key() -> crate::RuntimeParametersKey {
+	use crate::dynamic_params::validator_collation::{Enabled, ParametersKey};
+	ParametersKey::from(Enabled).into()
 }
 
 /// Turns validator collation on: points per authored block, cap, DAP split and the
@@ -179,7 +182,8 @@ impl OnRuntimeUpgrade for EnableValidatorCollation {
 		}
 
 		weight.saturating_accrue(db.reads(1));
-		if pallet_parameters::Parameters::<Runtime>::contains_key(validator_collation_key()) {
+		if pallet_parameters::Parameters::<Runtime>::contains_key(validator_collation_enabled_key())
+		{
 			log::info!(target: LOG_TARGET, "switch already stored, kept");
 			return weight;
 		}
@@ -222,9 +226,10 @@ impl OnRuntimeUpgrade for EnableValidatorCollation {
 				split == initial_collation_budget_allocation(),
 			"DAP split changed since the release, the upgrade would not set the initial split"
 		);
-		let switch =
-			pallet_parameters::Parameters::<Runtime>::contains_key(validator_collation_key())
-				.then(crate::dynamic_params::validator_collation::Enabled::get);
+		let switch = pallet_parameters::Parameters::<Runtime>::contains_key(
+			validator_collation_enabled_key(),
+		)
+		.then(crate::dynamic_params::validator_collation::Enabled::get);
 		Ok((gated_in, points, cap, switch).encode())
 	}
 

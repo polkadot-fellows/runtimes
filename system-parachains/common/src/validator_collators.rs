@@ -77,49 +77,51 @@ impl<Runtime: pallet_validator_collators::Config> Get<u32> for CollatorCap<Runti
 /// Aura has no fallback author, so a drawn validator that runs no collator leaves its slot empty.
 /// Spread out this way, at most `ceil(drawn / invulnerables)` empty slots come in a row instead of
 /// one long gap. Candidates are permissionless and come last, so one that withholds its block
-/// can't make a drawn validator miss its slot. Without invulnerables, the drawn validators are
-/// spread after the candidates.
+/// can't make a drawn validator miss its slot. Without invulnerables, each candidate is followed
+/// by an even share of the drawn validators.
 ///
 /// Aura keeps at most `MaxAuthorities` authors, and only drawn validators are left out.
 /// `pallet-session` then drops accounts without keys, which can join two runs of drawn validators.
 pub struct InterleavedSessionManager<Runtime>(PhantomData<Runtime>);
 
-/// Puts `b` after the first `invulnerables` accounts of `a`, see [`InterleavedSessionManager`].
-/// `a` holds the invulnerables then the candidates, `b` the drawn validators.
+/// Puts `drawn` after the first `num_invulnerables` accounts of `collators`, see
+/// [`InterleavedSessionManager`]. `collators` holds the invulnerables then the candidates.
 fn interleave<ValidatorId: Clone + Ord>(
-	a: Option<Vec<ValidatorId>>,
-	b: Option<Vec<ValidatorId>>,
-	invulnerables: u32,
+	collators: Option<Vec<ValidatorId>>,
+	drawn: Option<Vec<ValidatorId>>,
+	num_invulnerables: u32,
 	max_authorities: u32,
 ) -> Option<Vec<ValidatorId>> {
-	let (a, b) = match (a, b) {
-		(Some(a), Some(b)) => (a, b),
-		(a, None) => return a,
-		(None, b) => return b,
+	let (collators, drawn) = match (collators, drawn) {
+		(Some(collators), Some(drawn)) => (collators, drawn),
+		(collators, None) => return collators,
+		(None, drawn) => return drawn,
 	};
 	let mut seen = BTreeSet::new();
-	let a: Vec<_> = a.into_iter().filter(|id| seen.insert(id.clone())).collect();
-	let room = (max_authorities as usize).saturating_sub(a.len());
-	let b: Vec<_> = b.into_iter().filter(|id| seen.insert(id.clone())).take(room).collect();
-	let n = a.len();
-	if n == 0 {
-		return Some(b);
+	let collators: Vec<_> = collators.into_iter().filter(|id| seen.insert(id.clone())).collect();
+	let room = (max_authorities as usize).saturating_sub(collators.len());
+	let drawn: Vec<_> = drawn.into_iter().filter(|id| seen.insert(id.clone())).take(room).collect();
+	let num_gaps = match (num_invulnerables as usize).min(collators.len()) {
+		0 => collators.len(),
+		num_gaps => num_gaps,
+	};
+	if num_gaps == 0 {
+		return Some(drawn);
 	}
-	let gaps = match (invulnerables as usize).min(n) {
-		0 => n,
-		k => k,
-	} as u64;
-	let m = b.len() as u64;
-	let mut b = b.into_iter();
-	let mut result = Vec::with_capacity(n + m as usize);
-	for (i, id) in (0u64..).zip(a) {
-		result.push(id);
-		if i < gaps {
-			// The gap after `a[i]` takes `b[i * m / gaps..(i + 1) * m / gaps]`.
-			result.extend(b.by_ref().take(((i + 1) * m / gaps - i * m / gaps) as usize));
+	let num_drawn = drawn.len();
+	let mut drawn = drawn.into_iter();
+	let mut authors = Vec::with_capacity(collators.len() + num_drawn);
+	for (i, collator) in collators.into_iter().enumerate() {
+		authors.push(collator);
+		if i < num_gaps {
+			// The gap after `collators[i]` takes
+			// `drawn[i * num_drawn / num_gaps..(i + 1) * num_drawn / num_gaps]`.
+			authors.extend(
+				drawn.by_ref().take((i + 1) * num_drawn / num_gaps - i * num_drawn / num_gaps),
+			);
 		}
 	}
-	Some(result)
+	Some(authors)
 }
 
 impl<Runtime> InterleavedSessionManager<Runtime>
@@ -129,13 +131,13 @@ where
 		+ pallet_aura::Config,
 {
 	fn interleave(
-		invulnerables_and_candidates: Option<Vec<Runtime::AccountId>>,
+		collators: Option<Vec<Runtime::AccountId>>,
 		drawn: Option<Vec<Runtime::AccountId>>,
 	) -> Option<Vec<Runtime::AccountId>> {
-		let invulnerables =
+		let num_invulnerables =
 			pallet_collator_selection::Invulnerables::<Runtime>::decode_len().unwrap_or_default();
 		let max_authorities = <Runtime as pallet_aura::Config>::MaxAuthorities::get();
-		interleave(invulnerables_and_candidates, drawn, invulnerables as u32, max_authorities)
+		interleave(collators, drawn, num_invulnerables as u32, max_authorities)
 	}
 }
 
