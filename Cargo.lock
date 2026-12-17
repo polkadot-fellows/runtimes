@@ -5626,6 +5626,7 @@ dependencies = [
 [[package]]
 name = "encointer-balances-tx-payment"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "encointer-primitives",
  "frame-support 51.0.0",
@@ -5641,6 +5642,7 @@ dependencies = [
 [[package]]
 name = "encointer-balances-tx-payment-rpc-runtime-api"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "encointer-primitives",
  "frame-support 51.0.0",
@@ -5653,6 +5655,7 @@ dependencies = [
 [[package]]
 name = "encointer-ceremonies-assignment"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "encointer-primitives",
  "sp-runtime 51.0.0",
@@ -5805,6 +5808,7 @@ dependencies = [
 [[package]]
 name = "encointer-meetup-validation"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "encointer-primitives",
  "parity-scale-codec",
@@ -5817,6 +5821,7 @@ dependencies = [
 [[package]]
 name = "encointer-offline-payment-core"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "ark-bn254 0.4.0",
  "ark-crypto-primitives",
@@ -5833,6 +5838,7 @@ dependencies = [
 [[package]]
 name = "encointer-primitives"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "bs58",
  "crc",
@@ -5963,6 +5969,7 @@ checksum = "e48c92028aaa870e83d51c64e5d4e0b6981b360c522198c23959f219a4e1b15b"
 [[package]]
 name = "ep-core"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "array-bytes 6.2.2",
  "impl-serde",
@@ -12005,6 +12012,7 @@ dependencies = [
 [[package]]
 name = "pallet-encointer-balances"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "approx",
  "encointer-primitives",
@@ -12023,6 +12031,7 @@ dependencies = [
 [[package]]
 name = "pallet-encointer-bazaar"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "encointer-primitives",
  "frame-benchmarking 52.0.0",
@@ -12039,6 +12048,7 @@ dependencies = [
 [[package]]
 name = "pallet-encointer-bazaar-rpc-runtime-api"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "encointer-primitives",
  "frame-support 51.0.0",
@@ -12050,6 +12060,7 @@ dependencies = [
 [[package]]
 name = "pallet-encointer-ceremonies"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "encointer-ceremonies-assignment",
  "encointer-meetup-validation",
@@ -12074,6 +12085,7 @@ dependencies = [
 [[package]]
 name = "pallet-encointer-ceremonies-rpc-runtime-api"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "encointer-primitives",
  "frame-support 51.0.0",
@@ -12085,6 +12097,7 @@ dependencies = [
 [[package]]
 name = "pallet-encointer-communities"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "encointer-primitives",
  "frame-benchmarking 52.0.0",
@@ -12103,6 +12116,7 @@ dependencies = [
 [[package]]
 name = "pallet-encointer-communities-rpc-runtime-api"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "encointer-primitives",
  "parity-scale-codec",
@@ -12113,6 +12127,7 @@ dependencies = [
 [[package]]
 name = "pallet-encointer-democracy"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "encointer-primitives",
  "frame-benchmarking 52.0.0",
@@ -12137,6 +12152,7 @@ dependencies = [
 [[package]]
 name = "pallet-encointer-faucet"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "approx",
  "encointer-primitives",
@@ -12156,6 +12172,7 @@ dependencies = [
 [[package]]
 name = "pallet-encointer-offline-payment"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "ark-bn254 0.4.0",
  "ark-crypto-primitives",
@@ -12186,6 +12203,7 @@ dependencies = [
 [[package]]
 name = "pallet-encointer-reputation-commitments"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "approx",
  "encointer-primitives",
@@ -12207,6 +12225,7 @@ dependencies = [
 [[package]]
 name = "pallet-encointer-reputation-rings"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "encointer-primitives",
  "frame-benchmarking 52.0.0",
@@ -12227,6 +12246,7 @@ dependencies = [
 [[package]]
 name = "pallet-encointer-scheduler"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "encointer-primitives",
  "frame-benchmarking 52.0.0",
@@ -12244,6 +12264,7 @@ dependencies = [
 [[package]]
 name = "pallet-encointer-treasuries"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "approx",
  "encointer-primitives",
@@ -12265,6 +12286,7 @@ dependencies = [
 [[package]]
 name = "pallet-encointer-treasuries-rpc-runtime-api"
 version = "26.0.0"
+source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
 dependencies = [
  "encointer-primitives",
  "frame-support 51.0.0",

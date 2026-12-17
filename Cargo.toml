@@ -333,25 +333,25 @@ serial_test = { version = "3" }
 # TODO 2612-review: remove once stable2612 is on crates.io, and set the six `git` workspace
 # dependencies above back to their published versions.
 [patch.crates-io]
-# TODO encointer: local encointer-pallets on stable2612; drop once published
-encointer-balances-tx-payment = { path = "../pallets/balances-tx-payment" }
-encointer-balances-tx-payment-rpc-runtime-api = { path = "../pallets/balances-tx-payment/rpc/runtime-api" }
-encointer-primitives = { path = "../pallets/primitives" }
-pallet-encointer-balances = { path = "../pallets/balances" }
-pallet-encointer-bazaar = { path = "../pallets/bazaar" }
-pallet-encointer-bazaar-rpc-runtime-api = { path = "../pallets/bazaar/rpc/runtime-api" }
-pallet-encointer-ceremonies = { path = "../pallets/ceremonies" }
-pallet-encointer-ceremonies-rpc-runtime-api = { path = "../pallets/ceremonies/rpc/runtime-api" }
-pallet-encointer-communities = { path = "../pallets/communities" }
-pallet-encointer-communities-rpc-runtime-api = { path = "../pallets/communities/rpc/runtime-api" }
-pallet-encointer-democracy = { path = "../pallets/democracy" }
-pallet-encointer-faucet = { path = "../pallets/faucet" }
-pallet-encointer-offline-payment = { path = "../pallets/offline-payment" }
-pallet-encointer-reputation-commitments = { path = "../pallets/reputation-commitments" }
-pallet-encointer-reputation-rings = { path = "../pallets/reputation-rings" }
-pallet-encointer-scheduler = { path = "../pallets/scheduler" }
-pallet-encointer-treasuries = { path = "../pallets/treasuries" }
-pallet-encointer-treasuries-rpc-runtime-api = { path = "../pallets/treasuries/rpc/runtime-api" }
+# TODO 2612-review: drop once encointer 27.0.0 is on crates.io
+encointer-balances-tx-payment = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
+encointer-balances-tx-payment-rpc-runtime-api = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
+encointer-primitives = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
+pallet-encointer-balances = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
+pallet-encointer-bazaar = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
+pallet-encointer-bazaar-rpc-runtime-api = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
+pallet-encointer-ceremonies = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
+pallet-encointer-ceremonies-rpc-runtime-api = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
+pallet-encointer-communities = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
+pallet-encointer-communities-rpc-runtime-api = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
+pallet-encointer-democracy = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
+pallet-encointer-faucet = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
+pallet-encointer-offline-payment = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
+pallet-encointer-reputation-commitments = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
+pallet-encointer-reputation-rings = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
+pallet-encointer-scheduler = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
+pallet-encointer-treasuries = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
+pallet-encointer-treasuries-rpc-runtime-api = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
 asset-test-utils = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc1" }
 assets-common = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc1" }
 binary-merkle-tree = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc1" }
