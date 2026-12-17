@@ -13,29 +13,22 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! One-shot purge of stale session keys before validators start collating.
+//! One-time purge of stale session keys before validators start collating.
 //!
-//! `pallet-validator-collators` draws collators among the validators that have session keys on
-//! the chain (`ValidatorRegistration = Session`), whenever those keys were set. Keys left from an
-//! old collator candidacy or set by accident make a validator eligible just like fresh ones, and a
-//! drawn validator without a running collator leaves its Aura slots empty for the whole era.
+//! `pallet-validator-collators` can draw any validator with session keys as a collator, however
+//! old the keys. A drawn validator that runs no collator leaves its Aura slots empty.
 //!
-//! [`PurgeStaleSessionKeys`] removes, once, the session keys of accounts that are not collators
-//! today: not in `CollatorSelection::Invulnerables`, not in `CollatorSelection::CandidateList`,
-//! not in the current session and not queued for the next. Validators that want to collate
-//! register their keys again after the upgrade.
+//! [`PurgeStaleSessionKeys`] removes the keys of every account that is not an invulnerable, a
+//! candidate, or in the current or next session. Validators set keys again after the upgrade.
 //!
-//! It runs in the upgrade block, so everything it reads is bounded. Anyone can add `NextKeys`
-//! entries with `set_keys`, and the purge returns their deposit, so it never reads more than
-//! `MaxEntries + 1` of them:
-//! - the validators given by `Validators`, a bounded source, are always covered;
-//! - every other account with keys is covered while `NextKeys` has at most `MaxEntries` entries.
-//!   Above that, only the validators are purged and an error is logged.
+//! It runs in the upgrade block and anyone can add `NextKeys` entries, so its reads are bounded:
+//! - validators from `Validators` are always checked. On People and Bulletin that set is still
+//!   empty at the upgrade;
+//! - other accounts are checked only if `NextKeys` has at most `MaxEntries` entries. Otherwise an
+//!   error is logged.
 //!
-//! It cleans up what `Session::purge_keys` cleans up: the `NextKeys` entry, the `KeyOwner` entries,
-//! the key deposit hold and the consumer reference. Unlike `purge_keys` it never touches an
-//! account that does not exist or has no consumer left, so it doesn't create empty accounts or
-//! underflow a consumer count for keys whose bookkeeping was already lost.
+//! It cleans up like `Session::purge_keys`: `NextKeys`, `KeyOwner`, the deposit hold and the
+//! consumer reference. It skips the consumer of accounts that are gone or have none.
 
 use alloc::{collections::BTreeSet, vec::Vec};
 use core::marker::PhantomData;
@@ -56,22 +49,17 @@ use frame_support::traits::fungible::Inspect;
 
 const LOG_TARGET: &str = "runtime::purge-stale-session-keys";
 
-/// The most `NextKeys` entries the Polkadot system chains read to cover accounts that are not
-/// validators. 75 accounts have keys on Asset Hub today.
+/// Most `NextKeys` entries read to check accounts that are not validators.
 pub const MAX_ENTRIES: u32 = 1_000;
 
-/// The validators whose keys [`PurgeStaleSessionKeys`] removes however many accounts have keys.
-///
-/// It runs in the upgrade block: the number of entries it reads must be bounded, and not by
-/// something anyone can grow cheaply.
+/// Validators always checked by [`PurgeStaleSessionKeys`]. Must come from a bounded source that
+/// can't be grown cheaply.
 pub trait ValidatorAccounts<AccountId> {
-	/// The validator accounts, and the weight of reading them.
+	/// The validators and the weight of reading them.
 	fn validator_accounts() -> (BTreeSet<AccountId>, Weight);
 }
 
-/// The last validator set that `pallet-validator-collators` received, at most `MaxValidators`.
-///
-/// Empty before the first set arrives.
+/// The last validator set `pallet-validator-collators` received. Empty until the first one.
 pub struct ReceivedValidatorSet<Runtime>(PhantomData<Runtime>);
 
 impl<Runtime: pallet_validator_collators::Config> ValidatorAccounts<Runtime::AccountId>
@@ -89,29 +77,25 @@ impl<Runtime: pallet_validator_collators::Config> ValidatorAccounts<Runtime::Acc
 	}
 }
 
-/// The accounts whose keys the purge removes.
+/// Accounts to purge.
 pub struct Targets<AccountId> {
-	/// The accounts to purge.
+	/// The accounts.
 	pub accounts: BTreeSet<AccountId>,
-	/// `false` if `NextKeys` had more than `MaxEntries` entries, so only validators are covered.
+	/// `false` if `NextKeys` had over `MaxEntries` entries, so only validators were checked.
 	pub all_accounts_covered: bool,
-	/// The weight of finding them.
+	/// Weight of finding them.
 	pub weight: Weight,
 }
 
-/// Purges, once, the session keys of accounts that are not collators. See the [module
-/// docs](self).
+/// One-time purge of non-collator session keys. See the [module docs](self).
 ///
-/// - `ShipsInSpec`: runs only on the upgrade from a spec version below it, so it can stay in the
-///   migration list of a later release without wiping keys registered after it ran. Set it to the
-///   `spec_version` of the release that ships it, and check in a test that the runtime's
-///   `spec_version` is not above it, or the purge never runs.
-/// - `Validators`: the validators whose keys are always covered, see [`ValidatorAccounts`].
-/// - `MaxEntries`: the most `NextKeys` entries read to cover every other account.
+/// - `ShipsInSpec`: spec version of the release that ships it. Runs only when upgrading from a
+///   lower version.
+/// - `Validators`: validators always checked, see [`ValidatorAccounts`].
+/// - `MaxEntries`: most `NextKeys` entries read for other accounts.
 ///
-/// Order it after any migration that changes the `SessionKeys` format (the stored keys are decoded
-/// with the current format), and before any migration that removes accounts from
-/// `CollatorSelection` that should keep their keys.
+/// Run it after any migration that changes the `SessionKeys` format, and before any migration that
+/// removes collators that should keep their keys.
 pub struct PurgeStaleSessionKeys<Runtime, ShipsInSpec, Validators, MaxEntries>(
 	PhantomData<(Runtime, ShipsInSpec, Validators, MaxEntries)>,
 );
@@ -125,14 +109,14 @@ where
 	Validators: ValidatorAccounts<Runtime::AccountId>,
 	MaxEntries: Get<u32>,
 {
-	/// `true` if the chain already runs a spec that ships this migration.
+	/// `true` if the chain already runs `ShipsInSpec` or later.
 	pub fn already_ran() -> bool {
 		frame_system::LastRuntimeUpgrade::<Runtime>::get()
 			.is_some_and(|last| last.spec_version.0 >= ShipsInSpec::get())
 	}
 
-	/// The accounts whose keys are kept: invulnerables, candidates and the validators of the
-	/// current and the next session. All bounded by their pallets' configuration.
+	/// Accounts that keep their keys: invulnerables, candidates and current and next session
+	/// validators.
 	pub fn keep() -> BTreeSet<Runtime::AccountId> {
 		let mut keep: BTreeSet<_> =
 			pallet_collator_selection::Invulnerables::<Runtime>::get().into_iter().collect();
@@ -146,7 +130,7 @@ where
 		keep
 	}
 
-	/// The accounts with session keys to purge, reading a bounded number of entries.
+	/// Accounts to purge, using bounded reads.
 	pub fn targets() -> Targets<Runtime::AccountId> {
 		let db = <Runtime as frame_system::Config>::DbWeight::get();
 		let keep = Self::keep();
@@ -180,15 +164,14 @@ where
 		} else {
 			log::error!(
 				target: LOG_TARGET,
-				"more than {max_entries} accounts have session keys: purging only the keys of \
-				 validators that are not collators",
+				"over {max_entries} accounts have session keys: purging validators only",
 			);
 		}
 
 		Targets { accounts, all_accounts_covered, weight }
 	}
 
-	/// Removes the keys of `who` with everything `Session::purge_keys` cleans up.
+	/// Removes the keys of `who`, like `Session::purge_keys`.
 	fn purge(who: &Runtime::AccountId) {
 		use sp_runtime::traits::OpaqueKeys;
 
@@ -210,8 +193,7 @@ where
 			);
 		}
 
-		// Keys set by an extrinsic took a consumer reference; keys set externally did not. Some old
-		// keys lost theirs (or their account) already: leave those accounts as they are.
+		// Only keys set by extrinsic hold a consumer. Skip accounts that lost it or are gone.
 		let externally_set = pallet_session::ExternallySetKeys::<Runtime>::take(who).is_some();
 		if !externally_set &&
 			frame_system::Account::<Runtime>::contains_key(who) &&
@@ -252,9 +234,8 @@ where
 			if all_accounts_covered { "" } else { ", validators only" },
 		);
 
-		// Per purged account: `NextKeys` take, 2 `KeyOwner` reads and removals (Aura and authority
-		// discovery), the hold, `ExternallySetKeys`, and `System::Account`. `DbWeight` only covers
-		// `ref_time`; the proof size is a rough upper bound of the leaves and branch nodes touched.
+		// Per account: `NextKeys`, 2 `KeyOwner`, the hold, `ExternallySetKeys` and
+		// `System::Account`. The proof size is a rough upper bound.
 		weight.saturating_accrue(
 			db.reads_writes(6, 6)
 				.saturating_add(Weight::from_parts(0, 2048))
@@ -272,9 +253,8 @@ where
 		let targets: Vec<_> = accounts
 			.into_iter()
 			.map(|who| {
-				// The consumers `purge` leaves: one less for the keys, unless it must not touch the
-				// account. Releasing the deposit can drop one more, the one `pallet_balances`
-				// takes while an account has any hold.
+				// Consumers after `purge`: one less for the keys, unless skipped. Releasing the
+				// hold can drop one more, taken by `pallet_balances`.
 				let consumers = frame_system::Pallet::<Runtime>::consumers(&who);
 				let exists = frame_system::Account::<Runtime>::contains_key(&who);
 				let external = pallet_session::ExternallySetKeys::<Runtime>::contains_key(&who);
@@ -288,7 +268,7 @@ where
 			})
 			.collect();
 		let purged: BTreeSet<_> = targets.iter().map(|(who, ..)| who.clone()).collect();
-		// Off chain, so reading every entry is fine here.
+		// Off chain: reading all entries is fine.
 		let kept: Vec<_> = pallet_session::NextKeys::<Runtime>::iter()
 			.filter(|(who, _)| !purged.contains(who))
 			.collect();
@@ -320,10 +300,10 @@ where
 			Balance<Runtime>,
 		) = Decode::decode(&mut &state[..]).map_err(|_| "cannot decode the pre_upgrade state")?;
 
-		// Exactly the targets lost their keys; every other account's keys are unchanged.
+		// Only the targets lost their keys.
 		ensure!(
 			pallet_session::NextKeys::<Runtime>::iter().count() == kept.len(),
-			"the purge removed keys of an account it did not target",
+			"removed keys of an account not targeted",
 		);
 		for (who, keys) in &kept {
 			ensure!(
@@ -331,7 +311,7 @@ where
 				"the keys of a kept account changed",
 			);
 		}
-		// Every invulnerable and candidate keeps its keys.
+		// Collators keep their keys.
 		let purged: BTreeSet<_> = targets.iter().map(|(who, ..)| who.clone()).collect();
 		ensure!(
 			pallet_collator_selection::Invulnerables::<Runtime>::get()
@@ -342,10 +322,10 @@ where
 						.map(|c| &c.who)
 				)
 				.all(|who| !purged.contains(who)),
-			"the purge removed the keys of a collator",
+			"removed the keys of a collator",
 		);
 
-		// Nothing is left of the purged keys.
+		// Nothing of the purged keys is left.
 		ensure!(
 			pallet_session::KeyOwner::<Runtime>::iter_values()
 				.all(|owner| !purged.contains(&owner)),
@@ -360,19 +340,19 @@ where
 			);
 			ensure!(
 				frame_system::Account::<Runtime>::contains_key(who) == *existed,
-				"the purge created or removed an account",
+				"created or removed an account",
 			);
 			let consumers = frame_system::Pallet::<Runtime>::consumers(who);
 			ensure!(
 				consumers == *expected_consumers ||
 					(*had_deposit && consumers.saturating_add(1) == *expected_consumers),
-				"a purged account's consumers don't match the references the purge released",
+				"wrong consumers on a purged account",
 			);
 		}
 
 		ensure!(
 			<Runtime as pallet_session::Config>::Currency::total_issuance() == issuance,
-			"the purge changed the total issuance",
+			"total issuance changed",
 		);
 		log::info!(
 			target: LOG_TARGET,

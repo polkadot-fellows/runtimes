@@ -28,10 +28,8 @@ pub type Unreleased = (
 		AdMigrationVersion,
 		ad_migration::KeysTranslator,
 	>,
-	// Purges, once, the session keys of accounts that aren't collators, so no validator is
-	// drawn as a collator for keys left from an old candidacy. Must run after
-	// `AppendAuthorityDiscoveryKeys` and before any migration that removes collators from
-	// `CollatorSelection` that keep collating.
+	// One-time purge of non-collator session keys. Run after `AppendAuthorityDiscoveryKeys` and
+	// before any migration that removes collators that should keep their keys.
 	system_parachains_common::session_keys::PurgeStaleSessionKeys<
 		Runtime,
 		PurgeStaleSessionKeysVersion,

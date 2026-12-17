@@ -707,12 +707,10 @@ fn purge_stale_session_keys_works() {
 
 #[test]
 fn purge_stale_session_keys_runs_at_the_release_that_ships_it() {
-	// GIVEN the gate of the one-off purge
-	// THEN this runtime's spec is not above it, else the purge never runs on chain
+	// The purge never runs if the spec is above its gate.
 	assert!(
 		crate::VERSION.spec_version <= crate::PurgeStaleSessionKeysVersion::get(),
-		"set `PurgeStaleSessionKeysVersion` to the released `spec_version`, or remove the purge \
-		 from the migrations if it already ran",
+		"bump `PurgeStaleSessionKeysVersion`, or remove the purge if it already ran",
 	);
 }
 

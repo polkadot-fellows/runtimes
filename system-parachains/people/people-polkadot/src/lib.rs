@@ -221,10 +221,8 @@ pub mod migrations {
 			crate::AdMigrationVersion,
 			crate::ad_migration::KeysTranslator,
 		>,
-		// Purges, once, the session keys of accounts that aren't collators, so no validator is
-		// drawn as a collator for keys left from an old candidacy. Must run after
-		// `AppendAuthorityDiscoveryKeys` and before any migration that removes collators from
-		// `CollatorSelection` that keep collating.
+		// One-time purge of non-collator session keys. Run after `AppendAuthorityDiscoveryKeys`
+		// and before any migration that removes collators that should keep their keys.
 		system_parachains_common::session_keys::PurgeStaleSessionKeys<
 			crate::Runtime,
 			crate::PurgeStaleSessionKeysVersion,
@@ -292,10 +290,8 @@ pub const SLOT_DURATION: u64 = 24_000;
 parameter_types! {
 	pub const Version: RuntimeVersion = VERSION;
 	pub const AdMigrationVersion: codec::Compact<u32> = codec::Compact::<u32>(2_007_001);
-	/// The `spec_version` of the release that ships `PurgeStaleSessionKeys`. It runs only on the
-	/// upgrade from a lower version. A literal, not `VERSION.spec_version`: the purge must not run
-	/// again at a later upgrade, where it would remove keys registered after it. A test fails while
-	/// `VERSION.spec_version` is above it, since the purge would then never run.
+	/// Spec version of the release that ships `PurgeStaleSessionKeys`. It runs only when upgrading
+	/// from a lower version, so it never runs twice. A test fails if `VERSION` is higher.
 	pub const PurgeStaleSessionKeysVersion: u32 = 2_008_000;
 	pub RuntimeBlockLength: BlockLength =
 		BlockLength::builder()

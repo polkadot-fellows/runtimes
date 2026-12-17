@@ -154,8 +154,8 @@ pub fn session_key_deposit_works<Runtime>(
 	});
 }
 
-/// The validators of [`purge_stale_session_keys_works`]: the invulnerable and the candidate, which
-/// are collators too, one more with keys and one without.
+/// Validators for [`purge_stale_session_keys_works`]: the invulnerable, the candidate, one with
+/// keys and one without.
 pub struct TestValidators;
 
 impl<AccountId: From<[u8; 32]> + Ord>
@@ -172,15 +172,12 @@ impl<AccountId: From<[u8; 32]> + Ord>
 	}
 }
 
-/// Checks the one-shot purge of stale session keys.
+/// Tests the one-time purge of stale session keys.
 ///
-/// Collators keep their keys, including those that are validators too. Every other account loses
-/// them, with the deposit released and the consumer reference dropped, including keys whose account
-/// or consumer reference is already gone. Past `MaxEntries` accounts with keys, only the validators
-/// lose them. It runs only on the upgrade from a spec below `SHIPS_IN_SPEC`, so keys registered
-/// after it stay.
+/// Collators keep their keys. Other accounts lose them and get their deposit and consumer back.
+/// Above `MaxEntries`, only validators lose them. A later upgrade doesn't purge again.
 ///
-/// `generate_keys` returns fresh session keys and the proof that `owner` controls them.
+/// `generate_keys` returns new session keys and a proof that `owner` owns them.
 pub fn purge_stale_session_keys_works<Runtime>(
 	generate_keys: impl Fn(&AccountIdOf<Runtime>) -> (SessionKeysOf<Runtime>, Vec<u8>),
 ) where
@@ -201,7 +198,7 @@ pub fn purge_stale_session_keys_works<Runtime>(
 	type Balances<R> = pallet_balances::Pallet<R>;
 	type System<R> = frame_system::Pallet<R>;
 	const SHIPS_IN_SPEC: u32 = 2_008_000;
-	// Five accounts have keys below: all of them are read with room to spare, or not.
+	// Five accounts have keys: a cap of 5 reads them all, 4 doesn't.
 	type Purge<R> = PurgeStaleSessionKeys<R, ConstU32<SHIPS_IN_SPEC>, TestValidators, ConstU32<5>>;
 	type PurgeOverCap<R> =
 		PurgeStaleSessionKeys<R, ConstU32<SHIPS_IN_SPEC>, TestValidators, ConstU32<4>>;
@@ -215,7 +212,7 @@ pub fn purge_stale_session_keys_works<Runtime>(
 	let validator: AccountIdOf<Runtime> = [3u8; 32].into();
 	let reaped: AccountIdOf<Runtime> = [4u8; 32].into();
 	let no_consumer: AccountIdOf<Runtime> = [5u8; 32].into();
-	// Keys written to storage directly: genesis keys and the lost bookkeeping of old keys.
+	// Keys written straight to storage, like genesis keys or old keys with lost bookkeeping.
 	let raw_keys = |seed: u8| {
 		SessionKeysOf::<Runtime>::decode(&mut TrailingZeroInput::new(&[seed; 32]))
 			.expect("keys decode from zero-padded input")
@@ -262,10 +259,9 @@ pub fn purge_stale_session_keys_works<Runtime>(
 			spec_name: "test".into(),
 		});
 	};
-	// GIVEN an invulnerable with genesis keys and a candidate with keys, both also validators
-	// AND a validator that set keys with an extrinsic: deposit held, consumers taken by the keys
-	// and by the hold
-	// AND keys whose account was reaped, and keys that lost their consumer reference
+	// GIVEN an invulnerable and a candidate with keys, both also validators
+	// AND a validator that set keys by extrinsic: deposit held, consumers taken
+	// AND keys of a reaped account, and keys with no consumer reference
 	let set_up = || {
 		set_keys(&candidate);
 		pallet_collator_selection::CandidateList::<Runtime>::put(
@@ -300,32 +296,32 @@ pub fn purge_stale_session_keys_works<Runtime>(
 			(NextKeys::<Runtime>::get(&invulnerable), NextKeys::<Runtime>::get(&candidate));
 		let issuance = Balances::<Runtime>::total_issuance();
 
-		// WHEN the chain upgrades from the spec before the one that ships the purge
+		// WHEN upgrading from the spec before the purge's
 		last_upgrade(SHIPS_IN_SPEC - 1);
 		let weight = Purge::<Runtime>::on_runtime_upgrade();
 
-		// THEN the collators keep their keys, unchanged, though they are validators too
+		// THEN collators keep their keys
 		assert_eq!(NextKeys::<Runtime>::get(&invulnerable), invulnerable_keys);
 		assert_eq!(NextKeys::<Runtime>::get(&candidate), candidate_keys);
 		assert!(owns_a_key(&invulnerable) && owns_a_key(&candidate));
 		assert_eq!(held(&candidate), deposit);
-		// AND the validator loses its keys, gets its deposit back and its consumers released
+		// AND the validator loses its keys and gets its deposit and consumers back
 		assert_validator_purged(validator_consumers);
-		// AND the keys with lost bookkeeping go too, without creating an account or underflowing
+		// AND keys with lost bookkeeping go, with no new account or underflow
 		assert!(!has_keys(&reaped) && !owns_a_key(&reaped));
 		assert!(!frame_system::Account::<Runtime>::contains_key(&reaped));
 		assert!(!has_keys(&no_consumer) && !owns_a_key(&no_consumer));
 		assert_eq!(System::<Runtime>::consumers(&no_consumer), 0);
-		// AND no balance is created or destroyed, and the weight accounts for the work
+		// AND issuance is unchanged and weight is not zero
 		assert_eq!(Balances::<Runtime>::total_issuance(), issuance);
 		assert!(weight.ref_time() > 0 && weight.proof_size() > 0);
 
-		// GIVEN the validator registers again after the upgrade
+		// GIVEN the validator sets keys again
 		set_keys(&validator);
-		// WHEN a later upgrade still carries the migration
+		// WHEN a later upgrade runs the migration
 		last_upgrade(SHIPS_IN_SPEC);
 		Purge::<Runtime>::on_runtime_upgrade();
-		// THEN it does nothing: keys registered after the purge stay
+		// THEN the keys stay
 		assert!(has_keys(&validator));
 		assert_eq!(held(&validator), deposit);
 	});
@@ -335,17 +331,17 @@ pub fn purge_stale_session_keys_works<Runtime>(
 		let (invulnerable_keys, candidate_keys) =
 			(NextKeys::<Runtime>::get(&invulnerable), NextKeys::<Runtime>::get(&candidate));
 
-		// WHEN more accounts have keys than the purge reads
+		// WHEN more accounts have keys than the cap
 		last_upgrade(SHIPS_IN_SPEC - 1);
 		PurgeOverCap::<Runtime>::on_runtime_upgrade();
 
 		// THEN the validator still loses its keys
 		assert_validator_purged(validator_consumers);
-		// AND the collators keep theirs, though they are validators too
+		// AND collators keep theirs
 		assert_eq!(NextKeys::<Runtime>::get(&invulnerable), invulnerable_keys);
 		assert_eq!(NextKeys::<Runtime>::get(&candidate), candidate_keys);
 		assert_eq!(held(&candidate), deposit);
-		// AND the accounts that are not validators keep theirs too
+		// AND non-validators keep theirs
 		for who in [&invulnerable, &candidate, &reaped, &no_consumer] {
 			assert!(has_keys(who) && owns_a_key(who));
 		}

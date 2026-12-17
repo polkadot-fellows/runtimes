@@ -34,10 +34,8 @@ pub type Unreleased = (
 		crate::AdMigrationVersion,
 		ad_migration::KeysTranslator,
 	>,
-	// Purges, once, the session keys of accounts that aren't collators, so no validator is drawn
-	// as a collator for keys left from an old candidacy. Must run after
-	// `AppendAuthorityDiscoveryKeys` and before any migration that removes collators from
-	// `CollatorSelection` that keep collating.
+	// One-time purge of non-collator session keys. Run after `AppendAuthorityDiscoveryKeys` and
+	// before any migration that removes collators that should keep their keys.
 	system_parachains_common::session_keys::PurgeStaleSessionKeys<
 		Runtime,
 		crate::PurgeStaleSessionKeysVersion,
@@ -46,12 +44,8 @@ pub type Unreleased = (
 	>,
 );
 
-/// The validators whose stale session keys are purged however many accounts have keys: every
-/// intention in `Staking::Validators` and every validator exposed in the active era, so an elected
-/// validator that chilled is covered too.
-///
-/// Bounded by `MaxValidatorsCount` and `MaxValidatorSet`, and each intention needs
-/// `MinValidatorBond`, so it can't be grown cheaply.
+/// Validators always checked by the purge: `Staking::Validators` and the active era's exposures,
+/// which include validators that chilled. Bounded by `MaxValidatorsCount` and `MaxValidatorSet`.
 pub struct StakingValidators;
 
 impl system_parachains_common::session_keys::ValidatorAccounts<AccountId> for StakingValidators {
