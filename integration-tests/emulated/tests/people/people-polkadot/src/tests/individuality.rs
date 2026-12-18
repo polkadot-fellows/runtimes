@@ -232,6 +232,78 @@ fn asset_hub_subscribes_from_the_genesis_whitelist() {
 	});
 }
 
+/// `MembersSubscriber` on Asset Hub sends `unsubscribe` to People in a `Transact` with
+/// `OriginKind::SovereignAccount`, so it arrives as Asset Hub's signed sovereign account.
+/// `EnsureSiblingParachain` on People must resolve that origin to Asset Hub, or People keeps
+/// serving a subscriber that has terminated.
+///
+/// The People runtime tests build that message by hand. Here Asset Hub's pallet builds and sends
+/// it, so a change to what the subscriber sends fails this test.
+#[test]
+fn asset_hub_terminate_subscription_unsubscribes_it_on_people() {
+	type PeopleRuntime = <PeoplePolkadot as Chain>::Runtime;
+	type PeopleRuntimeEvent = <PeoplePolkadot as Chain>::RuntimeEvent;
+	type PeopleRuntimeOrigin = <PeoplePolkadot as Chain>::RuntimeOrigin;
+	type AssetHubRuntime = <AssetHubPolkadot as Chain>::Runtime;
+	type AssetHubRuntimeEvent = <AssetHubPolkadot as Chain>::RuntimeEvent;
+	type AssetHubRuntimeOrigin = <AssetHubPolkadot as Chain>::RuntimeOrigin;
+
+	let asset_hub = AssetHubPolkadot::para_id();
+
+	// GIVEN Asset Hub subscribed on People
+	PeoplePolkadot::execute_with(|| {
+		assert_ok!(people_polkadot_runtime::MembersNotifier::subscribe_whitelisted(
+			PeopleRuntimeOrigin::from(frame_system::RawOrigin::Authorized),
+			asset_hub,
+		));
+		assert!(Subscribers::<PeopleRuntime>::contains_key(asset_hub));
+	});
+
+	AssetHubPolkadot::execute_with(|| {
+		// AND an active subscription on Asset Hub. Activation over XCM is covered by
+		// `people_ring_root_notification_activates_asset_hub_subscriber`.
+		Subscription::<AssetHubRuntime>::put(
+			indiv_pallet_members_subscriber::types::SubscriptionStatus::Active {
+				initialized_at_sequence: 0,
+			},
+		);
+
+		// WHEN Asset Hub governance terminates the subscription
+		assert_ok!(MembersSubscriber::<AssetHubRuntime>::terminate_subscription(
+			AssetHubRuntimeOrigin::root(),
+		));
+
+		// THEN Asset Hub sent `unsubscribe` to People
+		assert_expected_events!(
+			AssetHubPolkadot,
+			vec![
+				AssetHubRuntimeEvent::MembersSubscriber(
+					indiv_pallet_members_subscriber::Event::SubscriptionTerminated {
+						notifier_notified,
+					}
+				) => { notifier_notified: *notifier_notified, },
+			]
+		);
+	});
+
+	// AND People removed Asset Hub as a subscriber
+	PeoplePolkadot::execute_with(|| {
+		// The queue reports success also when the call in `Transact` fails its origin check, so
+		// the state below is what proves the origin resolved to Asset Hub.
+		PeoplePolkadot::assert_xcmp_queue_success(None);
+		assert_expected_events!(
+			PeoplePolkadot,
+			vec![
+				PeopleRuntimeEvent::MembersNotifier(
+					indiv_pallet_members_notifier::Event::Unsubscribed { para_id }
+				) => { para_id: *para_id == asset_hub, },
+			]
+		);
+		assert!(!Subscribers::<PeopleRuntime>::contains_key(asset_hub));
+		assert!(!PendingInit::<PeopleRuntime>::contains_key(asset_hub));
+	});
+}
+
 #[test]
 fn asset_hub_technical_maintenance_tunes_individuality_operational_settings() {
 	use frame_support::traits::Get;
