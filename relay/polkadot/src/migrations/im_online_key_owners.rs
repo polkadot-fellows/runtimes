@@ -28,7 +28,7 @@
 use crate::{Runtime, SessionKeys};
 use frame_support::{traits::OnRuntimeUpgrade, weights::Weight};
 use pallet_session::KeyOwner;
-use sp_core::crypto::{key_types::IM_ONLINE, KeyTypeId};
+use sp_core::crypto::key_types::IM_ONLINE;
 use sp_runtime::traits::OpaqueKeys;
 #[cfg(feature = "try-runtime")]
 use {
@@ -36,6 +36,7 @@ use {
 	codec::{Decode, Encode},
 	frame_support::ensure,
 	pallet_session::{NextKeys, QueuedKeys},
+	sp_core::crypto::KeyTypeId,
 	sp_runtime::TryRuntimeError,
 };
 
@@ -134,6 +135,7 @@ fn session_keys() -> [u8; 32] {
 mod tests {
 	use super::*;
 	use crate::AccountId;
+	use sp_core::crypto::KeyTypeId;
 
 	const GRANDPA: KeyTypeId = KeyTypeId(*b"gran");
 
