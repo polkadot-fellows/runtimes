@@ -14,7 +14,9 @@
 // limitations under the License.
 
 //! The runtime migrations per release.
-use crate::{ad_migration, Runtime};
+use crate::{ad_migration, AccountId, Runtime};
+use alloc::{collections::BTreeSet, vec::Vec};
+use frame_support::{traits::ConstU32, weights::Weight};
 
 /// Unreleased migrations. Add new ones here:
 pub type Unreleased = (
@@ -32,7 +34,37 @@ pub type Unreleased = (
 		crate::AdMigrationVersion,
 		ad_migration::KeysTranslator,
 	>,
+	// One-time purge of non-collator session keys. Run after `AppendAuthorityDiscoveryKeys` and
+	// before any migration that removes collators that should keep their keys.
+	system_parachains_common::session_keys::PurgeStaleSessionKeys<
+		Runtime,
+		crate::PurgeStaleSessionKeysVersion,
+		StakingValidators,
+		ConstU32<{ system_parachains_common::session_keys::MAX_ENTRIES }>,
+	>,
 );
+
+/// Validators always checked by the purge: `Staking::Validators` and the active era's exposures,
+/// which include validators that chilled. Bounded by `MaxValidatorsCount` and `MaxValidatorSet`.
+pub struct StakingValidators;
+
+impl system_parachains_common::session_keys::ValidatorAccounts<AccountId> for StakingValidators {
+	fn validator_accounts() -> (BTreeSet<AccountId>, Weight) {
+		let mut accounts: BTreeSet<_> =
+			pallet_staking_async::Validators::<Runtime>::iter_keys().collect();
+		// `ActiveEra`, then one read per key.
+		let mut reads = 1 + accounts.len() as u64;
+		if let Some(era) = pallet_staking_async::ActiveEra::<Runtime>::get() {
+			let exposed: Vec<_> =
+				pallet_staking_async::ErasStakersOverview::<Runtime>::iter_key_prefix(era.index)
+					.collect();
+			reads += exposed.len() as u64;
+			accounts.extend(exposed);
+		}
+		let db = <Runtime as frame_system::Config>::DbWeight::get();
+		(accounts, db.reads(reads).saturating_add(Weight::from_parts(0, 256 * reads)))
+	}
+}
 
 frame_support::parameter_types! {
 	pub const ChildBountiesPalletName: &'static str = "ChildBounties";

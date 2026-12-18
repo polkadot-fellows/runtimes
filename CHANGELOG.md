@@ -32,6 +32,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - Polkadot system chains: remove the unused treasury accounts and `RelayTreasuryLocation` matchers ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
 
+### Changed
+
+- Asset Hub, People and Bulletin Polkadot: a one-time migration removes the session keys of accounts that are not collators (not invulnerable, candidate, or in the current or next session) and returns their deposit. Validators with old keys could be drawn as collators and miss their slots. **Validators that want to collate must call `session.set_keys` on these chains after this upgrade.** Keys set before it are removed, even those set after 2.7.1. On Asset Hub, validators are always checked. Other accounts, and all accounts on People and Bulletin, are checked only if at most 1,000 accounts have keys. On 8 Dec 2026 this removed keys of 61 of 75 accounts on Asset Hub, 8 of 22 on People and 1 of 9 on Bulletin ([#1409](https://github.com/polkadot-fellows/runtimes/pull/1409)).
+
 ## [2.7.2] 10.12.2026
 
 ### Added

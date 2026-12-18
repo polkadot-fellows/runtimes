@@ -2221,6 +2221,24 @@ fn session_key_deposit_works() {
 }
 
 #[test]
+fn purge_stale_session_keys_works() {
+	system_parachains_test_utils::purge_stale_session_keys_works::<Runtime>(|owner| {
+		let generated = SessionKeys::generate(&owner.encode(), None);
+		(generated.keys, generated.proof.encode())
+	});
+}
+
+#[test]
+fn purge_stale_session_keys_runs_at_the_release_that_ships_it() {
+	// The purge never runs if the spec is above its gate.
+	assert!(
+		bulletin_polkadot_runtime::VERSION.spec_version <=
+			bulletin_polkadot_runtime::PurgeStaleSessionKeysVersion::get(),
+		"bump `PurgeStaleSessionKeysVersion`, or remove the purge if it already ran",
+	);
+}
+
+#[test]
 fn dust_accumulates_instead_of_being_burned() {
 	new_test_ext().execute_with(
 		system_parachains_test_utils::dust_accumulates_instead_of_being_burned::<Runtime>,

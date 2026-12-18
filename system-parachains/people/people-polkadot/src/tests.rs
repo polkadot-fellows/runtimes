@@ -1511,6 +1511,23 @@ fn honour_calls_need_a_proof_of_personhood() {
 }
 
 #[test]
+fn purge_stale_session_keys_works() {
+	system_parachains_test_utils::purge_stale_session_keys_works::<Runtime>(|owner| {
+		let generated = SessionKeys::generate(&owner.encode(), None);
+		(generated.keys, generated.proof.encode())
+	});
+}
+
+#[test]
+fn purge_stale_session_keys_runs_at_the_release_that_ships_it() {
+	// The purge never runs if the spec is above its gate.
+	assert!(
+		crate::VERSION.spec_version <= crate::PurgeStaleSessionKeysVersion::get(),
+		"bump `PurgeStaleSessionKeysVersion`, or remove the purge if it already ran",
+	);
+}
+
+#[test]
 fn identity_slashes_accumulate_instead_of_being_burned() {
 	use crate::people::IdentityInfo;
 	use frame_support::traits::{
