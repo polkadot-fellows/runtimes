@@ -2320,7 +2320,6 @@ mod validator_collators {
 	}
 
 	#[test]
-	#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 	fn governance_stops_validator_collation() {
 		system_parachains_test_utils::validator_collators::governance_stops_validator_collation::<
 			Runtime,
@@ -2387,7 +2386,6 @@ mod validator_collators {
 	}
 
 	#[test]
-	#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 	fn only_drawn_collators_earn_points() {
 		system_parachains_test_utils::validator_collators::only_drawn_collators_earn_points::<
 			Runtime,
@@ -2396,7 +2394,6 @@ mod validator_collators {
 	}
 
 	#[test]
-	#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 	fn blocks_count_for_the_draw_they_were_authored_under() {
 		system_parachains_test_utils::validator_collators::blocks_count_for_the_draw_they_were_authored_under::<
 			Runtime,

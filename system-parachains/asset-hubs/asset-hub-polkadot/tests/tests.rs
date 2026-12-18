@@ -1779,7 +1779,6 @@ mod validator_collators {
 		}
 
 		#[test]
-		#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 		fn governance_stops_validator_collation() {
 			system_parachains_test_utils::validator_collators::governance_stops_validator_collation::<
 				Runtime,
@@ -2494,7 +2493,6 @@ mod validator_collators {
 		use super::*;
 
 		#[test]
-		#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 		fn only_drawn_collators_earn_points_on_asset_hub() {
 			ExtBuilder::<Runtime>::default().build().execute_with(|| {
 				let drawn = AccountId::from(ALICE);
