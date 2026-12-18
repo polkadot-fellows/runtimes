@@ -256,7 +256,24 @@ pub mod migrations {
 			crate::AdMigrationVersion,
 			crate::ad_migration::KeysTranslator,
 		>,
+		// One-time purge of the session keys of accounts that are not collators, so validators
+		// with old keys are not drawn as collators.
+		system_parachains_common::session_keys::PurgeSessionKeys<crate::Runtime, StaleSessionKeys>,
 	);
+
+	frame_support::parameter_types! {
+		/// Accounts with session keys that are not collators, read at block 13716452 (18 Dec 2026).
+		pub const StaleSessionKeys: &'static [[u8; 32]] = &[
+			hex_literal::hex!("024458c1c94e82f903db43fad3b78a67a6b23ae9e49645732485b19dfd113c01"),
+			hex_literal::hex!("1a306dd46ee404511af11b9123964dbf1ec087aef60b766f04de5d9489101977"),
+			hex_literal::hex!("60f1ddbbeb3b254ac6ad5c824a173ea6cd96738b022be2d1fb528ca964382801"),
+			hex_literal::hex!("6610a5024c2a5db3d02056d4344d120ec7be283100d71a6715f09275167e4f38"),
+			hex_literal::hex!("aaff773e3f134d4e0c90ef5e5f37adb603bb591b7aadf67a2a757101a1b70302"),
+			hex_literal::hex!("cc52156f09978540d3163b798f65a8788bd04d828f366674bf9ea1f88e96f519"),
+			hex_literal::hex!("d2eb07f02043788e254d9e2df57be11566d241c56302b91199b4647947af3020"),
+			hex_literal::hex!("e89a539b16e7cf02cde91ab273572701a7fb7bf712212a75d2d48cde142e2b40"),
+		];
+	}
 
 	/// All migrations that will run on the next runtime upgrade.
 	pub type SingleBlockMigrations = Unreleased;

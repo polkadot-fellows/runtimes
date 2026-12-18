@@ -22,6 +22,7 @@ pallet-balances = { workspace = true }
 pallet-xcm = { workspace = true }
 pallet-validator-collators = { workspace = true }
 pallet-collator-selection = { workspace = true }
+pallet-session = { workspace = true }
 parachains-common = { workspace = true }
 xcm = { workspace = true }
 cumulus-pallet-parachain-system = { workspace = true }
@@ -39,6 +40,7 @@ std = [
 	"log/std",
 	"pallet-balances/std",
 	"pallet-collator-selection/std",
+	"pallet-session/std",
 	"pallet-validator-collators/std",
 	"pallet-xcm/std",
 	"parachains-common/std",
@@ -57,6 +59,7 @@ runtime-benchmarks = [
 	"frame-system/runtime-benchmarks",
 	"pallet-balances/runtime-benchmarks",
 	"pallet-collator-selection/runtime-benchmarks",
+	"pallet-session/runtime-benchmarks",
 	"pallet-validator-collators/runtime-benchmarks",
 	"pallet-xcm/runtime-benchmarks",
 	"parachains-common/runtime-benchmarks",
@@ -71,6 +74,7 @@ try-runtime = [
 	"frame-system/try-runtime",
 	"pallet-balances/try-runtime",
 	"pallet-collator-selection/try-runtime",
+	"pallet-session/try-runtime",
 	"pallet-validator-collators/try-runtime",
 	"pallet-xcm/try-runtime",
 	"parachains-common/try-runtime",
