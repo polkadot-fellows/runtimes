@@ -32,8 +32,14 @@ pub type Unreleased = (
 	// with old keys are not drawn as collators. Runs only when upgrading to 2.8.0.
 	system_parachains_common::session_keys::PurgeSessionKeys<
 		Runtime,
-		frame_support::traits::ConstU32<2_008_000>,
+		ValidatorCollationMigrationVersion,
 		StaleSessionKeys,
+	>,
+	// Sets the initial cap of validator collators.
+	system_parachains_common::validator_collators::SetMaxCollators<
+		Runtime,
+		ConstU32<{ system_parachains_common::validator_collators::INITIAL_MAX_COLLATORS }>,
+		ValidatorCollationMigrationVersion,
 	>,
 );
 

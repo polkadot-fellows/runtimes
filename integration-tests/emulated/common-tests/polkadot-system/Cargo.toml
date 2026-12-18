@@ -14,6 +14,7 @@ codec = { workspace = true, default-features = true }
 frame-support = { workspace = true, default-features = true }
 frame-system = { workspace = true, default-features = true }
 pallet-authorship = { workspace = true, default-features = true }
+pallet-collator-selection = { workspace = true, default-features = true }
 pallet-message-queue = { workspace = true, default-features = true }
 pallet-session = { workspace = true, default-features = true }
 pallet-staking-async = { workspace = true, default-features = true }
@@ -41,6 +42,7 @@ runtime-benchmarks = [
 	"emulated-integration-tests-common/runtime-benchmarks",
 	"frame-support/runtime-benchmarks",
 	"frame-system/runtime-benchmarks",
+	"pallet-collator-selection/runtime-benchmarks",
 	"pallet-message-queue/runtime-benchmarks",
 	"pallet-session/runtime-benchmarks",
 	"pallet-staking-async-points-converter/runtime-benchmarks",
