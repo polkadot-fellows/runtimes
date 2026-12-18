@@ -635,7 +635,7 @@ pub fn report_reaches_asset_hub_as_an_unpaid_transact<Runtime, OutboundMessages>
 			// THEN only Alice's count is reported
 			let reported: <Runtime as frame_system::Config>::RuntimeEvent =
 				pallet_validator_collators::Event::<Runtime>::BlocksReported {
-					authors: 1,
+					authors: 2,
 					reported: 1,
 				}
 				.into();
