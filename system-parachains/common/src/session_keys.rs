@@ -36,16 +36,27 @@ const LOG_TARGET: &str = "runtime::purge-session-keys";
 /// the deposit hold and the consumer reference.
 ///
 /// Keys with no consumer reference, or of an account that is gone, are removed without touching
-/// the account. Remove this migration after it runs.
-pub struct PurgeSessionKeys<Runtime, Accounts>(PhantomData<(Runtime, Accounts)>);
+/// the account.
+///
+/// It runs only when upgrading from a spec below `ShipsInSpec`, so it runs once.
+pub struct PurgeSessionKeys<Runtime, ShipsInSpec, Accounts>(
+	PhantomData<(Runtime, ShipsInSpec, Accounts)>,
+);
 
-impl<Runtime, Accounts> PurgeSessionKeys<Runtime, Accounts>
+impl<Runtime, ShipsInSpec, Accounts> PurgeSessionKeys<Runtime, ShipsInSpec, Accounts>
 where
 	Runtime: pallet_session::Config<ValidatorId = <Runtime as frame_system::Config>::AccountId>
 		+ pallet_collator_selection::Config,
 	Runtime::AccountId: From<[u8; 32]>,
+	ShipsInSpec: Get<u32>,
 	Accounts: Get<&'static [[u8; 32]]>,
 {
+	/// `true` if the chain already runs `ShipsInSpec` or later.
+	pub fn already_ran() -> bool {
+		frame_system::LastRuntimeUpgrade::<Runtime>::get()
+			.is_some_and(|last| last.spec_version.0 >= ShipsInSpec::get())
+	}
+
 	/// Invulnerables, candidates and current and next session validators.
 	pub fn collators() -> BTreeSet<Runtime::AccountId> {
 		let mut keep: BTreeSet<_> =
@@ -96,23 +107,29 @@ where
 	}
 }
 
-impl<Runtime, Accounts> OnRuntimeUpgrade for PurgeSessionKeys<Runtime, Accounts>
+impl<Runtime, ShipsInSpec, Accounts> OnRuntimeUpgrade
+	for PurgeSessionKeys<Runtime, ShipsInSpec, Accounts>
 where
 	Runtime: pallet_session::Config<ValidatorId = <Runtime as frame_system::Config>::AccountId>
 		+ pallet_collator_selection::Config,
 	Runtime::AccountId: From<[u8; 32]>,
+	ShipsInSpec: Get<u32>,
 	Accounts: Get<&'static [[u8; 32]]>,
 {
 	fn on_runtime_upgrade() -> Weight {
+		let db = <Runtime as frame_system::Config>::DbWeight::get();
+		if Self::already_ran() {
+			log::info!(target: LOG_TARGET, "already ran, skipping");
+			return db.reads(1);
+		}
 		let targets = Self::targets();
 		targets.iter().for_each(Self::purge);
 		log::info!(target: LOG_TARGET, "purged the session keys of {} accounts", targets.len());
 
-		let db = <Runtime as frame_system::Config>::DbWeight::get();
 		let listed = Accounts::get().len() as u64;
-		// Collators: 4 reads. Per listed account: `NextKeys`. Per target: `System::Account`,
-		// `ExternallySetKeys` and the purge.
-		db.reads(4 + listed + 2 * targets.len() as u64).saturating_add(
+		// `LastRuntimeUpgrade` and collators: 5 reads. Per listed account: `NextKeys`. Per target:
+		// `System::Account`, `ExternallySetKeys` and the purge.
+		db.reads(5 + listed + 2 * targets.len() as u64).saturating_add(
 			<Runtime as pallet_session::Config>::WeightInfo::purge_keys()
 				.saturating_mul(targets.len() as u64),
 		)
@@ -122,6 +139,9 @@ where
 	fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
 		use codec::Encode;
 		use frame_support::traits::fungible::Inspect;
+		if Self::already_ran() {
+			return Ok(Vec::new());
+		}
 		let targets: Vec<_> = Self::targets()
 			.into_iter()
 			.map(|who| {
@@ -137,6 +157,9 @@ where
 
 	#[cfg(feature = "try-runtime")]
 	fn post_upgrade(state: Vec<u8>) -> Result<(), sp_runtime::TryRuntimeError> {
+		if state.is_empty() {
+			return Ok(());
+		}
 		use codec::Decode;
 		use frame_support::{
 			ensure,

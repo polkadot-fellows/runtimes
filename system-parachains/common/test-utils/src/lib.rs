@@ -164,7 +164,8 @@ impl Get<&'static [[u8; 32]]> for TestStaleSessionKeys {
 }
 
 /// Tests `PurgeSessionKeys`: listed accounts that are not collators lose their keys and get their
-/// deposit and consumer back. Collators and unlisted accounts keep theirs.
+/// deposit and consumer back. Collators and unlisted accounts keep theirs. A later upgrade doesn't
+/// purge again.
 ///
 /// `generate_keys` returns new session keys and a proof that `owner` owns them.
 pub fn purge_session_keys_works<Runtime>(
@@ -182,6 +183,10 @@ pub fn purge_session_keys_works<Runtime>(
 	use pallet_session::KeyOwner;
 	use sp_runtime::traits::OpaqueKeys;
 	use system_parachains_common::session_keys::PurgeSessionKeys;
+
+	const SHIPS_IN_SPEC: u32 = 2_008_000;
+	type Purge<R> =
+		PurgeSessionKeys<R, frame_support::traits::ConstU32<SHIPS_IN_SPEC>, TestStaleSessionKeys>;
 
 	type Balances<R> = pallet_balances::Pallet<R>;
 	type System<R> = frame_system::Pallet<R>;
@@ -265,8 +270,18 @@ pub fn purge_session_keys_works<Runtime>(
 			.collect();
 		let issuance = Balances::<Runtime>::total_issuance();
 
-		// WHEN the purge runs
-		let weight = PurgeSessionKeys::<Runtime, TestStaleSessionKeys>::on_runtime_upgrade();
+		let last_upgrade = |spec: u32| {
+			frame_system::LastRuntimeUpgrade::<Runtime>::put(
+				frame_system::LastRuntimeUpgradeInfo {
+					spec_version: spec.into(),
+					spec_name: "test".into(),
+				},
+			);
+		};
+
+		// WHEN upgrading from the spec before the purge's
+		last_upgrade(SHIPS_IN_SPEC - 1);
+		let weight = Purge::<Runtime>::on_runtime_upgrade();
 
 		// THEN collators and the unlisted account keep their keys and deposits
 		for (who, keys) in [&invulnerable, &candidate, &unlisted].into_iter().zip(kept) {
@@ -288,6 +303,15 @@ pub fn purge_session_keys_works<Runtime>(
 		// AND issuance is unchanged and the weight is not zero
 		assert_eq!(Balances::<Runtime>::total_issuance(), issuance);
 		assert!(weight.ref_time() > 0);
+
+		// GIVEN the stale account sets keys again
+		set_keys(&stale);
+		// WHEN a later upgrade runs the migration
+		last_upgrade(SHIPS_IN_SPEC);
+		Purge::<Runtime>::on_runtime_upgrade();
+		// THEN the keys stay
+		assert!(has_keys(&stale));
+		assert_eq!(held(&stale), deposit);
 	});
 }
 

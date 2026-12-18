@@ -29,8 +29,12 @@ pub type Unreleased = (
 		ad_migration::KeysTranslator,
 	>,
 	// One-time purge of the session keys of accounts that are not collators, so validators
-	// with old keys are not drawn as collators.
-	system_parachains_common::session_keys::PurgeSessionKeys<Runtime, StaleSessionKeys>,
+	// with old keys are not drawn as collators. Runs only when upgrading to 2.8.0.
+	system_parachains_common::session_keys::PurgeSessionKeys<
+		Runtime,
+		frame_support::traits::ConstU32<2_008_000>,
+		StaleSessionKeys,
+	>,
 );
 
 frame_support::parameter_types! {
