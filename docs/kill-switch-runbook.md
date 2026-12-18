@@ -48,8 +48,8 @@ call that's in no group, so an incident outside the groups can be paused too. A 
 cooldowns of the groups it's in, so a group on cooldown can't be paused call by call.
 
 Some calls can never be paused: governance, the kill switch itself, XCM `send`, and calls that
-other system chains drive over XCM. The full list is `never_pausable_pallets()` in
-`system-parachains/asset-hubs/asset-hub-polkadot/src/kill_switch.rs`.
+other system chains drive over XCM. The full lists are `never_pausable_pallets()` and
+`never_pausable_calls()` in `system-parachains/asset-hubs/asset-hub-polkadot/src/kill_switch.rs`.
 
 Paused calls are blocked for signed extrinsics and for XCM `Transact`. These paths keep working
 during a pause:

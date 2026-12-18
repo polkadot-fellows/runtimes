@@ -505,8 +505,10 @@ mod tests {
 			AssetsPrecompiles::name(),
 			AssetsPrecompilesPermit::name(),
 			VestingPrecompiles::name(),
+			NftClaims::name(),
 			OriginRestriction::name(),
 			NetworkSuffix::name(),
+			Scarcity::name(),
 			PgasAllowance::name(),
 			AhOps::name(),
 		];

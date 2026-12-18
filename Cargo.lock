@@ -1755,8 +1755,10 @@ dependencies = [
  "indiv-pallet-dotns-gateway",
  "indiv-pallet-members-subscriber",
  "indiv-pallet-network-suffix",
+ "indiv-pallet-nft-claims",
  "indiv-pallet-origin-restriction",
  "indiv-pallet-pgas",
+ "indiv-pallet-scarcity",
  "indiv-precompile-personhood",
  "indiv-support",
  "kusama-runtime-constants",
@@ -7893,9 +7895,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "indiv-pallet-airdrop"
+version = "0.1.0"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
+dependencies = [
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-support",
+ "log",
+ "merlin",
+ "pallet-assets",
+ "pallet-assets-holder",
+ "parity-scale-codec",
+ "rand_core 0.6.4",
+ "scale-info",
+ "schnorrkel",
+ "sp-core 44.0.0",
+ "sp-crypto-hashing",
+ "sp-io 50.0.0",
+ "sp-runtime 50.0.0",
+ "verifiable",
+]
+
+[[package]]
 name = "indiv-pallet-alias-accounts"
 version = "0.1.0"
-source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3004014#a193fb59f0c6b19caa212d5d9e554942739bb7ca"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -7913,7 +7939,7 @@ dependencies = [
 [[package]]
 name = "indiv-pallet-chunks-manager"
 version = "0.1.0"
-source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3004014#a193fb59f0c6b19caa212d5d9e554942739bb7ca"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -7929,7 +7955,7 @@ dependencies = [
 [[package]]
 name = "indiv-pallet-coinage"
 version = "0.1.0"
-source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3004014#a193fb59f0c6b19caa212d5d9e554942739bb7ca"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -7951,7 +7977,7 @@ dependencies = [
 [[package]]
 name = "indiv-pallet-dotns-gateway"
 version = "0.1.0"
-source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3004014#a193fb59f0c6b19caa212d5d9e554942739bb7ca"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
 dependencies = [
  "alloy-core",
  "frame-benchmarking",
@@ -7972,7 +7998,7 @@ dependencies = [
 [[package]]
 name = "indiv-pallet-dummy-dim"
 version = "0.1.0"
-source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3004014#a193fb59f0c6b19caa212d5d9e554942739bb7ca"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -7986,9 +8012,56 @@ dependencies = [
 ]
 
 [[package]]
+name = "indiv-pallet-game"
+version = "0.1.0"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
+dependencies = [
+ "binary-merkle-tree",
+ "cumulus-pallet-parachain-system",
+ "cumulus-primitives-core",
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-pallet-airdrop",
+ "indiv-pallet-people",
+ "indiv-pallet-score",
+ "indiv-support",
+ "log",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-api 45.0.0",
+ "sp-core 44.0.0",
+ "sp-io 50.0.0",
+ "sp-runtime 50.0.0",
+ "sp-state-machine 0.55.0",
+ "sp-statement-store",
+ "sp-trie 48.0.0",
+ "staging-xcm",
+ "verifiable",
+]
+
+[[package]]
+name = "indiv-pallet-honour"
+version = "0.1.0"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
+dependencies = [
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-support",
+ "log",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-core 44.0.0",
+ "sp-crypto-hashing",
+ "sp-runtime 50.0.0",
+ "verifiable",
+]
+
+[[package]]
 name = "indiv-pallet-members"
 version = "0.1.0"
-source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3004014#a193fb59f0c6b19caa212d5d9e554942739bb7ca"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -8008,7 +8081,7 @@ dependencies = [
 [[package]]
 name = "indiv-pallet-members-notifier"
 version = "0.1.0"
-source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3004014#a193fb59f0c6b19caa212d5d9e554942739bb7ca"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
 dependencies = [
  "cumulus-primitives-core",
  "frame-benchmarking",
@@ -8031,7 +8104,7 @@ dependencies = [
 [[package]]
 name = "indiv-pallet-members-subscriber"
 version = "0.1.0"
-source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3004014#a193fb59f0c6b19caa212d5d9e554942739bb7ca"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -8050,7 +8123,7 @@ dependencies = [
 [[package]]
 name = "indiv-pallet-network-suffix"
 version = "0.1.0"
-source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3004014#a193fb59f0c6b19caa212d5d9e554942739bb7ca"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -8061,9 +8134,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "indiv-pallet-nft-claims"
+version = "0.1.0"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
+dependencies = [
+ "binary-merkle-tree",
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-pallet-scarcity",
+ "indiv-support",
+ "log",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-api 45.0.0",
+ "sp-core 44.0.0",
+ "sp-runtime 50.0.0",
+ "staging-xcm",
+]
+
+[[package]]
+name = "indiv-pallet-nft-credits"
+version = "0.1.0"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
+dependencies = [
+ "binary-merkle-tree",
+ "cumulus-primitives-core",
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-pallet-game",
+ "indiv-pallet-score",
+ "indiv-support",
+ "log",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-api 45.0.0",
+ "sp-io 50.0.0",
+ "sp-runtime 50.0.0",
+ "staging-xcm",
+]
+
+[[package]]
 name = "indiv-pallet-origin-restriction"
 version = "0.1.0"
-source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3004014#a193fb59f0c6b19caa212d5d9e554942739bb7ca"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -8079,7 +8194,7 @@ dependencies = [
 [[package]]
 name = "indiv-pallet-people"
 version = "0.1.0"
-source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3004014#a193fb59f0c6b19caa212d5d9e554942739bb7ca"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -8096,9 +8211,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "indiv-pallet-people-airdrops"
+version = "0.1.0"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
+dependencies = [
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-pallet-airdrop",
+ "indiv-support",
+ "log",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-core 44.0.0",
+ "sp-crypto-hashing",
+ "sp-runtime 50.0.0",
+]
+
+[[package]]
 name = "indiv-pallet-people-lite"
 version = "0.1.0"
-source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3004014#a193fb59f0c6b19caa212d5d9e554942739bb7ca"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
 dependencies = [
  "ed25519-zebra",
  "frame-benchmarking",
@@ -8118,7 +8251,7 @@ dependencies = [
 [[package]]
 name = "indiv-pallet-pgas"
 version = "0.1.0"
-source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3004014#a193fb59f0c6b19caa212d5d9e554942739bb7ca"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -8137,7 +8270,7 @@ dependencies = [
 [[package]]
 name = "indiv-pallet-relay-randomness"
 version = "0.1.0"
-source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3004014#a193fb59f0c6b19caa212d5d9e554942739bb7ca"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
 dependencies = [
  "cumulus-pallet-parachain-system",
  "cumulus-primitives-core",
@@ -8154,7 +8287,7 @@ dependencies = [
 [[package]]
 name = "indiv-pallet-resources"
 version = "0.1.0"
-source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3004014#a193fb59f0c6b19caa212d5d9e554942739bb7ca"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -8174,9 +8307,47 @@ dependencies = [
 ]
 
 [[package]]
+name = "indiv-pallet-scarcity"
+version = "0.1.0"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
+dependencies = [
+ "derive-where",
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-support",
+ "log",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-api 45.0.0",
+ "sp-io 50.0.0",
+ "sp-runtime 50.0.0",
+]
+
+[[package]]
+name = "indiv-pallet-score"
+version = "0.1.0"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
+dependencies = [
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "indiv-pallet-people",
+ "indiv-support",
+ "log",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-core 44.0.0",
+ "sp-io 50.0.0",
+ "sp-runtime 50.0.0",
+ "staging-xcm",
+ "verifiable",
+]
+
+[[package]]
 name = "indiv-precompile-personhood"
 version = "0.1.0"
-source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3004014#a193fb59f0c6b19caa212d5d9e554942739bb7ca"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -8190,7 +8361,7 @@ dependencies = [
 [[package]]
 name = "indiv-precompile-support"
 version = "0.1.0"
-source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3004014#a193fb59f0c6b19caa212d5d9e554942739bb7ca"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -8202,7 +8373,7 @@ dependencies = [
 [[package]]
 name = "indiv-support"
 version = "0.1.0"
-source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3004014#a193fb59f0c6b19caa212d5d9e554942739bb7ca"
+source = "git+https://github.com/paritytech/individuality-community?tag=sdk-2611-3007000#e8a0bd83d00e1a76810b7e6b228fbb5b9d4ab120"
 dependencies = [
  "ark-bls12-381-ext",
  "ark-ec 0.6.0",
@@ -13715,17 +13886,24 @@ dependencies = [
  "frame-system-rpc-runtime-api",
  "frame-try-runtime",
  "hex-literal",
+ "indiv-pallet-airdrop",
  "indiv-pallet-chunks-manager",
  "indiv-pallet-coinage",
  "indiv-pallet-dummy-dim",
+ "indiv-pallet-game",
+ "indiv-pallet-honour",
  "indiv-pallet-members",
  "indiv-pallet-members-notifier",
  "indiv-pallet-network-suffix",
+ "indiv-pallet-nft-claims",
+ "indiv-pallet-nft-credits",
  "indiv-pallet-origin-restriction",
  "indiv-pallet-people",
+ "indiv-pallet-people-airdrops",
  "indiv-pallet-people-lite",
  "indiv-pallet-relay-randomness",
  "indiv-pallet-resources",
+ "indiv-pallet-score",
  "indiv-support",
  "log",
  "pallet-accumulate-and-forward",
@@ -14389,6 +14567,7 @@ dependencies = [
  "frame-support",
  "frame-system",
  "pallet-authorship",
+ "pallet-collator-selection",
  "pallet-message-queue",
  "pallet-session",
  "pallet-staking-async",
@@ -14961,7 +15140,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8650aabb6c35b860610e9cff5dc1af886c9e25073b7b1712a68972af4281302"
 dependencies = [
  "bytes",
- "heck 0.5.0",
+ "heck 0.4.1",
  "itertools 0.13.0",
  "log",
  "multimap",
@@ -14981,7 +15160,7 @@ version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03da047801ff44bb6a4d407d4860c05fd70bb81714e6b2f3812603d5b145b042"
 dependencies = [
- "heck 0.5.0",
+ "heck 0.4.1",
  "itertools 0.14.0",
  "log",
  "multimap",
@@ -17165,9 +17344,9 @@ dependencies = [
 
 [[package]]
 name = "schnorrkel"
-version = "0.11.4"
+version = "0.11.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8de18f6d8ba0aad7045f5feae07ec29899c1112584a38509a84ad7b04451eaa0"
+checksum = "6e9fcb6c2e176e86ec703e22560d99d65a5ee9056ae45a08e13e84ebf796296f"
 dependencies = [
  "aead",
  "arrayref",
@@ -21071,8 +21250,10 @@ dependencies = [
  "frame-support",
  "frame-system",
  "log",
+ "pallet-aura",
  "pallet-balances",
  "pallet-collator-selection",
+ "pallet-session",
  "pallet-validator-collators",
  "pallet-xcm",
  "parachains-common",
