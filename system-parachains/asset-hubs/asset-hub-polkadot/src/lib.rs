@@ -231,6 +231,8 @@ pub const SLOT_DURATION: u64 = 24_000;
 
 parameter_types! {
 	pub const Version: RuntimeVersion = VERSION;
+	/// The one-off migrations that turn validator collation on run below this `spec_version`.
+	pub const ValidatorCollationMigrationVersion: u32 = 2_008_000;
 	pub const AdMigrationVersion: codec::Compact<u32> = codec::Compact::<u32>(2_007_001);
 	pub RuntimeBlockLength: BlockLength =
 		BlockLength::builder()
@@ -1023,7 +1025,7 @@ impl pallet_session::Config for Runtime {
 	type ShouldEndSession = ValidatorCollators;
 	type NextSessionRotation = pallet_session::PeriodicSessions<Period, Offset>;
 	type SessionManager =
-		pallet_session::UnionSessionManager<CollatorSelection, ValidatorCollators>;
+		system_parachains_common::validator_collators::InterleavedSessionManager<Runtime>;
 	// Essentially just Aura, but let's be pedantic.
 	type SessionHandler = <SessionKeys as sp_runtime::traits::OpaqueKeys>::KeyTypeIdProviders;
 	type Keys = SessionKeys;
@@ -1091,7 +1093,7 @@ parameter_types! {
 		+ <<Runtime as pallet_collator_selection::Config>::MaxInvulnerables as Get<u32>>::get()
 		+ <<Runtime as pallet_collator_selection::Config>::MaxCandidates as Get<u32>>::get()
 		+ LEFT_AUTHORS_BUFFER;
-	// Validators contribute no collators until governance raises the cap.
+	// No validators collate while no cap is stored.
 	pub const DefaultMaxCollators: pallet_validator_collators::CollatorDraw =
 		pallet_validator_collators::CollatorDraw::None;
 }
