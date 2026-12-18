@@ -29,6 +29,10 @@ use xcm::{
 
 trait WeighAssets {
 	fn weigh_assets(&self, weight: Weight) -> Weight;
+
+	fn weigh_assets_with_base(&self, base: Weight, per_asset: Weight) -> Weight {
+		base.saturating_add(self.weigh_assets(per_asset))
+	}
 }
 
 const MAX_ASSETS: u64 = 100;
@@ -61,7 +65,6 @@ impl WeighAssets for Assets {
 }
 
 pub struct CoretimeKusamaXcmWeight<Call>(core::marker::PhantomData<Call>);
-// TODO 2612-review: switch to `weigh_assets_with_base` with polkadot-sdk#14283.
 impl<Call> XcmWeightInfo<Call> for CoretimeKusamaXcmWeight<Call> {
 	fn withdraw_asset(assets: &Assets) -> Weight {
 		assets.weigh_assets(XcmFungibleWeight::<Runtime>::withdraw_asset())
@@ -84,9 +87,10 @@ impl<Call> XcmWeightInfo<Call> for CoretimeKusamaXcmWeight<Call> {
 		assets.weigh_assets(XcmFungibleWeight::<Runtime>::transfer_asset())
 	}
 	fn transfer_reserve_asset(assets: &Assets, _dest: &Location, _xcm: &Xcm<()>) -> Weight {
-		let weight = XcmFungibleWeight::<Runtime>::transfer_reserve_asset();
-		// Charged for at least one asset, so that the instruction is never free.
-		assets.weigh_assets(weight).max(weight)
+		assets.weigh_assets_with_base(
+			XcmFungibleWeight::<Runtime>::transfer_reserve_asset(),
+			XcmFungibleWeight::<Runtime>::transfer_asset(),
+		)
 	}
 	fn transact(
 		_origin_type: &OriginKind,
@@ -124,9 +128,10 @@ impl<Call> XcmWeightInfo<Call> for CoretimeKusamaXcmWeight<Call> {
 		assets.weigh_assets(XcmFungibleWeight::<Runtime>::deposit_asset())
 	}
 	fn deposit_reserve_asset(assets: &AssetFilter, _dest: &Location, _xcm: &Xcm<()>) -> Weight {
-		let weight = XcmFungibleWeight::<Runtime>::deposit_reserve_asset();
-		// Charged for at least one asset, so that the instruction is never free.
-		assets.weigh_assets(weight).max(weight)
+		assets.weigh_assets_with_base(
+			XcmFungibleWeight::<Runtime>::deposit_reserve_asset(),
+			XcmFungibleWeight::<Runtime>::transfer_asset(),
+		)
 	}
 	fn exchange_asset(_give: &AssetFilter, _receive: &Assets, _maximal: &bool) -> Weight {
 		Weight::MAX
@@ -136,14 +141,16 @@ impl<Call> XcmWeightInfo<Call> for CoretimeKusamaXcmWeight<Call> {
 		_reserve: &Location,
 		_xcm: &Xcm<()>,
 	) -> Weight {
-		let weight = XcmFungibleWeight::<Runtime>::initiate_reserve_withdraw();
-		// Charged for at least one asset, so that the instruction is never free.
-		assets.weigh_assets(weight).max(weight)
+		assets.weigh_assets_with_base(
+			XcmFungibleWeight::<Runtime>::initiate_reserve_withdraw(),
+			XcmFungibleWeight::<Runtime>::transfer_asset(),
+		)
 	}
 	fn initiate_teleport(assets: &AssetFilter, _dest: &Location, _xcm: &Xcm<()>) -> Weight {
-		let weight = XcmFungibleWeight::<Runtime>::initiate_teleport();
-		// Charged for at least one asset, so that the instruction is never free.
-		assets.weigh_assets(weight).max(weight)
+		assets.weigh_assets_with_base(
+			XcmFungibleWeight::<Runtime>::initiate_teleport(),
+			XcmFungibleWeight::<Runtime>::transfer_asset(),
+		)
 	}
 	fn report_holding(_response_info: &QueryResponseInfo, _assets: &AssetFilter) -> Weight {
 		XcmGeneric::<Runtime>::report_holding()
@@ -251,18 +258,13 @@ impl<Call> XcmWeightInfo<Call> for CoretimeKusamaXcmWeight<Call> {
 		assets: &BoundedVec<AssetTransferFilter, MaxAssetTransferFilters>,
 		_xcm: &Xcm<()>,
 	) -> Weight {
-		let base_weight = XcmFungibleWeight::<Runtime>::initiate_transfer();
-		let mut weight = if let Some(remote_fees) = remote_fees {
-			let fees = remote_fees.inner();
-			fees.weigh_assets(base_weight)
-		} else {
-			base_weight
-		};
-
+		let per_asset = XcmFungibleWeight::<Runtime>::transfer_asset();
+		let mut weight = XcmFungibleWeight::<Runtime>::initiate_transfer();
+		if let Some(remote_fees) = remote_fees {
+			weight = weight.saturating_add(remote_fees.inner().weigh_assets(per_asset));
+		}
 		for asset_filter in assets {
-			let assets = asset_filter.inner();
-			let extra = assets.weigh_assets(XcmFungibleWeight::<Runtime>::initiate_transfer());
-			weight = weight.saturating_add(extra);
+			weight = weight.saturating_add(asset_filter.inner().weigh_assets(per_asset));
 		}
 		weight
 	}
