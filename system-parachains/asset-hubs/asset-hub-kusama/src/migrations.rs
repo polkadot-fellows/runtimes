@@ -34,6 +34,11 @@ pub type Unreleased = (
 		crate::AdMigrationVersion,
 		ad_migration::KeysTranslator,
 	>,
+	// Free the deciding slots the Asset Hub Migration left taken and drop cancelled referenda
+	// from track queues. Idempotent. See <https://github.com/polkadot-fellows/runtimes/issues/1323>.
+	// TODO: Remove once it has enacted on both Asset Hubs, see
+	// <https://github.com/polkadot-fellows/runtimes/issues/1379>.
+	system_parachains_common::referenda_tracks::RepairReferendaTracks<crate::Runtime>,
 );
 
 frame_support::parameter_types! {
