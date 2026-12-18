@@ -43,7 +43,7 @@ use frame_support::traits::{
 	Contains, EnsureOrigin, EnsureOriginWithArg, GetCallMetadata, NeverEnsureOrigin,
 	PalletInfoAccess,
 };
-use pallet_kill_switch::{Level, PauseFor, PauseGroups, PauseRight, Target};
+use pallet_kill_switch::{Level, PauseFor, PauseRight, Target};
 use pallet_tx_pause::RuntimeCallNameOf;
 
 /// The levels of the Fellowship's tracks on Collectives, shared with that side.
@@ -277,7 +277,7 @@ impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameO
 
 	fn try_origin(
 		o: RuntimeOrigin,
-		target: &Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>,
+		_target: &Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>,
 	) -> Result<Self::Success, RuntimeOrigin> {
 		use dynamic_params::kill_switch::*;
 
@@ -296,14 +296,6 @@ impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameO
 				// longer than a week.
 				(FELLOWSHIP_LEVEL, FellowshipPauseDuration::get(), true)
 			} else {
-				// The tracks can pause a call on its own too, but only one that's in a group.
-				// Anything else, like the admin calls other governance tracks need to respond,
-				// takes the Fellowship or Root.
-				if let Target::Call(call) = target {
-					if <KillSwitchGroups as PauseGroups<_, _>>::groups_of(call).is_empty() {
-						return Err(o);
-					}
-				}
 				let location =
 					<EnsureXcm<KillSwitchTracks> as EnsureOrigin<_>>::try_origin(o.clone())?;
 				let Some(level) = KillSwitchTracks::level(&location) else { return Err(o) };
