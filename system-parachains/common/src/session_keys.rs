@@ -25,18 +25,19 @@
 use alloc::{collections::BTreeSet, vec::Vec};
 use core::marker::PhantomData;
 use frame_support::{
-	traits::{Get, OnRuntimeUpgrade},
+	traits::{Get, OnRuntimeUpgrade, StoredMap},
 	weights::Weight,
 };
 use pallet_session::WeightInfo;
+use sp_runtime::traits::Zero;
 
 const LOG_TARGET: &str = "runtime::purge-session-keys";
 
 /// Removes the session keys of each account in `Accounts`, like `Session::purge_keys`: the keys,
 /// the deposit hold and the consumer reference.
 ///
-/// Keys with no consumer reference, or of an account that is gone, are removed without touching
-/// the account.
+/// If the account is gone, or pallet-balances needs all its consumers, only the keys are removed,
+/// so no other pallet loses a consumer.
 ///
 /// It runs only when upgrading from a spec below `ShipsInSpec`, so it runs once.
 pub struct PurgeSessionKeys<Runtime, ShipsInSpec, Accounts>(
@@ -46,7 +47,8 @@ pub struct PurgeSessionKeys<Runtime, ShipsInSpec, Accounts>(
 impl<Runtime, ShipsInSpec, Accounts> PurgeSessionKeys<Runtime, ShipsInSpec, Accounts>
 where
 	Runtime: pallet_session::Config<ValidatorId = <Runtime as frame_system::Config>::AccountId>
-		+ pallet_collator_selection::Config,
+		+ pallet_collator_selection::Config
+		+ pallet_balances::Config,
 	Runtime::AccountId: From<[u8; 32]>,
 	ShipsInSpec: Get<u32>,
 	Accounts: Get<&'static [[u8; 32]]>,
@@ -83,18 +85,31 @@ where
 			.collect()
 	}
 
+	/// Consumers pallet-balances needs: one while anything is reserved or frozen.
+	pub fn balances_consumers(who: &Runtime::AccountId) -> u32 {
+		let data = <Runtime as pallet_balances::Config>::AccountStore::get(who);
+		u32::from(!data.reserved.is_zero() || !data.frozen.is_zero())
+	}
+
+	/// `true` if `purge_keys` takes no consumer held by another pallet. Externally set keys hold
+	/// none and `purge_keys` takes none for them.
+	pub fn purge_keys_is_safe(who: &Runtime::AccountId) -> bool {
+		frame_system::Account::<Runtime>::contains_key(who) &&
+			(pallet_session::ExternallySetKeys::<Runtime>::contains_key(who) ||
+				frame_system::Pallet::<Runtime>::consumers(who) >
+					Self::balances_consumers(who))
+	}
+
 	fn purge(who: &Runtime::AccountId) {
-		let has_consumer = frame_system::Account::<Runtime>::contains_key(who) &&
-			(frame_system::Pallet::<Runtime>::consumers(who) > 0 ||
-				pallet_session::ExternallySetKeys::<Runtime>::contains_key(who));
-		if has_consumer {
+		if Self::purge_keys_is_safe(who) {
 			let origin = frame_system::RawOrigin::Signed(who.clone()).into();
 			if let Err(e) = pallet_session::Pallet::<Runtime>::purge_keys(origin) {
 				log::error!(target: LOG_TARGET, "failed to purge the keys of {who:?}: {e:?}");
 			}
 			return;
 		}
-		// `purge_keys` would create the account or underflow its consumers.
+		// The keys hold no consumer: `purge_keys` would create the account or take another
+		// pallet's consumer.
 		use sp_runtime::traits::OpaqueKeys;
 		let Some(keys) = pallet_session::NextKeys::<Runtime>::take(who) else { return };
 		for id in <Runtime as pallet_session::Config>::Keys::key_ids() {
@@ -104,6 +119,7 @@ where
 			}
 		}
 		pallet_session::ExternallySetKeys::<Runtime>::remove(who);
+		log::info!(target: LOG_TARGET, "removed only the keys of {who:?}: they hold no consumer");
 	}
 }
 
@@ -111,7 +127,8 @@ impl<Runtime, ShipsInSpec, Accounts> OnRuntimeUpgrade
 	for PurgeSessionKeys<Runtime, ShipsInSpec, Accounts>
 where
 	Runtime: pallet_session::Config<ValidatorId = <Runtime as frame_system::Config>::AccountId>
-		+ pallet_collator_selection::Config,
+		+ pallet_collator_selection::Config
+		+ pallet_balances::Config,
 	Runtime::AccountId: From<[u8; 32]>,
 	ShipsInSpec: Get<u32>,
 	Accounts: Get<&'static [[u8; 32]]>,
@@ -180,6 +197,10 @@ where
 			ensure!(
 				frame_system::Account::<Runtime>::contains_key(who) == *existed,
 				"created or removed an account",
+			);
+			ensure!(
+				frame_system::Pallet::<Runtime>::consumers(who) >= Self::balances_consumers(who),
+				"a purged account has fewer consumers than pallet-balances needs",
 			);
 		}
 		let targets: BTreeSet<_> = targets.into_iter().map(|(who, _)| who).collect();

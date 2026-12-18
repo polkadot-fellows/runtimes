@@ -159,7 +159,7 @@ pub struct TestStaleSessionKeys;
 
 impl Get<&'static [[u8; 32]]> for TestStaleSessionKeys {
 	fn get() -> &'static [[u8; 32]] {
-		&[[1u8; 32], [2u8; 32], [3u8; 32], [4u8; 32], [5u8; 32]]
+		&[[1u8; 32], [2u8; 32], [3u8; 32], [4u8; 32], [5u8; 32], [7u8; 32]]
 	}
 }
 
@@ -201,6 +201,7 @@ pub fn purge_session_keys_works<Runtime>(
 	let reaped: AccountIdOf<Runtime> = [4u8; 32].into();
 	let no_consumer: AccountIdOf<Runtime> = [5u8; 32].into();
 	let unlisted: AccountIdOf<Runtime> = [6u8; 32].into();
+	let balances_only: AccountIdOf<Runtime> = [7u8; 32].into();
 	// Keys written straight to storage, like genesis keys or old keys with lost bookkeeping.
 	let raw_keys = |seed: u8| {
 		SessionKeysOf::<Runtime>::decode(&mut TrailingZeroInput::new(&[seed; 32]))
@@ -214,6 +215,7 @@ pub fn purge_session_keys_works<Runtime>(
 			(stale.clone(), funds),
 			(no_consumer.clone(), funds),
 			(unlisted.clone(), funds),
+			(balances_only.clone(), funds),
 		])
 		.with_collators(vec![invulnerable.clone()])
 		.with_session_keys(vec![(invulnerable.clone(), invulnerable.clone(), raw_keys(1))])
@@ -262,6 +264,13 @@ pub fn purge_session_keys_works<Runtime>(
 		insert_raw_keys(&no_consumer, raw_keys(5));
 		assert!(!frame_system::Account::<Runtime>::contains_key(&reaped));
 		assert_eq!(System::<Runtime>::consumers(&no_consumer), 0);
+		// AND listed keys of an account whose only consumer is for its reserve
+		assert_ok!(<Balances<Runtime> as frame_support::traits::ReservableCurrency<_>>::reserve(
+			&balances_only,
+			deposit,
+		));
+		insert_raw_keys(&balances_only, raw_keys(7));
+		assert_eq!(System::<Runtime>::consumers(&balances_only), 1);
 		// AND an unlisted account with keys
 		set_keys(&unlisted);
 		let kept: Vec<_> = [&invulnerable, &candidate, &unlisted]
@@ -300,6 +309,10 @@ pub fn purge_session_keys_works<Runtime>(
 		assert!(!frame_system::Account::<Runtime>::contains_key(&reaped));
 		assert!(!has_keys(&no_consumer) && !owns_a_key(&no_consumer));
 		assert_eq!(System::<Runtime>::consumers(&no_consumer), 0);
+		// AND the reserve keeps its consumer
+		assert!(!has_keys(&balances_only) && !owns_a_key(&balances_only));
+		assert_eq!(System::<Runtime>::consumers(&balances_only), 1);
+		assert_eq!(Balances::<Runtime>::reserved_balance(&balances_only), deposit);
 		// AND issuance is unchanged and the weight is not zero
 		assert_eq!(Balances::<Runtime>::total_issuance(), issuance);
 		assert!(weight.ref_time() > 0);
