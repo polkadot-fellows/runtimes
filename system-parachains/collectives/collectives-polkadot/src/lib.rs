@@ -322,8 +322,9 @@ impl pallet_utility::Config for Runtime {
 parameter_types! {
 	// One storage item; key size 32, value size 8; .
 	pub const ProxyDepositBase: Balance = system_para_deposit(1, 40);
-	// Additional storage item size of 33 bytes.
-	pub const ProxyDepositFactor: Balance = system_para_deposit(0, 33);
+	// Additional storage item size of 35 bytes: the delegate and the largest proxy type,
+	// `Track(u16)`.
+	pub const ProxyDepositFactor: Balance = system_para_deposit(0, 35);
 	// One storage item; key size 32, value size 16
 	pub const AnnouncementDepositBase: Balance = system_para_deposit(1, 48);
 	pub const AnnouncementDepositFactor: Balance = system_para_deposit(0, 66);
@@ -363,9 +364,11 @@ pub enum ProxyType {
 	Ambassador,
 	/// Secretary proxy. Allows calls related to the Secretary collective
 	Secretary,
-	/// Can only vote on, open and place the decision deposit for Fellowship referenda of one
-	/// track. Meant for the kill switch bots: a Fellow points one at their bot, so a leaked bot
-	/// key can only act on that track, with that Fellow's vote and deposits.
+	/// Can only vote aye on, open and place the decision deposit for Fellowship referenda of one
+	/// track, and only open them to be enacted right away. Meant for the kill switch bots: a
+	/// Fellow points one at their bot, so a leaked bot key can only act on that track, with that
+	/// Fellow's vote and deposits. It can't vote nay, so it can't outvote a pause with the
+	/// Fellow's rank, and it can't open a referendum that only acts much later.
 	#[codec(index = 8)]
 	Track(fellowship::tracks::TrackId),
 }
@@ -446,13 +449,14 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			ProxyType::Track(track) => match c {
 				RuntimeCall::FellowshipCollective(pallet_ranked_collective::Call::vote {
 					poll,
-					..
+					aye: true,
 				}) |
 				RuntimeCall::FellowshipReferenda(
 					pallet_referenda::Call::place_decision_deposit { index: poll },
 				) => fellowship_track_of(*poll) == Some(*track),
 				RuntimeCall::FellowshipReferenda(pallet_referenda::Call::submit {
 					proposal_origin,
+					enactment_moment: frame_support::traits::schedule::DispatchTime::After(0),
 					..
 				}) => {
 					use pallet_referenda::TracksInfo as _;

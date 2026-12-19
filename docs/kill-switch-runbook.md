@@ -94,8 +94,11 @@ Only governance can pause. Each origin is a level with its own limit:
 The limits and the cooldown are parameters only Root can set. Setting a level's limit to 0 turns
 that level off.
 
-The bots and the two fast tracks come from new tracks on Collectives that aren't there yet. Until
-they land, only the Fellowship and Root can pause.
+The bots and the two fast tracks are the Fellowship's tracks 41, 42 and 43 on Collectives, voted by
+rank 3+. A Fellow points their bot at the bots track with a `Track(41)` proxy, which can only open
+referenda on that track, place their decision deposit and vote aye on them. It opens them only with
+`enactment_moment: After(0)`, so a bot must submit with that, and a leaked bot key can't open a
+pause that acts later or vote nay with its Fellow's rank.
 
 ## Expected reaction times
 
