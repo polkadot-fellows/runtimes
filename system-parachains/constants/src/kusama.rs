@@ -172,4 +172,30 @@ pub mod fellowship {
 			}
 		}
 	}
+
+	/// The Polkadot Fellowship's kill switch tracks on Polkadot Collectives, as seen from a Kusama
+	/// parachain over the bridge:
+	///
+	/// `[Parent, Parent, GlobalConsensus(Polkadot), Parachain(1001), Plurality { id:
+	/// Index(KILL_SWITCH_INDEX), part: Voice }, GeneralIndex(level)]`
+	///
+	/// Deliberately not matched by [`IsFellowshipVoice`], the tracks speak for less than the
+	/// Fellowship.
+	pub struct BridgedKillSwitchTracks;
+	impl BridgedKillSwitchTracks {
+		/// The track's `GeneralIndex`, if `location` is one of the tracks. The runtime decides
+		/// which indices it accepts as kill switch levels.
+		pub fn index(location: &Location) -> Option<u128> {
+			use polkadot_runtime_constants::{
+				system_parachain::COLLECTIVES_ID, xcm::body::KILL_SWITCH_INDEX,
+			};
+			match location.unpack() {
+				(
+					2,
+					[GlobalConsensus(Polkadot), Parachain(COLLECTIVES_ID), Plurality { id: BodyId::Index(KILL_SWITCH_INDEX), part: BodyPart::Voice }, GeneralIndex(index)],
+				) => Some(*index),
+				_ => None,
+			}
+		}
+	}
 }
