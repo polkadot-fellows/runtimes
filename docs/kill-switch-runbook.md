@@ -43,8 +43,9 @@ and `execute` is paused by three groups, but local DOT transfers keep working.
 A group only covers the calls in it. Liquidity calls can send assets to another account, so to
 stop all movement through the pools, pause `Swaps` and `AssetTransfers` together.
 
-Every level can also pause a single call on its own, which is the most targeted pause. A call
-counts the cooldowns of the groups it's in, so a group on cooldown can't be paused call by call.
+Every level can also pause a single call on its own, which is the most targeted pause, including a
+call that's in no group, so an incident outside the groups can be paused too. A call counts the
+cooldowns of the groups it's in, so a group on cooldown can't be paused call by call.
 
 Some calls can never be paused: governance, the kill switch itself, XCM `send`, and calls that
 other system chains drive over XCM. The full lists are `never_pausable_pallets()` and
@@ -69,8 +70,8 @@ Only governance can pause. Each origin is a level with its own limit:
 | Level | Who                                            | Pauses for | Can lift          |
 | ----- | ---------------------------------------------- | ---------- | ----------------- |
 | 1     | the Fellowship's bots on Collectives           | 1 hour     | no                |
-| 2     | Fellowship fast track, about 15% of rank 3+    | 12 hours   | no                |
-| 3     | Fellowship fast track, about 45% of rank 3+    | 2 days     | no                |
+| 2     | Fellowship responders, about 15% of rank 3+    | 12 hours   | no                |
+| 3     | Fellowship confirm track, about 45% of rank 3+ | 2 days     | no                |
 | 4     | the Fellowship (its voice from Collectives)    | 7 days     | up to level 4     |
 | 255   | Root                                           | until lifted | anything        |
 
@@ -100,9 +101,9 @@ they land, only the Fellowship and Root can pause.
 
 | Who                     | Step                                                     | Expected time        |
 | ----------------------- | -------------------------------------------------------- | -------------------- |
-| bots                    | spot the issue and pause for an hour                     | minutes              |
-| fast track (5 fellows)  | take it to 12 hours                                      | under an hour to hours |
-| fast track (15 fellows) | take it to 2 days                                        | hours                |
+| bots (8 of them)        | spot the issue and pause for an hour                     | minutes              |
+| responders (5 fellows)  | take it to 12 hours                                      | under an hour to hours |
+| confirm (15 fellows)    | take it to 2 days                                        | hours                |
 | Fellowship              | take it to 7 days, or lift it                            | ~1 to 1.5 days       |
 | Fellowship / Parity     | write and release the fix                                | depends on the bug   |
 | governance              | fix release to live on-chain                             | ~2 days, 72h target  |
