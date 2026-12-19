@@ -78,7 +78,13 @@ const fn flat(percent: u32) -> pallet_referenda::Curve {
 // vote each on the human tracks once ranked collective can weigh votes per track.
 const KILL_SWITCH_DECISION_DEPOSIT: Balance = QUID;
 /// Half the votes for the short pauses: they're there for speed, last an hour or 12 hours and the
-/// Fellowship can lift them.
+/// Fellowship can lift them. Votes are weighted by rank for now, so a single high rank nay already
+/// outweighs several rank 3 ayes, and asking for more would give a couple of people a veto on the
+/// tracks that are meant to be fast.
+///
+/// TODO: a fixed number of ayes per track, one vote per member, as on Collectives. Support and
+/// approval are shares of rank 3+ today, so the number of ayes needed moves with membership. One
+/// vote per member needs polkadot-sdk#14246, fixed counts need their own tally.
 const KILL_SWITCH_MIN_APPROVAL: pallet_referenda::Curve = flat(50);
 /// Two thirds for the confirm track, its pause lasts 2 days.
 const KILL_SWITCH_CONFIRM_MIN_APPROVAL: pallet_referenda::Curve = flat(67);
