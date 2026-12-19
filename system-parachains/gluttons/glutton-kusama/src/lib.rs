@@ -199,6 +199,7 @@ impl cumulus_pallet_parachain_system::Config for Runtime {
 	type ConsensusHook = cumulus_pallet_parachain_system::consensus_hook::ExpectParentIncluded;
 	type WeightInfo = weights::cumulus_pallet_parachain_system::WeightInfo<Runtime>;
 	type RelayParentOffset = ConstU32<0>;
+	type ConsumptionRecordSource = ();
 }
 
 impl parachain_info::Config for Runtime {}

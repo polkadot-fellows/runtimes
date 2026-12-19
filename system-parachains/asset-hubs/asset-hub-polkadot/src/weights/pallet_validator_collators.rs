@@ -133,18 +133,17 @@ impl<T: frame_system::Config> pallet_validator_collators::WeightInfo for WeightI
 			.saturating_add(Weight::from_parts(0, 0))
 			.saturating_add(T::DbWeight::get().writes(1))
 	}
+	// TODO 2612-bench: copied from polkadot-sdk stable2612 `SubstrateWeight`.
+	/// Storage: `ValidatorCollators::DrawnCollators` (r:1 w:0)
+	/// Proof: `ValidatorCollators::DrawnCollators` (`max_values`: Some(1), `max_size`: Some(32006), added: 32501, mode: `MaxEncodedLen`)
 	/// Storage: `ValidatorCollators::AuthoredBlocks` (r:1 w:1)
 	/// Proof: `ValidatorCollators::AuthoredBlocks` (`max_values`: None, `max_size`: Some(44), added: 2519, mode: `MaxEncodedLen`)
 	/// Storage: `ValidatorCollators::CounterForAuthoredBlocks` (r:1 w:1)
 	/// Proof: `ValidatorCollators::CounterForAuthoredBlocks` (`max_values`: Some(1), `max_size`: Some(4), added: 499, mode: `MaxEncodedLen`)
 	fn note_author() -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `4`
-		//  Estimated: `3509`
-		// Minimum execution time: 3_500_000 picoseconds.
-		Weight::from_parts(3_984_000, 0)
-			.saturating_add(Weight::from_parts(0, 3509))
-			.saturating_add(T::DbWeight::get().reads(2))
+		Weight::from_parts(28_021_000, 0)
+			.saturating_add(Weight::from_parts(0, 33491))
+			.saturating_add(T::DbWeight::get().reads(3))
 			.saturating_add(T::DbWeight::get().writes(2))
 	}
 	/// Storage: `ValidatorCollators::ExternalSetReceivedAt` (r:1 w:1)

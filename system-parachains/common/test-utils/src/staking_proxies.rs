@@ -112,7 +112,7 @@ pub fn staking_operator_manages_session_keys<Runtime>(
 				RawOrigin::Signed(delegate.clone()).into(),
 				lookup(&stash),
 				None,
-				Box::new(call),
+				Box::new(call.into()),
 			));
 			System::<Runtime>::assert_last_event(
 				<Runtime as pallet_proxy::Config>::RuntimeEvent::from(
@@ -153,7 +153,9 @@ pub fn staking_operator_manages_session_keys<Runtime>(
 		let set_keys = || new_keys().0;
 		let next_keys = || NextKeys::<Runtime>::get(ValidatorIdOf::<Runtime>::from(stash.clone()));
 		let batch_all = |calls: Vec<RuntimeCallOf<Runtime>>| {
-			RuntimeCallOf::<Runtime>::from(pallet_utility::Call::batch_all { calls })
+			RuntimeCallOf::<Runtime>::from(pallet_utility::Call::batch_all {
+				calls: calls.into_iter().map(Into::into).collect(),
+			})
 		};
 		let transfer = || {
 			RuntimeCallOf::<Runtime>::from(pallet_balances::Call::transfer_keep_alive {
@@ -215,8 +217,8 @@ pub fn staking_operator_manages_session_keys<Runtime>(
 		// `batch` and `force_batch` succeed even when the inner call fails, so check the keys.
 		let wrappers: [fn(RuntimeCallOf<Runtime>) -> RuntimeCallOf<Runtime>; 3] = [
 			|call| call,
-			|call| pallet_utility::Call::<Runtime>::batch { calls: vec![call] }.into(),
-			|call| pallet_utility::Call::<Runtime>::force_batch { calls: vec![call] }.into(),
+			|call| pallet_utility::Call::<Runtime>::batch { calls: vec![call.into()] }.into(),
+			|call| pallet_utility::Call::<Runtime>::force_batch { calls: vec![call.into()] }.into(),
 		];
 		for wrap in wrappers {
 			let (call, keys) = new_keys();
@@ -261,7 +263,7 @@ pub fn staking_operator_manages_session_keys<Runtime>(
 				RawOrigin::Signed(operator.clone()).into(),
 				lookup(&stash),
 				None,
-				Box::new(set_keys()),
+				Box::new(set_keys().into()),
 			),
 			pallet_proxy::Error::<Runtime>::NotProxy
 		);
@@ -309,12 +311,15 @@ pub fn staking_proxies_stay_narrow<Runtime>(
 	let denied: Vec<RuntimeCallOf<Runtime>> = [
 		pallet_collator_selection::Call::<Runtime>::register_as_candidate {}.into(),
 		pallet_collator_selection::Call::<Runtime>::leave_intent {}.into(),
-		pallet_utility::Call::<Runtime>::as_derivative { index: 0, call: Box::new(set_keys()) }
-			.into(),
+		pallet_utility::Call::<Runtime>::as_derivative {
+			index: 0,
+			call: Box::new(set_keys().into()),
+		}
+		.into(),
 		pallet_proxy::Call::<Runtime>::proxy {
 			real: who.clone(),
 			force_proxy_type: None,
-			call: Box::new(set_keys()),
+			call: Box::new(set_keys().into()),
 		}
 		.into(),
 		pallet_balances::Call::<Runtime>::transfer_keep_alive {

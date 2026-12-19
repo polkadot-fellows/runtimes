@@ -98,7 +98,7 @@ fn test_buy_and_refund_weight_with_native() {
 
 			// prepare input to refund weight.
 			let refund_weight = Weight::from_parts(1_000_000_000, 0);
-			let refund = WeightToFee::weight_to_fee(&refund_weight);
+			let refund = fee - WeightToFee::weight_to_fee(&(weight - refund_weight));
 
 			// refund.
 			let actual_refund = trader.refund_weight(refund_weight, &ctx).unwrap();
@@ -206,7 +206,7 @@ fn test_buy_and_refund_weight_with_swap_local_asset_xcm_trader() {
 
 			// prepare input to refund weight.
 			let refund_weight = Weight::from_parts(1_000_000_000, 0);
-			let refund = WeightToFee::weight_to_fee(&refund_weight);
+			let refund = fee - WeightToFee::weight_to_fee(&(weight - refund_weight));
 			let (reserve1, reserve2) =
 				AssetConversion::get_reserves(native_location, asset_1_location.clone()).unwrap();
 			let asset_refund =
@@ -324,7 +324,7 @@ fn test_buy_and_refund_weight_with_swap_foreign_asset_xcm_trader() {
 
 			// prepare input to refund weight.
 			let refund_weight = Weight::from_parts(1_000_000_000, 0);
-			let refund = WeightToFee::weight_to_fee(&refund_weight);
+			let refund = fee - WeightToFee::weight_to_fee(&(weight - refund_weight));
 			let (reserve1, reserve2) =
 				AssetConversion::get_reserves(native_location, foreign_location.clone()).unwrap();
 			let asset_refund =

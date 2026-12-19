@@ -166,8 +166,9 @@ fn bots_pause_for_an_hour() {
 		});
 		assert!(is_filtered(lp_transfer));
 		// Wrapping it doesn't help.
-		let batch =
-			RuntimeCall::Utility(pallet_utility::Call::batch_all { calls: vec![asset_transfer()] });
+		let batch = RuntimeCall::Utility(pallet_utility::Call::batch_all {
+			calls: vec![asset_transfer().into()],
+		});
 		assert!(is_filtered(batch));
 		// Other calls still go through.
 		assert!(!is_filtered(balance_transfer()));

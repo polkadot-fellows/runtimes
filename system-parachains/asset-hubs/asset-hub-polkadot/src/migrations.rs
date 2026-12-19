@@ -40,6 +40,7 @@ pub type Unreleased = (
 		crate::AdMigrationVersion,
 		ad_migration::KeysTranslator,
 	>,
+	pallet_xcm::migration::v2::MigrateToV2<crate::Runtime>,
 	// Turns validator collation on with the initial values.
 	EnableValidatorCollation,
 );

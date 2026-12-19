@@ -1655,7 +1655,6 @@ mod validator_collators {
 	}
 
 	#[test]
-	#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 	fn governance_stops_validator_collation() {
 		system_parachains_test_utils::validator_collators::governance_stops_validator_collation::<
 			Runtime,
@@ -1740,7 +1739,6 @@ mod validator_collators {
 	}
 
 	#[test]
-	#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 	fn only_drawn_collators_earn_points() {
 		system_parachains_test_utils::validator_collators::only_drawn_collators_earn_points::<
 			Runtime,
@@ -1749,7 +1747,6 @@ mod validator_collators {
 	}
 
 	#[test]
-	#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 	fn blocks_count_for_the_draw_they_were_authored_under() {
 		system_parachains_test_utils::validator_collators::blocks_count_for_the_draw_they_were_authored_under::<
 			Runtime,
@@ -2122,7 +2119,7 @@ mod proxies {
 			&[
 				RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
 					other_signatories: vec![],
-					call: Box::new(set_keys()),
+					call: Box::new(set_keys().into()),
 				}),
 				RuntimeCall::Identity(pallet_identity::Call::clear_identity {}),
 				RuntimeCall::Identity(pallet_identity::Call::quit_sub {}),
@@ -2149,11 +2146,11 @@ mod proxies {
 			RuntimeCall::Utility(pallet_utility::Call::force_batch { calls: vec![] }),
 			RuntimeCall::Utility(pallet_utility::Call::as_derivative {
 				index: 0,
-				call: Box::new(remark.clone()),
+				call: Box::new(remark.clone().into()),
 			}),
 			RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
 				other_signatories: vec![],
-				call: Box::new(remark),
+				call: Box::new(remark.into()),
 			}),
 			RuntimeCall::Proxy(pallet_proxy::Call::reject_announcement {
 				delegate: who.clone(),
@@ -2200,4 +2197,13 @@ mod proxies {
 			},
 		);
 	}
+}
+
+/// `pallet_xcm`'s trap account migration funds the trap account and keeps old traps claimable.
+#[test]
+fn pallet_xcm_trap_account_migration_works() {
+	parachains_runtimes_test_utils::test_cases::pallet_xcm_trap_account_migration_works::<Runtime>(
+		Default::default(),
+		polkadot_runtime_constants::system_parachain::PEOPLE_ID,
+	)
 }

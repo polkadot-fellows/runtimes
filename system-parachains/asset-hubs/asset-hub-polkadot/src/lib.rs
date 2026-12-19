@@ -923,6 +923,7 @@ impl cumulus_pallet_parachain_system::Config for Runtime {
 	type ConsensusHook = ConsensusHook;
 	type WeightInfo = weights::cumulus_pallet_parachain_system::WeightInfo<Runtime>;
 	type RelayParentOffset = ConstU32<RELAY_PARENT_OFFSET>;
+	type ConsumptionRecordSource = ();
 }
 
 type ConsensusHook = cumulus_pallet_aura_ext::FixedVelocityConsensusHook<
@@ -2344,7 +2345,9 @@ mod benches {
 		}
 
 		fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-			Some(RuntimeCall::Utility(pallet_utility::Call::batch { calls }))
+			Some(RuntimeCall::Utility(pallet_utility::Call::batch {
+				calls: calls.into_iter().map(Into::into).collect(),
+			}))
 		}
 	}
 
@@ -2562,14 +2565,16 @@ mod benches {
 
 		/// `Utility::batch`, so weighing a `Transact` recurses over every nested call.
 		fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-			Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch { calls }))
+			Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch {
+				calls: calls.into_iter().map(Into::into).collect(),
+			}))
 		}
 
 		/// `Multisig::as_multi_threshold_1`, a single-call dispatcher to nest calls with.
 		fn wrap_call(call: RuntimeCall) -> Option<RuntimeCall> {
 			Some(RuntimeCall::Multisig(pallet_multisig::Call::<Runtime>::as_multi_threshold_1 {
 				other_signatories: Vec::new(),
-				call: alloc::boxed::Box::new(call),
+				call: alloc::boxed::Box::new(call.into()),
 			}))
 		}
 	}
@@ -3575,7 +3580,7 @@ mod tests {
 			RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![] }),
 			RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
 				other_signatories: vec![],
-				call: Box::new(remark),
+				call: Box::new(remark.into()),
 			}),
 			RuntimeCall::Proxy(pallet_proxy::Call::reject_announcement {
 				delegate: who.clone(),
@@ -3691,18 +3696,24 @@ mod tests {
 		assert!(!ProxyType::StakingOperator.filter(&RuntimeCall::Utility(
 			pallet_utility::Call::as_derivative {
 				index: 0,
-				call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] })),
+				call: Box::new(
+					RuntimeCall::System(frame_system::Call::remark { remark: vec![] }).into()
+				),
 			}
 		)));
 		assert!(!ProxyType::StakingOperator.filter(&RuntimeCall::Utility(
 			pallet_utility::Call::dispatch_as {
 				as_origin: Box::new(OriginCaller::system(frame_system::RawOrigin::Root)),
-				call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] })),
+				call: Box::new(
+					RuntimeCall::System(frame_system::Call::remark { remark: vec![] }).into()
+				),
 			}
 		)));
 		assert!(!ProxyType::StakingOperator.filter(&RuntimeCall::Utility(
 			pallet_utility::Call::with_weight {
-				call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] })),
+				call: Box::new(
+					RuntimeCall::System(frame_system::Call::remark { remark: vec![] }).into()
+				),
 				weight: Default::default(),
 			}
 		)));

@@ -36,6 +36,11 @@ pub fn genesis() -> Storage {
 				.chain([StakingPot::get()])
 				.map(|k| (k, ENDOWMENT))
 				.chain([(people_polkadot_runtime::AccumulateForward::accumulation_account(), ED)])
+				.chain([(
+					people_polkadot_runtime::PolkadotXcm::trap_account()
+						.expect("the trap location converts to an account"),
+					ED,
+				)])
 				.collect(),
 			dev_accounts: None,
 		},

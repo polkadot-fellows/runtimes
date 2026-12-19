@@ -80,10 +80,11 @@ impl ChainWithMessages for BridgeHubPolkadot {
 	const MAX_UNREWARDED_RELAYERS_IN_CONFIRMATION_TX: MessageNonce =
 		MAX_UNREWARDED_RELAYERS_IN_CONFIRMATION_TX;
 	/// This constant limits the maximum number of messages in `receive_messages_proof`.
-	/// We need to adjust it from 4096 to 2024 due to the actual weights identified by
-	/// `check_message_lane_weights`. A higher value can be set once we switch
+	/// We need to adjust it from 4096 to 1900 due to the actual weights identified by
+	/// `check_message_lane_weights` (the weight of decoding the transaction counts against
+	/// `max_extrinsic_weight`). A higher value can be set once we switch
 	/// `max_extrinsic_weight` to `BlockWeightsForAsyncBacking`.
-	const MAX_UNCONFIRMED_MESSAGES_IN_CONFIRMATION_TX: MessageNonce = 2024;
+	const MAX_UNCONFIRMED_MESSAGES_IN_CONFIRMATION_TX: MessageNonce = 1900;
 }
 
 /// Identifier of BridgeHubPolkadot in the Polkadot relay chain.
@@ -110,11 +111,11 @@ frame_support::parameter_types! {
 
 	/// Transaction fee that is paid at the Polkadot BridgeHub for delivering single inbound message.
 	/// (initially was calculated by test `BridgeHubPolkadot::can_calculate_fee_for_standalone_message_delivery_transaction` + `33%`)
-	pub const BridgeHubPolkadotBaseDeliveryFeeInDots: Balance = 106_495_676;
+	pub const BridgeHubPolkadotBaseDeliveryFeeInDots: Balance = 114_887_972;
 
 	/// Transaction fee that is paid at the Polkadot BridgeHub for delivering single outbound message confirmation.
 	/// (initially was calculated by test `BridgeHubPolkadot::can_calculate_fee_for_standalone_message_confirmation_transaction` + `33%`)
-	pub const BridgeHubPolkadotBaseConfirmationFeeInDots: Balance = 27_027_016;
+	pub const BridgeHubPolkadotBaseConfirmationFeeInDots: Balance = 35_346_878;
 }
 
 /// Compute the total estimated fee that needs to be paid in DOTs by the sender when sending

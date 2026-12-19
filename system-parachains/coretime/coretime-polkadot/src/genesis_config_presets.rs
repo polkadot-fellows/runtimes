@@ -41,6 +41,11 @@ fn coretime_polkadot_genesis(
 					AccumulateForward::accumulation_account(),
 					CORETIME_POLKADOT_ED,
 				)))
+				.chain(core::iter::once((
+					crate::PolkadotXcm::trap_account()
+						.expect("the trap location converts to an account"),
+					CORETIME_POLKADOT_ED,
+				)))
 				.collect(),
 			dev_accounts: None,
 		},

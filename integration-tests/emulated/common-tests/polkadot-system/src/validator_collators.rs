@@ -243,6 +243,12 @@ where
 					_,
 				>>::note_author(alice.clone());
 			}
+			assert_eq!(
+				pallet_validator_collators::AuthoredBlocks::<RuntimeOf<CollatingChain>>::get(
+					&alice
+				),
+				3
+			);
 			// The emulator does not run `on_poll`.
 			<ValidatorCollators<RuntimeOf<CollatingChain>> as Hooks<_>>::on_poll(
 				pallet_validator_collators::ReportPeriod::<RuntimeOf<CollatingChain>>::get(),

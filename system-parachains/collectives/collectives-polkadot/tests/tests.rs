@@ -145,7 +145,7 @@ fn proxy_type_superset_relation_matches_call_filters() {
 		RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![] }),
 		RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
 			other_signatories: vec![],
-			call: Box::new(remark),
+			call: Box::new(remark.into()),
 		}),
 		RuntimeCall::Proxy(pallet_proxy::Call::reject_announcement {
 			delegate: who.clone().into(),
@@ -279,4 +279,13 @@ fn forward_period_counts_relay_blocks() {
 			polkadot_runtime_constants::time::HOURS,
 		)
 	});
+}
+
+/// `pallet_xcm`'s trap account migration funds the trap account and keeps old traps claimable.
+#[test]
+fn pallet_xcm_trap_account_migration_works() {
+	parachains_runtimes_test_utils::test_cases::pallet_xcm_trap_account_migration_works::<Runtime>(
+		Default::default(),
+		polkadot_runtime_constants::system_parachain::COLLECTIVES_ID,
+	)
 }

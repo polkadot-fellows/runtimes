@@ -54,7 +54,15 @@ pub fn genesis() -> sp_core::storage::Storage {
 	let genesis_config = kusama_runtime::RuntimeGenesisConfig {
 		system: kusama_runtime::SystemConfig::default(),
 		balances: kusama_runtime::BalancesConfig {
-			balances: accounts::init_balances().iter().map(|k| (k.clone(), ENDOWMENT)).collect(),
+			balances: accounts::init_balances()
+				.iter()
+				.map(|k| (k.clone(), ENDOWMENT))
+				.chain([(
+					kusama_runtime::XcmPallet::trap_account()
+						.expect("the trap location converts to an account"),
+					ED,
+				)])
+				.collect(),
 			dev_accounts: None,
 		},
 		session: kusama_runtime::SessionConfig {

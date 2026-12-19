@@ -127,18 +127,16 @@ impl<T: frame_system::Config> frame_system::ExtensionsWeightInfo for WeightInfo<
 		Weight::from_parts(1_699_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
-	/// Storage: `System::ExtrinsicData` (r:0 w:1)
-	/// Proof: `System::ExtrinsicData` (`max_values`: None, `max_size`: None, mode: `Measured`)
+	// TODO 2612-bench: copied from polkadot-sdk stable2612 asset-hub-westend
 	/// The range of component `l` is `[0, 100000]`.
-	fn extrinsic_length(l: u32, ) -> Weight {
+	fn decode_extrinsic(l: u32, ) -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 3_322_000 picoseconds.
-		Weight::from_parts(3_465_000, 0)
+		// Minimum execution time: 980_000 picoseconds.
+		Weight::from_parts(1_047_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
-			// Standard Error: 107
-			.saturating_add(Weight::from_parts(72_536, 0).saturating_mul(l.into()))
-			.saturating_add(T::DbWeight::get().writes(1))
+			// Standard Error: 356
+			.saturating_add(Weight::from_parts(233_365, 0).saturating_mul(l.into()))
 	}
 }

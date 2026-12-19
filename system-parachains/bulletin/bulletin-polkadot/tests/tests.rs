@@ -125,21 +125,25 @@ fn authorizer_budget(transactions: u32, bytes: u64) -> AuthorizerBudget<BlockNum
 fn wrap_call_utility_variants(call: RuntimeCall) -> Vec<(RuntimeCall, &'static str)> {
 	vec![
 		(
-			RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![call.clone()] }),
+			RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![call.clone().into()] }),
 			"utility::batch",
 		),
 		(
-			RuntimeCall::Utility(pallet_utility::Call::batch_all { calls: vec![call.clone()] }),
+			RuntimeCall::Utility(pallet_utility::Call::batch_all {
+				calls: vec![call.clone().into()],
+			}),
 			"utility::batch_all",
 		),
 		(
-			RuntimeCall::Utility(pallet_utility::Call::force_batch { calls: vec![call.clone()] }),
+			RuntimeCall::Utility(pallet_utility::Call::force_batch {
+				calls: vec![call.clone().into()],
+			}),
 			"utility::force_batch",
 		),
 		(
 			RuntimeCall::Utility(pallet_utility::Call::as_derivative {
 				index: 0,
-				call: Box::new(call.clone()),
+				call: Box::new(call.clone().into()),
 			}),
 			"utility::as_derivative",
 		),
@@ -147,8 +151,8 @@ fn wrap_call_utility_variants(call: RuntimeCall) -> Vec<(RuntimeCall, &'static s
 		// validated for whichever it turns out to be.
 		(
 			RuntimeCall::Utility(pallet_utility::Call::if_else {
-				main: Box::new(call.clone()),
-				fallback: Box::new(call),
+				main: Box::new(call.clone().into()),
+				fallback: Box::new(call.into()),
 			}),
 			"utility::if_else",
 		),
@@ -1713,10 +1717,12 @@ mod wrappers {
 				calls: vec![
 					RuntimeCall::TransactionStorage(TxStorageCall::<Runtime>::store {
 						data: data_a,
-					}),
+					})
+					.into(),
 					RuntimeCall::TransactionStorage(TxStorageCall::<Runtime>::store {
 						data: data_b,
-					}),
+					})
+					.into(),
 				],
 			});
 
@@ -1771,13 +1777,13 @@ mod wrappers {
 
 			for batch in [
 				RuntimeCall::Utility(pallet_utility::Call::batch {
-					calls: vec![store.clone(), authorize.clone()],
+					calls: vec![store.clone().into(), authorize.clone().into()],
 				}),
 				RuntimeCall::Utility(pallet_utility::Call::batch_all {
-					calls: vec![store.clone(), authorize.clone()],
+					calls: vec![store.clone().into(), authorize.clone().into()],
 				}),
 				RuntimeCall::Utility(pallet_utility::Call::force_batch {
-					calls: vec![store.clone(), authorize.clone()],
+					calls: vec![store.clone().into(), authorize.clone().into()],
 				}),
 			] {
 				assert_err!(
@@ -1814,8 +1820,10 @@ mod wrappers {
 				calls: vec![
 					RuntimeCall::TransactionStorage(TxStorageCall::<Runtime>::store {
 						data: data.clone(),
-					}),
-					RuntimeCall::System(frame_system::Call::remark { remark: vec![1, 2, 3] }),
+					})
+					.into(),
+					RuntimeCall::System(frame_system::Call::remark { remark: vec![1, 2, 3] })
+						.into(),
 				],
 			});
 
@@ -1852,7 +1860,8 @@ mod wrappers {
 			let mut call =
 				RuntimeCall::TransactionStorage(TxStorageCall::<Runtime>::store { data });
 			for _ in 0..=MAX_WRAPPER_DEPTH {
-				call = RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![call] });
+				call =
+					RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![call.into()] });
 			}
 
 			assert_err!(
@@ -1886,7 +1895,8 @@ mod wrappers {
 			);
 
 			// Via batch: the batch validates, but the inner dispatch must fail on origin.
-			let batch = RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![call] });
+			let batch =
+				RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![call.into()] });
 			let _ = construct_and_apply_extrinsic(attacker.pair(), batch);
 			assert_eq!(
 				TransactionStorage::account_authorization_extent(who),
@@ -1916,8 +1926,9 @@ mod wrappers {
 					transactions: 10,
 					bytes: 10 * 1024,
 				});
-			let batch =
-				RuntimeCall::Utility(pallet_utility::Call::batch_all { calls: vec![authorize] });
+			let batch = RuntimeCall::Utility(pallet_utility::Call::batch_all {
+				calls: vec![authorize.into()],
+			});
 
 			assert_ok_ok(construct_and_apply_extrinsic(authorizer.pair(), batch));
 			assert_eq!(
@@ -2309,7 +2320,6 @@ mod validator_collators {
 	}
 
 	#[test]
-	#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 	fn governance_stops_validator_collation() {
 		system_parachains_test_utils::validator_collators::governance_stops_validator_collation::<
 			Runtime,
@@ -2376,7 +2386,6 @@ mod validator_collators {
 	}
 
 	#[test]
-	#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 	fn only_drawn_collators_earn_points() {
 		system_parachains_test_utils::validator_collators::only_drawn_collators_earn_points::<
 			Runtime,
@@ -2385,7 +2394,6 @@ mod validator_collators {
 	}
 
 	#[test]
-	#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 	fn blocks_count_for_the_draw_they_were_authored_under() {
 		system_parachains_test_utils::validator_collators::blocks_count_for_the_draw_they_were_authored_under::<
 			Runtime,
@@ -2523,7 +2531,7 @@ mod proxies {
 			RuntimeCall::Utility(pallet_utility::Call::force_batch { calls: vec![] }),
 			RuntimeCall::Utility(pallet_utility::Call::as_derivative {
 				index: 0,
-				call: Box::new(RuntimeCall::Session(pallet_session::Call::purge_keys {})),
+				call: Box::new(RuntimeCall::Session(pallet_session::Call::purge_keys {}).into()),
 			}),
 			RuntimeCall::Proxy(pallet_proxy::Call::add_proxy {
 				delegate: who.clone(),
@@ -2592,9 +2600,12 @@ mod proxies {
 			let call = RuntimeCall::Proxy(pallet_proxy::Call::proxy {
 				real: stash.clone().into(),
 				force_proxy_type: None,
-				call: Box::new(RuntimeCall::Utility(pallet_utility::Call::batch_all {
-					calls: vec![set_keys],
-				})),
+				call: Box::new(
+					RuntimeCall::Utility(pallet_utility::Call::batch_all {
+						calls: vec![set_keys.into()],
+					})
+					.into(),
+				),
 			});
 
 			// WHEN the operator signs `proxy(stash, batch_all[set_keys])`
@@ -2640,11 +2651,11 @@ mod proxies {
 				RuntimeCall::Proxy(pallet_proxy::Call::proxy {
 					real: real.clone().into(),
 					force_proxy_type: None,
-					call: Box::new(call),
+					call: Box::new(call.into()),
 				})
 			};
 			let batch = |call: RuntimeCall| {
-				RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![call] })
+				RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![call.into()] })
 			};
 			let store = RuntimeCall::TransactionStorage(TxStorageCall::<Runtime>::store {
 				data: data.clone(),
@@ -2775,11 +2786,11 @@ mod proxies {
 				RuntimeCall::Proxy(pallet_proxy::Call::proxy {
 					real: real.clone().into(),
 					force_proxy_type: None,
-					call: Box::new(call),
+					call: Box::new(call.into()),
 				})
 			};
 			let batch = |call: RuntimeCall| {
-				RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![call] })
+				RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![call.into()] })
 			};
 			let store = RuntimeCall::TransactionStorage(TxStorageCall::<Runtime>::store { data });
 			let attempts = [
@@ -2814,4 +2825,13 @@ mod proxies {
 			}
 		});
 	}
+}
+
+/// `pallet_xcm`'s trap account migration funds the trap account and keeps old traps claimable.
+#[test]
+fn pallet_xcm_trap_account_migration_works() {
+	parachains_runtimes_test_utils::test_cases::pallet_xcm_trap_account_migration_works::<Runtime>(
+		Default::default(),
+		polkadot_runtime_constants::system_parachain::BULLETIN_ID,
+	)
 }

@@ -143,6 +143,11 @@ pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalle
 
 		// THEN two forced rotations draw no validator and the invulnerables collate unchanged
 		assert_eq!(Session::<Runtime>::current_index(), session_before + 2);
+		// AND blocks of invulnerables are not counted
+		assert_eq!(
+			pallet_validator_collators::AuthoredBlocks::<Runtime>::iter_values().sum::<u32>(),
+			0
+		);
 		assert_eq!(PendingRotation::<Runtime>::get(), RotationState::Idle);
 		assert_eq!(
 			DrawnCollators::<Runtime>::get().map(|drawn| (drawn.era, drawn.collators.len())),

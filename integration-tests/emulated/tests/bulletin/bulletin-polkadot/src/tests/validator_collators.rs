@@ -60,7 +60,6 @@ fn asset_hub_staking_admin_stops_validator_collation() {
 }
 
 #[test]
-#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 fn only_drawn_validators_earn_points() {
 	shared::only_drawn_validators_earn_points::<BulletinPolkadot>();
 }
