@@ -15,6 +15,7 @@
 // along with Polkadot.  If not, see <http://www.gnu.org/licenses/>.
 
 mod asset_rate;
+mod kill_switch;
 mod location_conversion;
 mod proxy;
 mod treasury_burn_handler;

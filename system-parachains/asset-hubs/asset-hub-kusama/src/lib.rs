@@ -1250,7 +1250,8 @@ impl
 			kusama_runtime_constants::proxy::ProxyType::Spokesperson |
 			kusama_runtime_constants::proxy::ProxyType::NominationPools |
 			kusama_runtime_constants::proxy::ProxyType::Society |
-			kusama_runtime_constants::proxy::ProxyType::ParaRegistration => return None,
+			kusama_runtime_constants::proxy::ProxyType::ParaRegistration |
+			kusama_runtime_constants::proxy::ProxyType::Track(_) => return None,
 		};
 
 		Some(ProxyDefinition {
@@ -1668,13 +1669,13 @@ pub mod dynamic_params {
 	#[dynamic_pallet_params]
 	#[codec(index = 5)]
 	pub mod kill_switch {
-		/// The Polkadot Fellowship's bots track, over the bridge.
+		/// The bots track, of either Fellowship.
 		#[codec(index = 0)]
 		pub static BotPauseDuration: BlockNumber = RC_HOURS;
-		/// The Polkadot Fellowship's responders track, about 15% of rank 3+, over the bridge.
+		/// The responders track of either Fellowship, about 15% of rank 3+.
 		#[codec(index = 1)]
 		pub static FastPauseDuration: BlockNumber = 12 * RC_HOURS;
-		/// The Polkadot Fellowship's confirm track, about 45% of rank 3+, over the bridge.
+		/// The confirm track of either Fellowship, about 45% of rank 3+.
 		#[codec(index = 2)]
 		pub static WidePauseDuration: BlockNumber = 2 * RC_DAYS;
 		/// The Fellowship's voice, Kusama's or Polkadot's.

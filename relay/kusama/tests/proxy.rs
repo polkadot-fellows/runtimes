@@ -36,6 +36,9 @@ fn all_proxy_types() -> Vec<ProxyType> {
 		ProxyType::NominationPools,
 		ProxyType::Spokesperson,
 		ProxyType::ParaRegistration,
+		ProxyType::Track(
+			staging_kusama_runtime::governance::fellowship::constants::KILL_SWITCH_BOTS,
+		),
 	];
 
 	for proxy_type in all.iter() {
@@ -49,7 +52,8 @@ fn all_proxy_types() -> Vec<ProxyType> {
 			ProxyType::Society |
 			ProxyType::NominationPools |
 			ProxyType::Spokesperson |
-			ProxyType::ParaRegistration => (),
+			ProxyType::ParaRegistration |
+			ProxyType::Track(_) => (),
 		}
 	}
 
@@ -141,10 +145,10 @@ fn representative_calls() -> Vec<RuntimeCall> {
 /// For every declared `is_superset` edge, the superset filter must admit every call that
 /// the subset filter admits.
 ///
-/// Cost: 10 proxy types give 100 ordered pairs, of which 26 are declared edges (10
-/// reflexive, 9 more under `Any`, 7 more under `NonTransfer`). With 32 calls, the inner
-/// loop runs 832 times and makes at most 1664 filter probes. Each probe is one `matches!`
-/// on an enum. The test completes in under 10 ms.
+/// Cost: 11 proxy types give 121 ordered pairs, of which 30 are declared edges (11
+/// reflexive, 10 more under `Any`, 8 more under `NonTransfer`, `Track` under `Governance`).
+/// With 32 calls, the inner loop runs 960 times and makes at most 1920 filter probes. Each
+/// probe is one `matches!` on an enum. The test completes in under 10 ms.
 #[test]
 fn proxy_type_superset_relation_matches_call_filters() {
 	let calls = representative_calls();

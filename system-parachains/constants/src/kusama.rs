@@ -173,29 +173,80 @@ pub mod fellowship {
 		}
 	}
 
-	/// The Polkadot Fellowship's kill switch tracks on Polkadot Collectives, as seen from a Kusama
-	/// parachain over the bridge:
+	/// The kill switch tracks, as seen from a Kusama parachain. There are two of each, and both
+	/// speak for the same level:
 	///
-	/// `[Parent, Parent, GlobalConsensus(Polkadot), Parachain(1001), Plurality { id:
-	/// Index(KILL_SWITCH_INDEX), part: Voice }, GeneralIndex(level)]`
+	/// - the Kusama Fellowship's tracks on the Kusama relay chain: `[Parent, Plurality { id:
+	///   Index(KILL_SWITCH_INDEX), part: Voice }, GeneralIndex(level)]`
+	/// - the Polkadot Fellowship's tracks on Polkadot Collectives, over the bridge: `[Parent,
+	///   Parent, GlobalConsensus(Polkadot), Parachain(1001), Plurality { id:
+	///   Index(KILL_SWITCH_INDEX), part: Voice }, GeneralIndex(level)]`
 	///
 	/// Deliberately not matched by [`IsFellowshipVoice`], the tracks speak for less than the
 	/// Fellowship.
-	pub struct BridgedKillSwitchTracks;
-	impl BridgedKillSwitchTracks {
+	pub struct KillSwitchTrackLocations;
+	impl KillSwitchTrackLocations {
 		/// The track's `GeneralIndex`, if `location` is one of the tracks. The runtime decides
 		/// which indices it accepts as kill switch levels.
 		pub fn index(location: &Location) -> Option<u128> {
+			use kusama_runtime_constants::xcm::body::KILL_SWITCH_INDEX as KUSAMA_KILL_SWITCH_INDEX;
 			use polkadot_runtime_constants::{
 				system_parachain::COLLECTIVES_ID, xcm::body::KILL_SWITCH_INDEX,
 			};
 			match location.unpack() {
+				(
+					1,
+					[Plurality {
+						id: BodyId::Index(KUSAMA_KILL_SWITCH_INDEX),
+						part: BodyPart::Voice,
+					}, GeneralIndex(index)],
+				) => Some(*index),
 				(
 					2,
 					[GlobalConsensus(Polkadot), Parachain(COLLECTIVES_ID), Plurality { id: BodyId::Index(KILL_SWITCH_INDEX), part: BodyPart::Voice }, GeneralIndex(index)],
 				) => Some(*index),
 				_ => None,
 			}
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::fellowship::KillSwitchTrackLocations;
+	use xcm::latest::prelude::*;
+
+	/// A track pauses at the same level on both Asset Hubs, and both Fellowships' tracks speak
+	/// for the same level on Asset Hub Kusama.
+	#[test]
+	fn kill_switch_levels_match_polkadot() {
+		use kusama_runtime_constants::kill_switch::*;
+		// Asset Hub Polkadot's levels. TODO: compare with `polkadot_runtime_constants::kill_switch`
+		// once #1411 has added it.
+		assert_eq!([BOT_LEVEL, RESPONDERS_LEVEL, CONFIRM_LEVEL], [1, 2, 3]);
+		assert_eq!(
+			kusama_runtime_constants::xcm::body::KILL_SWITCH_INDEX,
+			polkadot_runtime_constants::xcm::body::KILL_SWITCH_INDEX
+		);
+	}
+
+	#[test]
+	fn kill_switch_tracks_of_both_fellowships() {
+		let body = Plurality { id: BodyId::Index(4), part: BodyPart::Voice };
+		let kusama = Location::new(1, [body, GeneralIndex(2)]);
+		let polkadot = Location::new(
+			2,
+			[GlobalConsensus(NetworkId::Polkadot), Parachain(1001), body, GeneralIndex(2)],
+		);
+		assert_eq!(KillSwitchTrackLocations::index(&kusama), Some(2));
+		assert_eq!(KillSwitchTrackLocations::index(&polkadot), Some(2));
+		for other in [
+			Location::new(0, [body, GeneralIndex(2)]),
+			Location::new(1, [Parachain(1001), body, GeneralIndex(2)]),
+			Location::new(1, [Plurality { id: BodyId::Technical, part: BodyPart::Voice }]),
+			Location::new(2, [GlobalConsensus(NetworkId::Polkadot), Parachain(1000), body]),
+		] {
+			assert_eq!(KillSwitchTrackLocations::index(&other), None, "{other:?}");
 		}
 	}
 }

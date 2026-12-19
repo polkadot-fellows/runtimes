@@ -90,6 +90,15 @@ pub mod pallet_custom_origins {
 		Fellowship9Dan,
 		/// Origin for signaling that the network wishes for some change.
 		WishForChange,
+		/// Origin of the kill switch bot track, voted by rank 3 or above of the Kusama Fellowship
+		/// through their bots; `Success` is the kill switch level it pauses at on Asset Hub.
+		KillSwitchBots,
+		/// Origin of the kill switch responders track, about 15% of rank 3 or above; `Success` is
+		/// the kill switch level it pauses at on Asset Hub.
+		KillSwitchResponders,
+		/// Origin of the kill switch confirm track, about 45% of rank 3 or above; `Success` is the
+		/// kill switch level it pauses at on Asset Hub.
+		KillSwitchConfirm,
 	}
 
 	macro_rules! decl_unit_ensures {
@@ -137,6 +146,9 @@ pub mod pallet_custom_origins {
 		Fellows: u16 = 3,
 		FellowshipExperts: u16 = 5,
 		FellowshipMasters: u16 = 7,
+		KillSwitchBots: u8 = kusama_runtime_constants::kill_switch::BOT_LEVEL,
+		KillSwitchResponders: u8 = kusama_runtime_constants::kill_switch::RESPONDERS_LEVEL,
+		KillSwitchConfirm: u8 = kusama_runtime_constants::kill_switch::CONFIRM_LEVEL,
 	);
 
 	macro_rules! decl_ensure {

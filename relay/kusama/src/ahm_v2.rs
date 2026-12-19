@@ -104,7 +104,8 @@ impl TryFrom<TransparentProxyType> for PortableProxyType {
 			ProxyType::Auction |
 			ProxyType::Society |
 			ProxyType::Spokesperson |
-			ProxyType::NominationPools => Err(()),
+			ProxyType::NominationPools |
+			ProxyType::Track(_) => Err(()),
 		}
 	}
 }
@@ -131,6 +132,7 @@ mod tests {
 			(ProxyType::Society, None),
 			(ProxyType::Spokesperson, None),
 			(ProxyType::NominationPools, None),
+			(ProxyType::Track(41), None),
 		] {
 			assert_eq!(
 				PortableProxyType::try_from(TransparentProxyType(proxy_type)).ok(),
