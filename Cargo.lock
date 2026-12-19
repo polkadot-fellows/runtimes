@@ -5684,8 +5684,9 @@ dependencies = [
 
 [[package]]
 name = "encointer-balances-tx-payment"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5db41c0f08cf9c926994480a50566ffedaa41eb40629b696bb3b7dc270c5b076"
 dependencies = [
  "encointer-primitives",
  "frame-support 51.0.0 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -5700,8 +5701,9 @@ dependencies = [
 
 [[package]]
 name = "encointer-balances-tx-payment-rpc-runtime-api"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cc2fece5abaed6624b418ba393cc957181b9d10dd6e5ac6afbd3cec0a63c2118"
 dependencies = [
  "encointer-primitives",
  "frame-support 51.0.0 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -5713,8 +5715,9 @@ dependencies = [
 
 [[package]]
 name = "encointer-ceremonies-assignment"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2f7b6701a1f5b951ba681b512437ebad3456898970637606e93f54b1ecac784a"
 dependencies = [
  "encointer-primitives",
  "sp-runtime 51.0.0 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -5866,8 +5869,9 @@ dependencies = [
 
 [[package]]
 name = "encointer-meetup-validation"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e1db450252be2bfa6c086dde5df2c0c4cd62733e785681246d50c8b39162ae0"
 dependencies = [
  "encointer-primitives",
  "parity-scale-codec",
@@ -5879,8 +5883,9 @@ dependencies = [
 
 [[package]]
 name = "encointer-offline-payment-core"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f321870aa5e5eaba2e12da4074a233ed9144df5551b1f04c6c794e378d048495"
 dependencies = [
  "ark-bn254 0.4.0",
  "ark-crypto-primitives",
@@ -5896,8 +5901,9 @@ dependencies = [
 
 [[package]]
 name = "encointer-primitives"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e2dce6c48d0574d8d4fc9289dc9739b2b3ac6e8d0708c395bf8d714a93af1a88"
 dependencies = [
  "bs58",
  "crc",
@@ -6027,15 +6033,16 @@ checksum = "e48c92028aaa870e83d51c64e5d4e0b6981b360c522198c23959f219a4e1b15b"
 
 [[package]]
 name = "ep-core"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "297a0ba78111cca1ef64a3b4d53733d85a6d89633ebf617faad253a5ca9a9c47"
 dependencies = [
  "array-bytes 6.2.2",
  "impl-serde",
  "parity-scale-codec",
  "scale-info",
  "serde",
- "sp-arithmetic 23.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc1)",
+ "sp-arithmetic 29.0.0",
  "sp-core 45.0.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "sp-runtime 51.0.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "sp-std 14.0.0 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -6571,7 +6578,7 @@ dependencies = [
  "frame-system 51.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "parity-scale-codec",
  "scale-info",
- "sp-arithmetic 23.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
+ "sp-arithmetic 23.0.0",
  "sp-core 45.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-npos-elections 46.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-runtime 51.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
@@ -6736,7 +6743,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sp-api 46.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
- "sp-arithmetic 23.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
+ "sp-arithmetic 23.0.0",
  "sp-core 45.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-crypto-hashing-proc-macro 0.1.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-debug-derive 14.0.0",
@@ -11481,7 +11488,7 @@ dependencies = [
  "parity-scale-codec",
  "scale-info",
  "sp-api 46.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
- "sp-arithmetic 23.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
+ "sp-arithmetic 23.0.0",
  "sp-core 45.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-io 51.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-runtime 51.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
@@ -12040,7 +12047,7 @@ dependencies = [
  "parity-scale-codec",
  "scale-info",
  "sp-api 46.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
- "sp-arithmetic 23.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
+ "sp-arithmetic 23.0.0",
  "sp-core 45.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-runtime 51.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
 ]
@@ -12294,8 +12301,9 @@ dependencies = [
 
 [[package]]
 name = "pallet-encointer-balances"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34f07b6993d222821cb544bf5b58c367e8d005d49d47e50e49d34842fa02e832"
 dependencies = [
  "approx",
  "encointer-primitives",
@@ -12313,8 +12321,9 @@ dependencies = [
 
 [[package]]
 name = "pallet-encointer-bazaar"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8ef9c1e502335ab3c0d44851a1230baa6b8b8c290885598763b9aa1d2813d7a5"
 dependencies = [
  "encointer-primitives",
  "frame-benchmarking 52.0.0 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -12330,8 +12339,9 @@ dependencies = [
 
 [[package]]
 name = "pallet-encointer-bazaar-rpc-runtime-api"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "30496dbe9fe1a61de64bf4d17b6674e66412533f73e477ff393a24c090c9514c"
 dependencies = [
  "encointer-primitives",
  "frame-support 51.0.0 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -12342,8 +12352,9 @@ dependencies = [
 
 [[package]]
 name = "pallet-encointer-ceremonies"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4db788ca03161f85854f210de9526a5adc115d24bc6eae2125fd9271f73a89ab"
 dependencies = [
  "encointer-ceremonies-assignment",
  "encointer-meetup-validation",
@@ -12367,8 +12378,9 @@ dependencies = [
 
 [[package]]
 name = "pallet-encointer-ceremonies-rpc-runtime-api"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e9bbe66338b389738808d5d748662f86b6913036614bdc3b387d6d5a2a1d63e"
 dependencies = [
  "encointer-primitives",
  "frame-support 51.0.0 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -12379,8 +12391,9 @@ dependencies = [
 
 [[package]]
 name = "pallet-encointer-communities"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a926bae3ac5e5c17f830e134b8cf970d1cb4caeb4e9429d881f224c71e95a087"
 dependencies = [
  "encointer-primitives",
  "frame-benchmarking 52.0.0 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -12398,8 +12411,9 @@ dependencies = [
 
 [[package]]
 name = "pallet-encointer-communities-rpc-runtime-api"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05c2075181ea79d6b4fe75884963bbe52352a8dcaea6b9e377d4a566d7afe68d"
 dependencies = [
  "encointer-primitives",
  "parity-scale-codec",
@@ -12409,8 +12423,9 @@ dependencies = [
 
 [[package]]
 name = "pallet-encointer-democracy"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "44aa4de23d96961252bfc35335b4e1ab10e507bb751f7df7e828a4247c9827c0"
 dependencies = [
  "encointer-primitives",
  "frame-benchmarking 52.0.0 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -12434,8 +12449,9 @@ dependencies = [
 
 [[package]]
 name = "pallet-encointer-faucet"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e4cbb674622be66fc7a494e6fa45459e607bdb2ead12b047108e60480c5ef270"
 dependencies = [
  "approx",
  "encointer-primitives",
@@ -12454,8 +12470,9 @@ dependencies = [
 
 [[package]]
 name = "pallet-encointer-offline-payment"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05be977dfb01c2f339b88dcae41014f88c7b38780fb9e359688c10e0ba12221d"
 dependencies = [
  "ark-bn254 0.4.0",
  "ark-crypto-primitives",
@@ -12485,8 +12502,9 @@ dependencies = [
 
 [[package]]
 name = "pallet-encointer-reputation-commitments"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d4a1542bc8825058ce9587561177790b860d8e2f063dd86af60dd31d3884e4dd"
 dependencies = [
  "approx",
  "encointer-primitives",
@@ -12507,8 +12525,9 @@ dependencies = [
 
 [[package]]
 name = "pallet-encointer-reputation-rings"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cc2721f526d4dfc0ee3dfefb729c2f90f3d07d75ea595e85388e35cfa39ea060"
 dependencies = [
  "encointer-primitives",
  "frame-benchmarking 52.0.0 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -12528,8 +12547,9 @@ dependencies = [
 
 [[package]]
 name = "pallet-encointer-scheduler"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5cefd8c460297be5b3e0c9d2eaa6837578a0bf53cc4eb3b86b4bfebaf7added9"
 dependencies = [
  "encointer-primitives",
  "frame-benchmarking 52.0.0 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -12546,8 +12566,9 @@ dependencies = [
 
 [[package]]
 name = "pallet-encointer-treasuries"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "438a0b04b03e29b6f0d754585d18d4c9bbc3da9c9b3cf9a597f58e580d612e84"
 dependencies = [
  "approx",
  "encointer-primitives",
@@ -12568,8 +12589,9 @@ dependencies = [
 
 [[package]]
 name = "pallet-encointer-treasuries-rpc-runtime-api"
-version = "26.0.0"
-source = "git+https://github.com/encointer/pallets?rev=686ebd5141639529c0328be94abe6bbf183fc78d#686ebd5141639529c0328be94abe6bbf183fc78d"
+version = "27.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "877d2376b582e6b7837cd1aa90b259abb41a4c2dd647aa3c24833ce4c6508720"
 dependencies = [
  "encointer-primitives",
  "frame-support 51.0.0 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -12769,7 +12791,7 @@ dependencies = [
  "log",
  "parity-scale-codec",
  "scale-info",
- "sp-arithmetic 23.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
+ "sp-arithmetic 23.0.0",
  "sp-core 45.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-io 51.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-runtime 51.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
@@ -13319,7 +13341,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sp-api 46.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
- "sp-arithmetic 23.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
+ "sp-arithmetic 23.0.0",
  "sp-consensus-aura 0.52.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-consensus-babe 0.52.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-consensus-slots 0.52.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
@@ -15116,7 +15138,7 @@ dependencies = [
  "serde",
  "sp-api 46.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-application-crypto 51.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
- "sp-arithmetic 23.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
+ "sp-arithmetic 23.0.0",
  "sp-authority-discovery 46.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-consensus-slots 0.52.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-core 45.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
@@ -15425,7 +15447,7 @@ dependencies = [
  "serde",
  "sp-api 46.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-application-crypto 51.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
- "sp-arithmetic 23.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
+ "sp-arithmetic 23.0.0",
  "sp-core 45.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-inherents 46.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-io 51.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
@@ -15493,7 +15515,7 @@ dependencies = [
  "scale-info",
  "serde",
  "sp-api 46.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
- "sp-arithmetic 23.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
+ "sp-arithmetic 23.0.0",
  "sp-block-builder 46.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-consensus-aura 0.52.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-consensus-grandpa 33.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
@@ -19874,20 +19896,6 @@ dependencies = [
 [[package]]
 name = "sp-arithmetic"
 version = "23.0.0"
-source = "git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc1#aba69b97cab0f02603ab4869ea399e1d2f576e1f"
-dependencies = [
- "docify",
- "integer-sqrt",
- "num-traits",
- "parity-scale-codec",
- "scale-info",
- "serde",
- "static_assertions",
-]
-
-[[package]]
-name = "sp-arithmetic"
-version = "23.0.0"
 source = "git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3#a0a6e984ba5698211e67ce7c4fd350f794737a83"
 dependencies = [
  "docify",
@@ -20879,7 +20887,7 @@ dependencies = [
  "parity-scale-codec",
  "scale-info",
  "serde",
- "sp-arithmetic 23.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
+ "sp-arithmetic 23.0.0",
  "sp-core 45.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-runtime 51.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
 ]
@@ -21019,7 +21027,7 @@ dependencies = [
  "serde",
  "simple-mermaid",
  "sp-application-crypto 51.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
- "sp-arithmetic 23.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
+ "sp-arithmetic 23.0.0",
  "sp-core 45.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-io 51.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-std 14.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
@@ -21615,7 +21623,7 @@ dependencies = [
  "schemars 1.2.1",
  "serde",
  "smallvec",
- "sp-arithmetic 23.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
+ "sp-arithmetic 23.0.0",
  "sp-debug-derive 14.0.0",
 ]
 
@@ -21937,7 +21945,7 @@ dependencies = [
  "parity-scale-codec",
  "polkadot-parachain-primitives 26.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "scale-info",
- "sp-arithmetic 23.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
+ "sp-arithmetic 23.0.0",
  "sp-core 45.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-io 51.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-runtime 51.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
@@ -21979,7 +21987,7 @@ dependencies = [
  "impl-trait-for-tuples",
  "parity-scale-codec",
  "scale-info",
- "sp-arithmetic 23.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
+ "sp-arithmetic 23.0.0",
  "sp-core 45.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-io 51.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
  "sp-runtime 51.0.0 (git+https://github.com/paritytech/polkadot-sdk?tag=polkadot-stable2612-rc3)",
