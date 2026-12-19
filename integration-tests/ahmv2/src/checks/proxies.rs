@@ -104,7 +104,7 @@ fn rc_proxied_remark(delegate: &AccountId32, real: &AccountId32) -> Result<(), D
 	let call = network::relay::RuntimeCall::Proxy(pallet_proxy::Call::proxy {
 		real: real.clone().into(),
 		force_proxy_type: None,
-		call: Box::new(remark),
+		call: Box::new(remark.into()),
 	});
 	dispatch_signed(delegate, call)
 }
@@ -116,7 +116,7 @@ fn ct_proxied_remark_works(delegate: &AccountId32, real: &AccountId32) {
 	let call = network::ct::RuntimeCall::Proxy(pallet_proxy::Call::proxy {
 		real: real.clone().into(),
 		force_proxy_type: None,
-		call: Box::new(remark),
+		call: Box::new(remark.into()),
 	});
 	hypothetically!({
 		frame_system::Pallet::<Ct>::reset_events();
