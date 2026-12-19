@@ -36,8 +36,8 @@
 //! week. When a pause runs out, levels up to the highest it reached can't pause the same target
 //! again for `Cooldown`, 7 days. When a pause is lifted, the levels below whoever lifted it can't
 //! either. A single call counts the cooldowns of the groups it's in, so a group on cooldown can't
-//! be paused call by call. The tracks can pause a single call only if it's in a group, so they
-//! can't block the admin calls other governance tracks need to respond.
+//! be paused call by call. Every level can pause a single call, also one that's in no group, so an
+//! incident outside the groups can be paused too.
 //!
 //! The Fellowship's voice and Root can lift a pause up to their level. The tracks can't lift
 //! anything. Nothing but the kill switch can pause or unpause through tx-pause.
@@ -48,7 +48,7 @@ use frame_support::traits::{
 	Contains, EnsureOrigin, EnsureOriginWithArg, GetCallMetadata, NeverEnsureOrigin,
 	PalletInfoAccess,
 };
-use pallet_kill_switch::{Level, PauseFor, PauseGroups, PauseRight, Target};
+use pallet_kill_switch::{Level, PauseFor, PauseRight, Target};
 use pallet_tx_pause::RuntimeCallNameOf;
 
 /// The Polkadot Fellowship's bots track.
@@ -270,7 +270,7 @@ impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameO
 
 	fn try_origin(
 		o: RuntimeOrigin,
-		target: &Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>,
+		_target: &Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>,
 	) -> Result<Self::Success, RuntimeOrigin> {
 		use dynamic_params::kill_switch::*;
 
@@ -289,14 +289,6 @@ impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameO
 				// longer than a week.
 				(FELLOWSHIP_LEVEL, FellowshipPauseDuration::get(), true)
 			} else {
-				// The tracks can pause a call on its own too, but only one that's in a group.
-				// Anything else, like the admin calls other governance tracks need to respond,
-				// takes the Fellowship or Root.
-				if let Target::Call(call) = target {
-					if <KillSwitchGroups as PauseGroups<_, _>>::groups_of(call).is_empty() {
-						return Err(o);
-					}
-				}
 				let location =
 					<EnsureXcm<KillSwitchTracks> as EnsureOrigin<_>>::try_origin(o.clone())?;
 				let Some(level) = KillSwitchTracks::level(&location) else { return Err(o) };
@@ -434,6 +426,7 @@ impl pallet_kill_switch::Config for Runtime {
 mod tests {
 	use super::*;
 	use frame_support::traits::GetCallMetadata;
+	use pallet_kill_switch::PauseGroups;
 
 	#[test]
 	fn every_group_call_exists() {

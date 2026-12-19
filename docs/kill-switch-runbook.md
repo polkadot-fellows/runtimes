@@ -196,9 +196,7 @@ Kusama has no PSM and no Snowbridge tips, so there's no `PsmMint` or `PsmRedeem`
 just the pools and `execute`. A group encodes the same on both Asset Hubs. The calls that can never
 be paused are in `never_pausable_pallets()` in
 `system-parachains/asset-hubs/asset-hub-kusama/src/kill_switch.rs`. They also include `Claims`,
-which takes unsigned transactions, and `RemoteProxyRelayChain`, which is a proxy wrapper. The
-tracks can pause a single call only if it's in one of the groups. Any other call takes the
-Fellowship or Root.
+which takes unsigned transactions, and `RemoteProxyRelayChain`, which is a proxy wrapper.
 
 A `Staking` pause costs more on Kusama. Its eras are 6 hours, not a day: unbonding takes 28 eras,
 7 days, and rewards stay claimable for 84 eras, 21 days. The `Staking` note above counts an era
