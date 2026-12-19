@@ -93,6 +93,7 @@ grandpa = { version = "0.48.0", package = "sc-consensus-grandpa" }
 grandpa-primitives = { version = "33.0.0", default-features = false, package = "sp-consensus-grandpa" }
 hex-literal = { version = "0.4.1" }
 # TODO 2612-review: move to an individuality-community tag built on the crates.io stable2612 release.
+# The current tag uses polkadot-sdk from git (polkadot-stable2612-rc3), which duplicates the crates.io crates.
 indiv-pallet-airdrop = { git = "https://github.com/paritytech/individuality-community", tag = "sdk-2612-rc3-3007000", default-features = false, version = "*" }
 indiv-pallet-alias-accounts = { git = "https://github.com/paritytech/individuality-community", tag = "sdk-2612-rc3-3007000", default-features = false, version = "*" }
 indiv-pallet-chunks-manager = { git = "https://github.com/paritytech/individuality-community", tag = "sdk-2612-rc3-3007000", default-features = false, version = "*" }
@@ -219,7 +220,7 @@ pallet-staking-async-ah-client = { version = "0.15.0", default-features = false 
 pallet-staking-async-rc-client = { version = "0.15.0", default-features = false }
 pallet-staking-async-points-converter = { version = "0.3.0", default-features = false }
 pallet-staking-reward-curve = { version = "12.0.0" }
-pallet-staking-reward-fn = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3", default-features = false, version = "*" }
+pallet-staking-reward-fn = { version = "25.0.0", default-features = false }
 pallet-staking-runtime-api = { version = "36.0.0", default-features = false }
 pallet-state-trie-migration = { version = "60.0.0", default-features = false }
 pallet-sudo = { version = "52.0.0", default-features = false }
@@ -293,13 +294,13 @@ snowbridge-system-runtime-api = { version = "0.26.0", default-features = false }
 snowbridge-system-v2-runtime-api = { version = "0.15.0", default-features = false }
 sp-api = { version = "46.0.0", default-features = false }
 sp-application-crypto = { version = "51.0.0", default-features = false }
-sp-arithmetic = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3", default-features = false, version = "*" }
+sp-arithmetic = { version = "29.0.0", default-features = false }
 sp-block-builder = { version = "46.0.0", default-features = false }
 sp-consensus-aura = { version = "0.52.0", default-features = false }
 sp-core = { version = "45.0.0", default-features = false }
 sp-crypto-hashing = { version = "0.1.0", default-features = false }
 sp-dap = { version = "0.6.0", default-features = false }
-sp-debug-derive = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3", default-features = false, version = "*" }
+sp-debug-derive = { version = "15.0.0", default-features = false }
 sp-genesis-builder = { version = "0.27.0", default-features = false }
 sp-hop = { version = "0.6.0", default-features = false }
 sp-inherents = { version = "46.0.0", default-features = false }
@@ -314,13 +315,13 @@ sp-statement-store = { version = "31.0.0", default-features = false }
 sp-staking = { version = "48.0.0", default-features = false }
 sp-std = { version = "14.0.0", default-features = false }
 sp-state-machine = { version = "0.56.0", default-features = false }
-sp-storage = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3", default-features = false, version = "*" }
-sp-tracing = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3", default-features = false, version = "*" }
+sp-storage = { version = "25.0.0", default-features = false }
+sp-tracing = { version = "19.0.0", default-features = false }
 sp-transaction-pool = { version = "46.0.0", default-features = false }
 sp-transaction-storage-proof = { version = "46.0.0", default-features = false }
 sp-trie = { version = "49.0.0", default-features = false }
 sp-version = { version = "49.0.0", default-features = false }
-sp-weights = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3", default-features = false, version = "*" }
+sp-weights = { version = "37.1.0", default-features = false }
 substrate-wasm-builder = { version = "37.0.0" }
 system-parachains-constants = { path = "system-parachains/constants", default-features = false }
 system-parachains-common = { path = "system-parachains/common", default-features = false }
@@ -339,8 +340,6 @@ tuplex = { version = "0.1.0", default-features = false }
 ss58-registry = { version = "1.47.0" }
 serial_test = { version = "3" }
 
-# TODO 2612-review: remove once stable2612 is on crates.io, and set the six `git` workspace
-# dependencies above back to their published versions.
 [patch.crates-io]
 # TODO 2612-review: drop once encointer 27.0.0 is on crates.io
 encointer-balances-tx-payment = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
@@ -361,210 +360,6 @@ pallet-encointer-reputation-rings = { git = "https://github.com/encointer/pallet
 pallet-encointer-scheduler = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
 pallet-encointer-treasuries = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
 pallet-encointer-treasuries-rpc-runtime-api = { git = "https://github.com/encointer/pallets", rev = "686ebd5141639529c0328be94abe6bbf183fc78d" }
-asset-test-utils = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-assets-common = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-binary-merkle-tree = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-bp-bridge-hub-cumulus = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-bp-header-chain = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-bp-messages = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-bp-parachains = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-bp-polkadot-core = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-bp-relayers = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-bp-runtime = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-bp-xcm-bridge-hub = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-bp-xcm-bridge-hub-router = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-bridge-hub-common = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-bridge-hub-test-utils = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-bridge-runtime-common = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-bulletin-pallets-common = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-bulletin-transaction-storage-primitives = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-cumulus-pallet-aura-ext = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-cumulus-pallet-parachain-system = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-cumulus-pallet-session-benchmarking = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-cumulus-pallet-weight-reclaim = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-cumulus-pallet-xcm = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-cumulus-pallet-xcmp-queue = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-cumulus-primitives-aura = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-cumulus-primitives-core = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-cumulus-primitives-utility = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-emulated-integration-tests-common = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-frame-benchmarking = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-frame-election-provider-support = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-frame-executive = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-frame-metadata-hash-extension = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-frame-remote-externalities = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-frame-support = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-frame-system = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-frame-system-benchmarking = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-frame-system-rpc-runtime-api = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-frame-try-runtime = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-accumulate-and-forward = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-alliance = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-asset-conversion = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-asset-conversion-precompiles = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-asset-conversion-tx-payment = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-asset-rate = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-asset-tx-payment = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-assets = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-assets-freezer = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-assets-holder = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-assets-precompiles = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-aura = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-authority-discovery = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-authorship = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-babe = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-bags-list = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-balances = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-beefy = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-beefy-mmr = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-bounties = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-bridge-grandpa = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-bridge-messages = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-bridge-parachains = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-bridge-relayers = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-broker = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-bulletin-data-renewal = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-bulletin-hop-promotion = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-bulletin-transaction-storage = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-bulletin-transaction-storage-runtime-api = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-child-bounties = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-collator-selection = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-collective = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-conviction-voting = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-core-fellowship = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-dap = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-delegated-staking = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-election-provider-multi-block = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-fast-unstake = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-glutton = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-grandpa = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-identity = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-indices = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-insecure-randomness-collective-flip = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-membership = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-message-queue = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-migrations = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-mmr = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-multi-asset-bounties = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-multisig = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-nft-fractionalization = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-nfts = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-nfts-runtime-api = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-nis = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-nomination-pools = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-nomination-pools-benchmarking = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-nomination-pools-runtime-api = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-offences = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-offences-benchmarking = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-parameters = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-pgas-allowance = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-preimage = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-proxy = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-psm = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-ranked-collective = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-recovery = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-referenda = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-revive = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-salary = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-scheduler = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-session = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-session-benchmarking = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-skip-feeless-payment = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-society = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-staking = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-staking-async = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-staking-async-ah-client = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-staking-async-points-converter = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-staking-async-rc-client = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-staking-runtime-api = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-state-trie-migration = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-sudo = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-timestamp = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-transaction-payment = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-transaction-payment-rpc-runtime-api = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-treasury = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-tx-pause = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-uniques = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-utility = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-validator-collators = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-validator-set-announcer = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-verify-signature = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-vesting = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-vesting-precompiles = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-whitelist = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-xcm = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-xcm-benchmarks = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-xcm-bridge-hub = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-xcm-bridge-hub-router = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-pallet-xcm-precompiles = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-parachains-common = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-parachains-runtimes-test-utils = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-penpal-runtime = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-polkadot-core-primitives = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-polkadot-parachain-primitives = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-polkadot-primitives = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-polkadot-runtime-common = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-polkadot-runtime-parachains = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sc-chain-spec = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sc-consensus-grandpa = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sc-network = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-beacon-primitives = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-core = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-inbound-queue-primitives = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-merkle-tree = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-outbound-queue-primitives = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-outbound-queue-runtime-api = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-outbound-queue-v2-runtime-api = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-pallet-ethereum-client = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-pallet-inbound-queue = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-pallet-inbound-queue-fixtures = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-pallet-inbound-queue-v2 = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-pallet-inbound-queue-v2-fixtures = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-pallet-outbound-queue = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-pallet-outbound-queue-v2 = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-pallet-system = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-pallet-system-frontend = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-pallet-system-v2 = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-runtime-common = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-runtime-test-common = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-system-runtime-api = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-snowbridge-system-v2-runtime-api = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-api = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-application-crypto = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-authority-discovery = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-block-builder = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-consensus-aura = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-consensus-babe = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-consensus-beefy = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-consensus-grandpa = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-core = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-crypto-hashing = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-dap = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-genesis-builder = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-hop = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-inherents = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-io = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-keyring = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-keystore = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-npos-elections = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-offchain = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-runtime = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-session = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-staking = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-state-machine = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-statement-store = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-std = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-transaction-pool = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-transaction-storage-proof = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-trie = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-sp-version = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-staging-parachain-info = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-staging-xcm = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-staging-xcm-builder = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-staging-xcm-executor = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-substrate-wasm-builder = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-xcm-emulator = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
-xcm-runtime-apis = { git = "https://github.com/paritytech/polkadot-sdk", tag = "polkadot-stable2612-rc3" }
 
 [workspace]
 resolver = "2"
