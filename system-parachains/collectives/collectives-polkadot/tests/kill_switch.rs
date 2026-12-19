@@ -170,6 +170,46 @@ fn track_proxy_only_acts_on_its_track() {
 }
 
 #[test]
+fn track_proxy_only_votes_aye() {
+	new_test_ext().execute_with(|| {
+		let bots = ProxyType::Track(tracks::KILL_SWITCH_BOTS);
+		ongoing_referendum(0, tracks::KILL_SWITCH_BOTS, Origin::KillSwitchBots);
+
+		assert!(bots.filter(&vote(0)));
+		// A nay would let a leaked bot key outvote a pause with its Fellow's rank.
+		let nay = RuntimeCall::FellowshipCollective(pallet_ranked_collective::Call::vote {
+			poll: 0,
+			aye: false,
+		});
+		assert!(!bots.filter(&nay));
+		// The Fellow can still vote nay through a wider proxy.
+		assert!(ProxyType::Fellowship.filter(&nay));
+	});
+}
+
+#[test]
+fn track_proxy_only_opens_referenda_enacted_right_away() {
+	new_test_ext().execute_with(|| {
+		let bots = ProxyType::Track(tracks::KILL_SWITCH_BOTS);
+		let with_enactment = |enactment_moment| {
+			RuntimeCall::FellowshipReferenda(pallet_referenda::Call::submit {
+				proposal_origin: Box::new(pallets_origin(Origin::KillSwitchBots)),
+				proposal: Bounded::Inline(
+					send_to(AssetHubLocation::get()).encode().try_into().unwrap(),
+				),
+				enactment_moment,
+			})
+		};
+
+		assert!(bots.filter(&with_enactment(DispatchTime::After(0))));
+		// A pause that only lands later is no pause.
+		assert!(!bots.filter(&with_enactment(DispatchTime::After(1))));
+		assert!(!bots.filter(&with_enactment(DispatchTime::At(1_000))));
+		assert!(!bots.filter(&with_enactment(DispatchTime::At(0))));
+	});
+}
+
+#[test]
 fn track_proxy_superset_relations() {
 	new_test_ext().execute_with(|| {
 		ongoing_referendum(0, tracks::KILL_SWITCH_BOTS, Origin::KillSwitchBots);
