@@ -20,19 +20,14 @@ use asset_hub_kusama_runtime::{
 	kill_switch::{KillSwitchGroup, BOT_LEVEL},
 	Runtime as AhkRuntime,
 };
+use collectives_polkadot_runtime::{fellowship::pallet_fellowship_origins::Origin, OriginCaller};
 use frame_support::BoundedVec;
 use pallet_kill_switch::{Pauses, Target, TargetOf};
 use sp_runtime::traits::Dispatchable;
 
-/// The kill switch body on Polkadot, `KILL_SWITCH_INDEX` in the Polkadot constants.
-const KILL_SWITCH_BODY: u32 = 4;
-
-/// Sends `pause(target)` from the kill switch track at `level` on Polkadot Collectives to AHK,
-/// the way the track would: to AHP, which forwards it over the bridge with its origin kept.
-///
-/// The track origins on Collectives aren't in yet, so Collectives' Root descends into the track's
-/// location first. AHP sees the same origin either way.
-fn send_pause_from_track(level: u128, target: TargetOf<AhkRuntime>) {
+/// Sends `pause(target)` from the kill switch track `origin` on Polkadot Collectives to AHK, the
+/// way its referendum enacts it: to AHP, which forwards it over the bridge with its origin kept.
+fn send_pause_from_track(origin: Origin, target: TargetOf<AhkRuntime>) {
 	let pause = <AssetHubKusama as Chain>::RuntimeCall::KillSwitch(pallet_kill_switch::Call::<
 		<AssetHubKusama as Chain>::Runtime,
 	>::pause {
@@ -45,13 +40,6 @@ fn send_pause_from_track(level: u128, target: TargetOf<AhkRuntime>) {
 		ExpectTransactStatus(MaybeErrorCode::Success),
 	]);
 	let xcm_for_ahp = VersionedXcm::from(Xcm::<()>(vec![
-		DescendOrigin(
-			[
-				Plurality { id: BodyId::Index(KILL_SWITCH_BODY), part: BodyPart::Voice },
-				GeneralIndex(level),
-			]
-			.into(),
-		),
 		UnpaidExecution { weight_limit: Unlimited, check_origin: None },
 		InitiateTransfer {
 			destination: asset_hub_kusama_location(),
@@ -75,7 +63,7 @@ fn send_pause_from_track(level: u128, target: TargetOf<AhkRuntime>) {
 			dest: bx!(VersionedLocation::from(ahp_from_collectives)),
 			message: bx!(xcm_for_ahp),
 		});
-		assert_ok!(send.dispatch(RuntimeOrigin::root()));
+		assert_ok!(send.dispatch(RuntimeOrigin::from(OriginCaller::FellowshipOrigins(origin))));
 	});
 
 	AssetHubPolkadot::execute_with(|| {
@@ -88,7 +76,7 @@ fn send_pause_from_track(level: u128, target: TargetOf<AhkRuntime>) {
 #[test]
 fn bot_track_pauses_on_kah_over_the_bridge() {
 	let target = Target::Group(KillSwitchGroup::AssetTransfers);
-	send_pause_from_track(BOT_LEVEL.into(), target.clone());
+	send_pause_from_track(Origin::KillSwitchBots, target.clone());
 
 	AssetHubKusama::execute_with(|| {
 		type RuntimeEvent = <AssetHubKusama as Chain>::RuntimeEvent;
