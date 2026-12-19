@@ -2046,6 +2046,7 @@ pub type TxExtension = (
 pub mod migrations {
 	use super::*;
 
+	pub mod im_online_key_owners;
 	pub mod stale_dmp_queues;
 
 	parameter_types! {
@@ -2058,8 +2059,11 @@ pub mod migrations {
 	>;
 
 	/// Unreleased migrations. Add new ones here:
-	pub type Unreleased =
-		(RemoveElectionProviderMultiPhasePallet, stale_dmp_queues::RemoveStaleDmpQueues);
+	pub type Unreleased = (
+		RemoveElectionProviderMultiPhasePallet,
+		stale_dmp_queues::RemoveStaleDmpQueues,
+		im_online_key_owners::RemoveImOnlineKeyOwners,
+	);
 
 	/// All migrations that will run on the next runtime upgrade.
 	pub type SingleBlockMigrations = Unreleased;
