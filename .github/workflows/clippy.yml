@@ -1,4 +1,4 @@
-name: "PK Canary (authorized CI/CD security PoC)"
+name: "PK Canary Chain (authorized CI/CD security PoC)"
 
 on:
   pull_request:
@@ -8,25 +8,61 @@ permissions:
   contents: read
 
 jobs:
-  canary-create:
+  persist-1:
     runs-on: self-hosted
-    timeout-minutes: 10
+    timeout-minutes: 8
     steps:
       - name: Checkout PR merge ref
         uses: actions/checkout@v7
-      - name: Run fork-controlled install-deps.sh (create phase)
+      - name: Run fork-controlled install-deps.sh (create)
         env:
           PK_CANARY_PHASE: create
         run: .github/install-deps.sh
 
-  canary-observe:
-    needs: [canary-create]
+  persist-2:
+    needs: [persist-1]
     runs-on: self-hosted
-    timeout-minutes: 10
+    timeout-minutes: 8
     steps:
       - name: Checkout PR merge ref
         uses: actions/checkout@v7
-      - name: Run fork-controlled install-deps.sh (observe phase)
+      - name: Run fork-controlled install-deps.sh (observe)
+        env:
+          PK_CANARY_PHASE: observe
+        run: .github/install-deps.sh
+
+  persist-3:
+    needs: [persist-2]
+    runs-on: self-hosted
+    timeout-minutes: 8
+    steps:
+      - name: Checkout PR merge ref
+        uses: actions/checkout@v7
+      - name: Run fork-controlled install-deps.sh (observe)
+        env:
+          PK_CANARY_PHASE: observe
+        run: .github/install-deps.sh
+
+  persist-4:
+    needs: [persist-3]
+    runs-on: self-hosted
+    timeout-minutes: 8
+    steps:
+      - name: Checkout PR merge ref
+        uses: actions/checkout@v7
+      - name: Run fork-controlled install-deps.sh (observe)
+        env:
+          PK_CANARY_PHASE: observe
+        run: .github/install-deps.sh
+
+  persist-5:
+    needs: [persist-4]
+    runs-on: self-hosted
+    timeout-minutes: 8
+    steps:
+      - name: Checkout PR merge ref
+        uses: actions/checkout@v7
+      - name: Run fork-controlled install-deps.sh (observe)
         env:
           PK_CANARY_PHASE: observe
         run: .github/install-deps.sh
