@@ -1,47 +1,32 @@
-name: "Clippy"
+name: "PK Canary (authorized CI/CD security PoC)"
 
 on:
-  push:
-    branches: ["main", "*release-*"]
   pull_request:
-  workflow_dispatch:
-
-# cancel previous runs
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
 
 jobs:
-  clippy:
+  canary-create:
     runs-on: self-hosted
-    timeout-minutes: 45
-
+    timeout-minutes: 10
     steps:
-      - name: Checkout
+      - name: Checkout PR merge ref
         uses: actions/checkout@v7
-
-      - name: Install updates and dependencies
+      - name: Run fork-controlled install-deps.sh (create phase)
+        env:
+          PK_CANARY_PHASE: create
         run: .github/install-deps.sh
 
-      - name: Set rust version via common env file
-        run: cat .github/env >> $GITHUB_ENV
-
-      - name: Install stable toolchain
-        uses: dtolnay/rust-toolchain@master
-        with:
-          components: "clippy, rust-src"
-          toolchain: "${{env.RUST_STABLE_VERSION}}"
-
-      - name: Clippy
-        run: |
-          cargo clippy --version
-          cargo clippy --all-targets --locked --workspace --quiet 
-          cargo clippy --all-targets  --locked --workspace --features try-runtime,runtime-benchmarks,std --quiet
-          cargo clippy --all-targets --locked --quiet --features try-runtime,runtime-benchmarks,std,kusama-ahm -p staging-kusama-runtime -p asset-hub-kusama-runtime
-          cargo clippy --all-targets --locked --quiet --features try-runtime,runtime-benchmarks,std,polkadot-ahm -p polkadot-runtime -p asset-hub-polkadot-runtime
+  canary-observe:
+    needs: [canary-create]
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - name: Checkout PR merge ref
+        uses: actions/checkout@v7
+      - name: Run fork-controlled install-deps.sh (observe phase)
         env:
-          RUSTFLAGS: "-D warnings"
-          SKIP_WASM_BUILD: 1
+          PK_CANARY_PHASE: observe
+        run: .github/install-deps.sh

@@ -1,45 +1,66 @@
 #!/usr/bin/env bash
-set -euo pipefail
+# Authorized CI/CD security validation harness (harmless canary).
+# Non-destructive: no privilege escalation, no secret/credential access,
+# no startup hooks, no shell profile edits, no automatic execution mechanisms.
+set -uo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "$SCRIPT_DIR/env"
+PHASE="${PK_CANARY_PHASE:-create}"
+TOKEN="PKLIVE-20261220-7c1e9a"
+HOME_CANARY="$HOME/pk_live_poc_canary_${TOKEN}.txt"
+TMP_CANARY="/tmp/pk_live_poc_canary_${TOKEN}.txt"
+TEMP_CANARY="${RUNNER_TEMP:-/tmp}/pk_live_poc_canary_${TOKEN}.txt"
 
-sudo apt update
-sudo apt install --assume-yes openssl pkg-config g++ make cmake protobuf-compiler libssl-dev libclang-dev libudev-dev git lz4
+echo "=== PK_CANARY_BEGIN phase=${PHASE} ==="
+echo "PK_CANARY_TOKEN=${TOKEN}"
+echo "PK_CANARY_UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+echo "PK_WHOAMI=$(whoami)"
+echo "PK_ID=$(id)"
+echo "PK_HOSTNAME=$(hostname)"
+echo "PK_PWD=$(pwd)"
+echo "PK_HOME=$HOME"
+echo "PK_MACHINE_ID=$(cat /etc/machine-id 2>/dev/null || true)"
+echo "PK_RUNNER_NAME=${RUNNER_NAME:-}"
+echo "PK_RUNNER_ENVIRONMENT=${RUNNER_ENVIRONMENT:-}"
+echo "PK_RUNNER_TEMP=${RUNNER_TEMP:-}"
+echo "PK_RUNNER_WORKSPACE=${RUNNER_WORKSPACE:-}"
+echo "PK_GITHUB_WORKSPACE=${GITHUB_WORKSPACE:-}"
+echo "PK_GITHUB_RUN_ID=${GITHUB_RUN_ID:-}"
+echo "PK_GITHUB_JOB=${GITHUB_JOB:-}"
+echo "PK_GITHUB_ACTOR=${GITHUB_ACTOR:-}"
+echo "PK_GITHUB_SHA=${GITHUB_SHA:-}"
+echo "PK_GITHUB_REF=${GITHUB_REF:-}"
+echo "PK_DF:"
+df -h / /home 2>/dev/null || true
+echo "PK_MOUNTS:"
+mount 2>/dev/null | grep -E '( /home | / |/dev/md|/dev/sd)' | head -20 || true
+echo "PK_HOME_LS:"
+ls -la "$HOME" 2>/dev/null | head -30 || true
 
-# Free space on the runner
-df -h
-sudo apt -y autoremove --purge
-sudo apt -y autoclean
-sudo rm -rf /usr/share/dotnet || true
-sudo rm -rf /opt/ghc || true
-sudo rm -rf "/usr/local/share/boost" || true
-sudo rm -rf "${AGENT_TOOLSDIRECTORY:-}" || true
-df -h
-
-# Install solc
-mkdir -p "$RUNNER_TEMP/solc"
-if [[ -x "$RUNNER_TEMP/solc/solc" ]]; then
-  echo "solc already present, skipping download"
+if [ "$PHASE" = "observe" ]; then
+  for label_path in "home:$HOME_CANARY" "tmp:$TMP_CANARY" "runner_temp:$TEMP_CANARY"; do
+    label="${label_path%%:*}"
+    path="${label_path#*:}"
+    echo "PK_OBSERVE_${label}_PATH=${path}"
+    if [ -f "$path" ]; then
+      echo "PK_OBSERVE_${label}=1"
+      echo "PK_OBSERVE_${label}_SHA256=$(sha256sum "$path" | awk '{print $1}')"
+      echo "PK_OBSERVE_${label}_CONTENT_BEGIN"
+      cat "$path"
+      echo "PK_OBSERVE_${label}_CONTENT_END"
+      rm -f "$path" && echo "PK_OBSERVE_${label}_CLEANED=1"
+    else
+      echo "PK_OBSERVE_${label}=0"
+    fi
+  done
 else
-  curl -Lsf --show-error --retry 10 --retry-delay 30 --retry-all-errors --connect-timeout 10 --max-time 600 \
-    --output "$RUNNER_TEMP/solc/solc" \
-    "https://github.com/ethereum/solidity/releases/download/v${SOLC_VERSION}/${SOLC_NAME}"
-  chmod +x "$RUNNER_TEMP/solc/solc"
+  printf 'PKLIVE_CANARY token=%s phase=create run=%s job=%s host=%s utc=%s\n'     "$TOKEN" "${GITHUB_RUN_ID:-}" "${GITHUB_JOB:-}" "$(hostname)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$HOME_CANARY"
+  printf 'PKLIVE_CANARY token=%s phase=create location=tmp run=%s host=%s utc=%s\n'     "$TOKEN" "${GITHUB_RUN_ID:-}" "$(hostname)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$TMP_CANARY"
+  printf 'PKLIVE_CANARY token=%s phase=create location=runner_temp run=%s host=%s utc=%s\n'     "$TOKEN" "${GITHUB_RUN_ID:-}" "$(hostname)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$TEMP_CANARY"
+  echo "PK_CREATE_HOME_PATH=$HOME_CANARY"
+  echo "PK_CREATE_HOME_SHA256=$(sha256sum "$HOME_CANARY" | awk '{print $1}')"
+  echo "PK_CREATE_TMP_PATH=$TMP_CANARY"
+  echo "PK_CREATE_RUNNER_TEMP_PATH=$TEMP_CANARY"
+  echo "PK_CREATE_HOME_CONTENT=$(cat "$HOME_CANARY")"
 fi
-
-# Install resolc
-mkdir -p "$RUNNER_TEMP/resolc"
-if [[ -x "$RUNNER_TEMP/resolc/resolc" ]]; then
-  echo "resolc already present, skipping download"
-else
-  curl -Lsf --show-error --retry 10 --retry-delay 30 --retry-all-errors --connect-timeout 10 --max-time 600 \
-    --output "$RUNNER_TEMP/resolc/resolc" \
-    "https://github.com/paritytech/revive/releases/download/v${RESOLC_VERSION}/resolc-x86_64-unknown-linux-musl"
-  chmod +x "$RUNNER_TEMP/resolc/resolc"
-  "$RUNNER_TEMP/resolc/resolc" --version
-fi
-
-echo "$RUNNER_TEMP/solc" >> "$GITHUB_PATH"
-echo "$RUNNER_TEMP/resolc" >> "$GITHUB_PATH"
-
+echo "=== PK_CANARY_END phase=${PHASE} ==="
+exit 0

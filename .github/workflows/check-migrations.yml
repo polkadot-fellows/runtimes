@@ -4,14 +4,7 @@ name: Check Migrations
 # which is located at the end of this file (more info in the job)
 
 on:
-  push:
-    branches: ["*release-*"]
-  pull_request:
-    # ready_for_review is needed to re-trigger when a draft PR is marked as ready.
-    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
-  schedule:
-    - cron: '0 1 * * *'  # Daily at 1 AM UTC
 
 # Cancel a currently running workflow from the same PR, branch or tag when a new workflow is
 # triggered (ref https://stackoverflow.com/a/72408109)

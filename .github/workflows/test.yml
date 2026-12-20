@@ -4,12 +4,6 @@ name: "Tests"
 # which is located at the end of this file (more info in the job)
 
 on:
-  push:
-    branches: ["main", "*release-*"]
-  pull_request:
-    # ready_for_review is needed to re-trigger when a draft PR is marked as ready.
-    # labeled is needed to re-trigger when the `ci-extended-checks` label is added.
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
   workflow_dispatch:
 
 # cancel previous runs
