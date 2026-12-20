@@ -363,17 +363,19 @@ pub enum ProxyType {
 	Ambassador,
 	/// Secretary proxy. Allows calls related to the Secretary collective
 	Secretary,
-	/// Can only vote on, open and place the decision deposit for Fellowship referenda of one
-	/// track. Meant for the kill switch bots: a Fellow points one at their bot, so a leaked bot
-	/// key can only act on that track, with that Fellow's vote and deposits.
+	/// A Fellow's kill switch bot. Can only vote aye on, open and place the decision deposit for
+	/// referenda on the Fellowship's kill switch bots track, and only open them to be enacted
+	/// right away. So a leaked bot key can only act on that track, with that Fellow's vote and
+	/// deposits. It can't vote nay, so it can't outvote a pause with the Fellow's rank, and it
+	/// can't open a referendum that only acts much later.
 	#[codec(index = 8)]
-	Track(fellowship::tracks::TrackId),
+	KillSwitchBot,
 }
 
 /// The track of an ongoing Fellowship referendum.
 ///
 /// Reads the referendum from storage. Proxy filters aren't metered, but it's one read and only
-/// `ProxyType::Track` proxies do it.
+/// `ProxyType::KillSwitchBot` proxies do it.
 fn fellowship_track_of(index: u32) -> Option<fellowship::tracks::TrackId> {
 	use pallet_referenda::{ReferendumInfo, ReferendumInfoFor};
 	match ReferendumInfoFor::<Runtime, fellowship::FellowshipReferendaInstance>::get(index) {
@@ -443,22 +445,27 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::Utility { .. } |
 					RuntimeCall::Multisig { .. }
 			),
-			ProxyType::Track(track) => match c {
-				RuntimeCall::FellowshipCollective(pallet_ranked_collective::Call::vote {
-					poll,
-					..
-				}) |
-				RuntimeCall::FellowshipReferenda(
-					pallet_referenda::Call::place_decision_deposit { index: poll },
-				) => fellowship_track_of(*poll) == Some(*track),
-				RuntimeCall::FellowshipReferenda(pallet_referenda::Call::submit {
-					proposal_origin,
-					..
-				}) => {
-					use pallet_referenda::TracksInfo as _;
-					fellowship::tracks::TracksInfo::track_for(proposal_origin) == Ok(*track)
-				},
-				_ => false,
+			ProxyType::KillSwitchBot => {
+				use fellowship::tracks::constants::KILL_SWITCH_BOTS;
+				match c {
+					RuntimeCall::FellowshipCollective(pallet_ranked_collective::Call::vote {
+						poll,
+						aye: true,
+					}) |
+					RuntimeCall::FellowshipReferenda(
+						pallet_referenda::Call::place_decision_deposit { index: poll },
+					) => fellowship_track_of(*poll) == Some(KILL_SWITCH_BOTS),
+					RuntimeCall::FellowshipReferenda(pallet_referenda::Call::submit {
+						proposal_origin,
+						enactment_moment: frame_support::traits::schedule::DispatchTime::After(0),
+						..
+					}) => {
+						use pallet_referenda::TracksInfo as _;
+						fellowship::tracks::TracksInfo::track_for(proposal_origin) ==
+							Ok(KILL_SWITCH_BOTS)
+					},
+					_ => false,
+				}
 			},
 			ProxyType::Fellowship => matches!(
 				c,
@@ -500,10 +507,10 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				ProxyType::Alliance |
 				ProxyType::Fellowship |
 				ProxyType::Ambassador |
-				ProxyType::Track(_),
+				ProxyType::KillSwitchBot,
 			) => true,
 			// It allows every Fellowship referenda and voting call.
-			(ProxyType::Fellowship, ProxyType::Track(_)) => true,
+			(ProxyType::Fellowship, ProxyType::KillSwitchBot) => true,
 			_ => false,
 		}
 	}
