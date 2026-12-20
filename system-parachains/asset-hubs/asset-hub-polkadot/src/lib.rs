@@ -2579,6 +2579,68 @@ mod benches {
 		}
 	}
 
+	/// A foreign asset that the `SwapFirstAssetTrader` accepts as fee. Paying with it makes the
+	/// pool swap, and not the native trader, the worst case for `BuyExecution`, `PayFees`, and
+	/// `RefundSurplus`.
+	fn benchmark_fee_asset_location() -> Location {
+		Location::new(1, [Junction::Parachain(2001)])
+	}
+
+	/// Creates the fee asset, funds an account with it, and opens its pool against the native
+	/// asset, so that fee swaps and asset exchanges have liquidity to run against.
+	///
+	/// Also gives the DAP staging account its existential deposit. The trader then settles its fee
+	/// with a balance update, as on a live chain, and neither creates the account nor drops a fee
+	/// below the existential deposit.
+	fn set_up_benchmark_fee_asset_pool() {
+		let native_asset_location = DotLocation::get();
+		let asset_location = benchmark_fee_asset_location();
+		let (account, _) = pallet_xcm_benchmarks::account_and_location::<Runtime>(1);
+		let origin = RuntimeOrigin::signed(account.clone());
+
+		assert_ok!(<Balances as fungible::Mutate<_>>::mint_into(
+			&account,
+			ExistentialDeposit::get() + (2_000 * UNITS)
+		));
+		assert_ok!(<Balances as fungible::Mutate<_>>::mint_into(
+			&staking::DapStagingAccount::get(),
+			ExistentialDeposit::get()
+		));
+
+		assert_ok!(ForeignAssets::force_create(
+			RuntimeOrigin::root(),
+			asset_location.clone(),
+			account.clone().into(),
+			true,
+			1,
+		));
+
+		assert_ok!(ForeignAssets::mint(
+			origin.clone(),
+			asset_location.clone(),
+			account.clone().into(),
+			4_000 * UNITS,
+		));
+
+		assert_ok!(AssetConversion::create_pool(
+			origin.clone(),
+			native_asset_location.clone().into(),
+			asset_location.clone().into(),
+		));
+
+		// 1 UNIT of the native asset is worth 2 UNITS of the foreign asset.
+		assert_ok!(AssetConversion::add_liquidity(
+			origin,
+			native_asset_location.into(),
+			asset_location.into(),
+			1_000 * UNITS,
+			2_000 * UNITS,
+			1,
+			1,
+			account,
+		));
+	}
+
 	impl pallet_xcm_benchmarks::Config for Runtime {
 		type XcmConfig = xcm_config::XcmConfig;
 		type AccountIdConverter = xcm_config::LocationToAccountId;
@@ -2596,7 +2658,7 @@ mod benches {
 			use pallet_xcm_benchmarks::MockCredit;
 			// A mix of fungible, non-fungible, and concrete assets.
 			let holding_non_fungibles = MaxAssetsIntoHolding::get() / 2 - depositable_count;
-			let holding_fungibles = holding_non_fungibles - 2; // -2 for two `iter::once` below
+			let holding_fungibles = holding_non_fungibles - 3; // -3 for the named assets below
 			let fungibles_amount: u128 = 100;
 
 			let mut holding = xcm_executor::AssetsInHolding::new();
@@ -2609,12 +2671,17 @@ mod benches {
 				);
 			}
 
-			// Add two more fungible assets
+			// Add the named fungible assets: `Here`, the native asset, and the foreign asset that
+			// `worst_case_for_trader` pays fees in.
 			holding
 				.fungible
 				.insert(AssetId(Here.into()), alloc::boxed::Box::new(MockCredit(u128::MAX)));
 			holding.fungible.insert(
 				AssetId(DotLocation::get()),
+				alloc::boxed::Box::new(MockCredit(1_000_000 * UNITS)),
+			);
+			holding.fungible.insert(
+				AssetId(benchmark_fee_asset_location()),
 				alloc::boxed::Box::new(MockCredit(1_000_000 * UNITS)),
 			);
 
@@ -2702,52 +2769,10 @@ mod benches {
 		}
 
 		fn worst_case_asset_exchange() -> Result<(XcmAssets, XcmAssets), BenchmarkError> {
-			let native_asset_location = Location::parent();
-			let native_asset_id = AssetId(native_asset_location.clone());
-			let (account, _) = pallet_xcm_benchmarks::account_and_location::<Runtime>(1);
-			let origin = RuntimeOrigin::signed(account.clone());
-			let asset_location = Location::new(1, [Junction::Parachain(2001)]);
-			let asset_id = AssetId(asset_location.clone());
+			set_up_benchmark_fee_asset_pool();
 
-			// We set everything up, initial amounts, liquidity pools, liquidity...
-			assert_ok!(<Balances as fungible::Mutate<_>>::mint_into(
-				&account,
-				ExistentialDeposit::get() + (2_000 * UNITS)
-			));
-
-			assert_ok!(ForeignAssets::force_create(
-				RuntimeOrigin::root(),
-				asset_location.clone(),
-				account.clone().into(),
-				true,
-				1,
-			));
-
-			assert_ok!(ForeignAssets::mint(
-				origin.clone(),
-				asset_location.clone(),
-				account.clone().into(),
-				4_000 * UNITS,
-			));
-
-			assert_ok!(AssetConversion::create_pool(
-				origin.clone(),
-				native_asset_location.clone().into(),
-				asset_location.clone().into(),
-			));
-
-			// 1 UNIT of the native asset is worth 2 UNITS of the foreign asset.
-			assert_ok!(AssetConversion::add_liquidity(
-				origin,
-				native_asset_location.into(),
-				asset_location.into(),
-				1_000 * UNITS,
-				2_000 * UNITS,
-				1,
-				1,
-				account,
-			));
-
+			let native_asset_id = AssetId(DotLocation::get());
+			let asset_id = AssetId(benchmark_fee_asset_location());
 			let give_assets: XcmAssets = (native_asset_id, 500 * UNITS).into();
 			let receive_assets: XcmAssets = (asset_id, 660 * UNITS).into();
 
@@ -2778,8 +2803,11 @@ mod benches {
 		}
 
 		fn worst_case_for_trader() -> Result<(Asset, WeightLimit), BenchmarkError> {
+			// A fee in a foreign asset falls through `UsingComponents` to the
+			// `SwapFirstAssetTrader`, whose pool swap is the expensive path.
+			set_up_benchmark_fee_asset_pool();
 			Ok((
-				Asset { id: AssetId(DotLocation::get()), fun: Fungible(1_000 * UNITS) },
+				Asset { id: AssetId(benchmark_fee_asset_location()), fun: Fungible(1_000 * UNITS) },
 				Limited(Weight::from_parts(5000, 5000)),
 			))
 		}
