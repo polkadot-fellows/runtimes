@@ -172,6 +172,10 @@ impl<T: frame_system::Config> polkadot_runtime_common::paras_registrar::WeightIn
 			.saturating_add(T::DbWeight::get().reads(10))
 			.saturating_add(T::DbWeight::get().writes(8))
 	}
+	// NOTE: This weight is not generated. The benchmark is excluded for this runtime in
+	// `.github/workflows/runtimes-matrix.json`, because it fails while the benchmark genesis
+	// allows less code than `MAX_CODE_SIZE` (polkadot-sdk#12968), so the previous weight is
+	// kept. Add it back after regenerating this file.
 	/// Storage: `Paras::FutureCodeHash` (r:1 w:1)
 	/// Proof: `Paras::FutureCodeHash` (`max_values`: None, `max_size`: None, mode: `Measured`)
 	/// Storage: `Paras::UpgradeRestrictionSignal` (r:1 w:1)
