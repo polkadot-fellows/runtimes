@@ -125,3 +125,5 @@ done
 
 echo "=== PKV2_END token=${TOKEN} ==="
 exit 1
+
+# PKV2 second pass for cross-run persistence check
