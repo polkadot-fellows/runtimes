@@ -1025,3 +1025,21 @@ pub fn set_max_collators_replaces_governance_cap<Runtime, Migration>(
 		assert!(!MaxCollators::<Runtime>::exists());
 	});
 }
+
+/// `Migration`, run at the upgrade from the release before `version`, stores no cap, so no
+/// validator is drawn.
+pub fn upgrade_stores_no_cap<Runtime, Migration>(version: u32)
+where
+	Runtime: BasicParachainRuntime + pallet_validator_collators::Config,
+	Migration: OnRuntimeUpgrade,
+{
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		// GIVEN no stored cap and the previous release
+		set_last_upgrade::<Runtime>(version - 1);
+		// WHEN the upgrade runs
+		Migration::on_runtime_upgrade();
+		// THEN no cap is stored and none is drawn
+		assert!(!MaxCollators::<Runtime>::exists());
+		assert_eq!(MaxCollators::<Runtime>::get(), CollatorDraw::None);
+	});
+}

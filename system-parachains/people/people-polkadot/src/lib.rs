@@ -257,12 +257,7 @@ pub mod migrations {
 			crate::ad_migration::KeysTranslator,
 		>,
 		pallet_xcm::migration::v2::MigrateToV2<crate::Runtime>,
-		// Sets the initial cap of validator collators.
-		system_parachains_common::validator_collators::SetMaxCollators<
-			Runtime,
-			ConstU32<{ system_parachains_common::validator_collators::INITIAL_MAX_COLLATORS }>,
-			crate::ValidatorCollationMigrationVersion,
-		>,
+		// Validator collation stays off: `SetMaxCollators` is deliberately not listed.
 	);
 
 	/// All migrations that will run on the next runtime upgrade.
