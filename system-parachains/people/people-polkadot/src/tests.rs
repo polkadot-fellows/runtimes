@@ -1773,10 +1773,25 @@ mod validator_collators {
 	}
 
 	#[test]
-	fn set_max_collators_replaces_governance_cap() {
-		system_parachains_test_utils::validator_collators::set_max_collators_replaces_governance_cap::<
+	fn shipped_upgrade_leaves_validator_collation_off() {
+		system_parachains_test_utils::validator_collators::upgrade_stores_no_cap::<
 			Runtime,
 			crate::migrations::SingleBlockMigrations,
+		>(crate::ValidatorCollationMigrationVersion::get());
+	}
+
+	#[test]
+	fn set_max_collators_replaces_governance_cap() {
+		// Not part of `SingleBlockMigrations`, so tested on its own.
+		system_parachains_test_utils::validator_collators::set_max_collators_replaces_governance_cap::<
+			Runtime,
+			system_parachains_common::validator_collators::SetMaxCollators<
+				Runtime,
+				frame_support::traits::ConstU32<
+					{ system_parachains_common::validator_collators::INITIAL_MAX_COLLATORS },
+				>,
+				crate::ValidatorCollationMigrationVersion,
+			>,
 		>(
 			pallet_validator_collators::CollatorDraw::UpTo(20),
 			crate::ValidatorCollationMigrationVersion::get(),

@@ -29,12 +29,7 @@ pub type Unreleased = (
 		ad_migration::KeysTranslator,
 	>,
 	pallet_xcm::migration::v2::MigrateToV2<crate::Runtime>,
-	// Sets the initial cap of validator collators.
-	system_parachains_common::validator_collators::SetMaxCollators<
-		Runtime,
-		ConstU32<{ system_parachains_common::validator_collators::INITIAL_MAX_COLLATORS }>,
-		ValidatorCollationMigrationVersion,
-	>,
+	// Validator collation stays off: `SetMaxCollators` is deliberately not listed.
 );
 
 /// Migrations/checks that do not need to be versioned and can run on every update.

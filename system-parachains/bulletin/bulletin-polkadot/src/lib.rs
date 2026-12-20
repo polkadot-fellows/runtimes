@@ -194,6 +194,9 @@ const MAX_BLOCK_LENGTH: u32 = 10 * 1024 * 1024;
 parameter_types! {
 	pub const Version: RuntimeVersion = VERSION;
 	/// The one-off migrations that turn validator collation on run below this `spec_version`.
+	// TODO: set this to the `spec_version` of the release that puts the validator collation
+	// migrations back in `Unreleased`. They are not there now, and once a release at or above
+	// this value is enacted they do nothing.
 	pub const ValidatorCollationMigrationVersion: u32 = 2_008_000;
 	pub const AdMigrationVersion: codec::Compact<u32> = codec::Compact::<u32>(2_007_001);
 	// 10 MiB (allows 9 MiB for normal transactions with 90% NORMAL_DISPATCH_RATIO)

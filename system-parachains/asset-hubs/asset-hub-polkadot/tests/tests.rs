@@ -2587,7 +2587,7 @@ mod validator_collators {
 			dynamic_params::validator_collation,
 			migrations::{
 				budget_allocation_before_collation, initial_collation_budget_allocation,
-				SingleBlockMigrations,
+				EnableValidatorCollation, SingleBlockMigrations,
 			},
 			Parameters, ValidatorCollationMigrationVersion,
 		};
@@ -2597,7 +2597,8 @@ mod validator_collators {
 		use sp_runtime::Perbill;
 		use system_parachains_test_utils::validator_collators::set_last_upgrade;
 
-		type Upgrade = SingleBlockMigrations;
+		// Not part of `SingleBlockMigrations`, so tested on its own.
+		type Upgrade = EnableValidatorCollation;
 
 		#[test]
 		fn migrations_run_at_the_release_that_ships_them() {
@@ -2634,6 +2635,27 @@ mod validator_collators {
 				RuntimeOrigin::root(),
 				budget_allocation_before_collation()
 			));
+		}
+
+		#[test]
+		fn shipped_upgrade_leaves_validator_collation_off() {
+			ExtBuilder::<Runtime>::default().build().execute_with(|| {
+				// GIVEN nothing set by governance, the DAP split on chain at the release and the
+				// previous release
+				split_before_collation();
+				previous_release();
+				// WHEN the migrations this runtime ships run
+				SingleBlockMigrations::on_runtime_upgrade();
+				// THEN validator collation stays off
+				assert_eq!([1000, 1004, 1010].map(points), [0, 0, 0]);
+				assert!(!MaxCollators::<Runtime>::exists());
+				assert_eq!(MaxCollators::<Runtime>::get(), CollatorDraw::None);
+				assert!(!validator_collation::Enabled::get());
+				assert_eq!(
+					pallet_dap::BudgetAllocation::<Runtime>::get(),
+					budget_allocation_before_collation()
+				);
+			});
 		}
 
 		#[test]
