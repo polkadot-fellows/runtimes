@@ -95,8 +95,8 @@ The limits and the cooldown are parameters only Root can set. Setting a level's 
 that level off.
 
 The bots and the two fast tracks are the Fellowship's tracks 41, 42 and 43 on Collectives, voted by
-rank 3+. A Fellow points their bot at the bots track with a `Track(41)` proxy, which can only open
-referenda on that track, place their decision deposit and vote aye on them. It opens them only with
+rank 3+. A Fellow points their bot at the bots track with a `KillSwitchBot` proxy, which can only
+open referenda on that track, place their decision deposit and vote aye on them. It opens them only with
 `enactment_moment: After(0)`, so a bot must submit with that, and a leaked bot key can't open a
 pause that acts later or vote nay with its Fellow's rank.
 

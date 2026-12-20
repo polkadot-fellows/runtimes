@@ -89,7 +89,7 @@ const PROXY_TYPES: [ProxyType; 9] = [
 	ProxyType::Fellowship,
 	ProxyType::Ambassador,
 	ProxyType::Secretary,
-	ProxyType::Track(collectives_polkadot_runtime::fellowship::tracks::constants::KILL_SWITCH_BOTS),
+	ProxyType::KillSwitchBot,
 ];
 
 /// `payout_other` pays the claimant's salary to an arbitrary account, so only `Any` may call it.

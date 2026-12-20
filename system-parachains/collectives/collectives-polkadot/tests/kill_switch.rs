@@ -137,11 +137,12 @@ fn kill_switch_origins_send_from_their_level() {
 }
 
 #[test]
-fn track_proxy_only_acts_on_its_track() {
+fn bot_proxy_only_acts_on_the_bots_track() {
 	new_test_ext().execute_with(|| {
-		let bots = ProxyType::Track(tracks::KILL_SWITCH_BOTS);
+		let bots = ProxyType::KillSwitchBot;
 		ongoing_referendum(0, tracks::KILL_SWITCH_BOTS, Origin::KillSwitchBots);
 		ongoing_referendum(1, tracks::FELLOWS, Origin::Fellows);
+		ongoing_referendum(3, tracks::KILL_SWITCH_RESPONDERS, Origin::KillSwitchResponders);
 
 		// Its own track.
 		assert!(bots.filter(&vote(0)));
@@ -152,6 +153,8 @@ fn track_proxy_only_acts_on_its_track() {
 		assert!(!bots.filter(&vote(1)));
 		assert!(!bots.filter(&place_decision_deposit(1)));
 		assert!(!bots.filter(&vote(2)));
+		assert!(!bots.filter(&vote(3)));
+		assert!(!bots.filter(&place_decision_deposit(3)));
 		assert!(!bots.filter(&submit(Origin::Fellows)));
 		assert!(!bots.filter(&submit(Origin::KillSwitchResponders)));
 
@@ -170,9 +173,9 @@ fn track_proxy_only_acts_on_its_track() {
 }
 
 #[test]
-fn track_proxy_only_votes_aye() {
+fn bot_proxy_only_votes_aye() {
 	new_test_ext().execute_with(|| {
-		let bots = ProxyType::Track(tracks::KILL_SWITCH_BOTS);
+		let bots = ProxyType::KillSwitchBot;
 		ongoing_referendum(0, tracks::KILL_SWITCH_BOTS, Origin::KillSwitchBots);
 
 		assert!(bots.filter(&vote(0)));
@@ -188,9 +191,9 @@ fn track_proxy_only_votes_aye() {
 }
 
 #[test]
-fn track_proxy_only_opens_referenda_enacted_right_away() {
+fn bot_proxy_only_opens_referenda_enacted_right_away() {
 	new_test_ext().execute_with(|| {
-		let bots = ProxyType::Track(tracks::KILL_SWITCH_BOTS);
+		let bots = ProxyType::KillSwitchBot;
 		let with_enactment = |enactment_moment| {
 			RuntimeCall::FellowshipReferenda(pallet_referenda::Call::submit {
 				proposal_origin: Box::new(pallets_origin(Origin::KillSwitchBots)),
@@ -210,16 +213,14 @@ fn track_proxy_only_opens_referenda_enacted_right_away() {
 }
 
 #[test]
-fn track_proxy_superset_relations() {
+fn bot_proxy_superset_relations() {
 	new_test_ext().execute_with(|| {
 		ongoing_referendum(0, tracks::KILL_SWITCH_BOTS, Origin::KillSwitchBots);
-		let bots = ProxyType::Track(tracks::KILL_SWITCH_BOTS);
-		let responders = ProxyType::Track(tracks::KILL_SWITCH_RESPONDERS);
+		let bots = ProxyType::KillSwitchBot;
 
-		assert!(!bots.is_superset(&responders));
 		for sup in [ProxyType::Any, ProxyType::NonTransfer, ProxyType::Fellowship] {
 			assert!(sup.is_superset(&bots), "{sup:?}");
-			// And it really allows what the track proxy can do.
+			// And it really allows what the bot proxy can do.
 			for call in [vote(0), place_decision_deposit(0), submit(Origin::KillSwitchBots)] {
 				assert!(sup.filter(&call), "{sup:?} {call:?}");
 			}
