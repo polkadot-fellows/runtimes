@@ -782,15 +782,27 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			},
 			ProxyType::ParaRegistration => false, // Only for remote proxy
 			// AH specific proxy types that are not on the Relay:
-			ProxyType::Assets => {
-				matches!(
+			ProxyType::Assets => match c {
+				// Denied: these pay, or lock, the delegator's native balance for the benefit of
+				// another account, through a tip, an item or mint price, or a swap price.
+				RuntimeCall::Nfts(
+					pallet_nfts::Call::pay_tips { .. } |
+					pallet_nfts::Call::buy_item { .. } |
+					pallet_nfts::Call::mint { .. } |
+					pallet_nfts::Call::mint_pre_signed { .. } |
+					pallet_nfts::Call::set_attributes_pre_signed { .. } |
+					pallet_nfts::Call::create_swap { .. } |
+					pallet_nfts::Call::claim_swap { .. },
+				) |
+				RuntimeCall::Uniques(pallet_uniques::Call::buy_item { .. }) => false,
+				_ => matches!(
 					c,
 					RuntimeCall::Assets { .. } |
 						RuntimeCall::Utility { .. } |
 						RuntimeCall::Multisig { .. } |
 						RuntimeCall::Nfts { .. } |
 						RuntimeCall::Uniques { .. }
-				)
+				),
 			},
 			ProxyType::AssetOwner => matches!(
 				c,
@@ -838,8 +850,9 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::Assets(TrustBackedAssetsCall::refund_other { .. }) |
 					RuntimeCall::Nfts(pallet_nfts::Call::force_mint { .. }) |
 					RuntimeCall::Nfts(pallet_nfts::Call::update_mint_settings { .. }) |
-					RuntimeCall::Nfts(pallet_nfts::Call::mint_pre_signed { .. }) |
-					RuntimeCall::Nfts(pallet_nfts::Call::set_attributes_pre_signed { .. }) |
+					// Specifically omitting `mint_pre_signed` and `set_attributes_pre_signed`:
+					// they charge the caller, the delegator, a price or deposits set by the
+					// signer.
 					RuntimeCall::Nfts(pallet_nfts::Call::lock_item_transfer { .. }) |
 					RuntimeCall::Nfts(pallet_nfts::Call::unlock_item_transfer { .. }) |
 					RuntimeCall::Nfts(pallet_nfts::Call::lock_item_properties { .. }) |
@@ -1092,10 +1105,9 @@ impl pallet_collator_selection::Config for Runtime {
 }
 
 parameter_types! {
-	pub MaxEntriesPerReport: u32 = MAX_VALIDATOR_SET
-		+ <<Runtime as pallet_collator_selection::Config>::MaxInvulnerables as Get<u32>>::get()
-		+ <<Runtime as pallet_collator_selection::Config>::MaxCandidates as Get<u32>>::get()
-		+ LEFT_AUTHORS_BUFFER;
+	/// The validators of a set, and a buffer for the validators of an earlier draw that left the
+	/// set before the next report. Only blocks of drawn validators are counted.
+	pub MaxEntriesPerReport: u32 = MAX_VALIDATOR_SET + LEFT_AUTHORS_BUFFER;
 	// No validators collate while no cap is stored.
 	pub const DefaultMaxCollators: pallet_validator_collators::CollatorDraw =
 		pallet_validator_collators::CollatorDraw::None;
@@ -3632,6 +3644,8 @@ mod tests {
 				beneficiary: who,
 				amount: 1,
 			}),
+			// Admitted by none of the asset proxy types: it pays out of the native balance.
+			RuntimeCall::Nfts(pallet_nfts::Call::pay_tips { tips: Default::default() }),
 		];
 		let proxy_types = [
 			ProxyType::Any,
@@ -3659,6 +3673,262 @@ mod tests {
 				}
 			}
 		}
+	}
+
+	/// NFT calls that pay, or lock, the caller's native balance for the benefit of another
+	/// account: a tip, an item or mint price, a swap price, or deposits set by a pre-signed
+	/// payload. Each is labelled so a failure names the call that slipped through.
+	fn native_balance_moving_nft_calls() -> Vec<(&'static str, RuntimeCall)> {
+		let alice = AccountId::from([1u8; 32]);
+		let bob = AccountId::from([2u8; 32]);
+		let price = Some(pallet_nfts::PriceWithDirection {
+			amount: UNITS,
+			direction: pallet_nfts::PriceDirection::Send,
+		});
+		let signature =
+			|| sp_runtime::MultiSignature::Sr25519(sp_core::sr25519::Signature::from_raw([0; 64]));
+
+		vec![
+			(
+				"Nfts::pay_tips",
+				RuntimeCall::Nfts(pallet_nfts::Call::pay_tips {
+					tips: vec![pallet_nfts::ItemTip {
+						collection: 1,
+						item: 1,
+						receiver: bob.clone(),
+						amount: UNITS,
+					}]
+					.try_into()
+					.expect("one tip fits in `MaxTips`; qed"),
+				}),
+			),
+			(
+				"Nfts::buy_item",
+				RuntimeCall::Nfts(pallet_nfts::Call::buy_item {
+					collection: 1,
+					item: 1,
+					bid_price: UNITS,
+				}),
+			),
+			(
+				"Nfts::mint",
+				RuntimeCall::Nfts(pallet_nfts::Call::mint {
+					collection: 1,
+					item: 1,
+					mint_to: alice.clone().into(),
+					witness_data: None,
+				}),
+			),
+			(
+				"Nfts::mint_pre_signed",
+				RuntimeCall::Nfts(pallet_nfts::Call::mint_pre_signed {
+					mint_data: Box::new(pallet_nfts::PreSignedMint {
+						collection: 1,
+						item: 1,
+						attributes: vec![],
+						metadata: vec![],
+						only_account: Some(alice),
+						deadline: 100,
+						mint_price: Some(UNITS),
+					}),
+					signature: signature(),
+					signer: bob.clone(),
+				}),
+			),
+			(
+				"Nfts::set_attributes_pre_signed",
+				RuntimeCall::Nfts(pallet_nfts::Call::set_attributes_pre_signed {
+					data: pallet_nfts::PreSignedAttributes {
+						collection: 1,
+						item: 1,
+						attributes: vec![(b"k".to_vec(), b"v".to_vec())],
+						namespace: pallet_nfts::AttributeNamespace::CollectionOwner,
+						deadline: 100,
+					},
+					signature: signature(),
+					signer: bob,
+				}),
+			),
+			(
+				"Nfts::create_swap",
+				RuntimeCall::Nfts(pallet_nfts::Call::create_swap {
+					offered_collection: 1,
+					offered_item: 1,
+					desired_collection: 2,
+					maybe_desired_item: None,
+					maybe_price: price.clone(),
+					duration: 1,
+				}),
+			),
+			(
+				"Nfts::claim_swap",
+				RuntimeCall::Nfts(pallet_nfts::Call::claim_swap {
+					send_collection: 2,
+					send_item: 1,
+					receive_collection: 1,
+					receive_item: 1,
+					witness_price: price,
+				}),
+			),
+			(
+				"Uniques::buy_item",
+				RuntimeCall::Uniques(pallet_uniques::Call::buy_item {
+					collection: 1,
+					item: 1,
+					bid_price: UNITS,
+				}),
+			),
+		]
+	}
+
+	/// The asset proxy types are not meant to move the delegator's native balance, so they must
+	/// reject the NFT calls that do.
+	#[test]
+	fn asset_proxies_reject_native_balance_moving_nft_calls() {
+		use frame_support::traits::InstanceFilter;
+
+		let mut leaked = Vec::new();
+		for (name, call) in native_balance_moving_nft_calls() {
+			for proxy_type in [ProxyType::Assets, ProxyType::AssetManager] {
+				if proxy_type.filter(&call) {
+					leaked.push((proxy_type, name));
+				}
+			}
+			assert!(ProxyType::Any.filter(&call), "Any must permit {name}");
+		}
+
+		assert!(
+			leaked.is_empty(),
+			"asset proxies must reject calls that move the native balance, but permitted: \
+			 {leaked:?}",
+		);
+	}
+
+	/// The deny list must not over-reach: managing and moving the NFTs themselves stays
+	/// available.
+	#[test]
+	fn asset_proxies_still_permit_nft_management() {
+		use frame_support::traits::InstanceFilter;
+
+		let alice = AccountId::from([1u8; 32]);
+		let bob = AccountId::from([2u8; 32]);
+		let force_mint = RuntimeCall::Nfts(pallet_nfts::Call::force_mint {
+			collection: 1,
+			item: 1,
+			mint_to: alice.clone().into(),
+			item_config: Default::default(),
+		});
+		let uniques_mint = RuntimeCall::Uniques(pallet_uniques::Call::mint {
+			collection: 1,
+			item: 1,
+			owner: alice.into(),
+		});
+
+		let assets_permitted = vec![
+			("Nfts::force_mint", force_mint.clone()),
+			("Uniques::mint", uniques_mint.clone()),
+			(
+				"Nfts::transfer",
+				RuntimeCall::Nfts(pallet_nfts::Call::transfer {
+					collection: 1,
+					item: 1,
+					dest: bob.clone().into(),
+				}),
+			),
+			(
+				"Nfts::set_price",
+				RuntimeCall::Nfts(pallet_nfts::Call::set_price {
+					collection: 1,
+					item: 1,
+					price: Some(UNITS),
+					whitelisted_buyer: None,
+				}),
+			),
+			(
+				"Nfts::cancel_swap",
+				RuntimeCall::Nfts(pallet_nfts::Call::cancel_swap {
+					offered_collection: 1,
+					offered_item: 1,
+				}),
+			),
+			(
+				"Uniques::transfer",
+				RuntimeCall::Uniques(pallet_uniques::Call::transfer {
+					collection: 1,
+					item: 1,
+					dest: bob.into(),
+				}),
+			),
+		];
+		for (name, call) in assets_permitted {
+			assert!(ProxyType::Assets.filter(&call), "Assets must still permit {name}");
+		}
+
+		for (name, call) in [("Nfts::force_mint", force_mint), ("Uniques::mint", uniques_mint)] {
+			assert!(ProxyType::AssetManager.filter(&call), "AssetManager must still permit {name}");
+		}
+	}
+
+	/// End to end: an `Assets` delegate cannot pay a tip out of the delegator's native balance.
+	/// The call names an item that does not exist, which `pay_tips` does not check, so only the
+	/// proxy filter stands between the delegate and the balance.
+	#[test]
+	fn assets_proxy_cannot_pay_tips_from_delegator() {
+		use frame_support::{assert_ok, traits::fungible::Mutate};
+
+		sp_io::TestExternalities::new(Default::default()).execute_with(|| {
+			// Events are only recorded from block 1.
+			System::set_block_number(1);
+			let delegator = AccountId::from([1u8; 32]);
+			let delegate = AccountId::from([2u8; 32]);
+			assert_ok!(Balances::mint_into(&delegator, 100 * UNITS));
+			assert_ok!(Balances::mint_into(&delegate, 100 * UNITS));
+			assert_ok!(Proxy::add_proxy(
+				RuntimeOrigin::signed(delegator.clone()),
+				delegate.clone().into(),
+				ProxyType::Assets,
+				0,
+			));
+			let delegator_balance = Balances::free_balance(&delegator);
+			let delegate_balance = Balances::free_balance(&delegate);
+
+			let pay_tips = RuntimeCall::Nfts(pallet_nfts::Call::pay_tips {
+				tips: vec![pallet_nfts::ItemTip {
+					collection: 999,
+					item: 999,
+					receiver: delegate.clone(),
+					amount: 50 * UNITS,
+				}]
+				.try_into()
+				.expect("one tip fits in `MaxTips`; qed"),
+			});
+
+			// Directly, and wrapped in a batch, which keeps the proxy filter on the origin.
+			for call in [
+				pay_tips.clone(),
+				RuntimeCall::Utility(pallet_utility::Call::batch_all {
+					calls: vec![pay_tips.into()],
+				}),
+			] {
+				System::reset_events();
+				assert_ok!(Proxy::proxy(
+					RuntimeOrigin::signed(delegate.clone()),
+					delegator.clone().into(),
+					Some(ProxyType::Assets),
+					Box::new(call.into()),
+				));
+				System::assert_last_event(RuntimeEvent::Proxy(
+					pallet_proxy::Event::ProxyExecuted {
+						result: Err(frame_system::Error::<Runtime>::CallFiltered.into()),
+					},
+				));
+			}
+
+			assert_eq!(Balances::free_balance(&delegator), delegator_balance);
+			// `Proxy::proxy` is dispatched directly, so no fee is charged: the delegate received
+			// nothing either.
+			assert_eq!(Balances::free_balance(&delegate), delegate_balance);
+		});
 	}
 
 	#[test]
