@@ -28,6 +28,13 @@ pub type Unreleased = (
 		AdMigrationVersion,
 		ad_migration::KeysTranslator,
 	>,
+	// One-time purge of the session keys of accounts that are not collators, so validators
+	// with old keys are not drawn as collators. Runs only when upgrading to 2.8.0.
+	system_parachains_common::session_keys::PurgeSessionKeys<
+		Runtime,
+		ValidatorCollationMigrationVersion,
+		StaleSessionKeys,
+	>,
 	// Sets the initial cap of validator collators.
 	system_parachains_common::validator_collators::SetMaxCollators<
 		Runtime,
@@ -35,6 +42,13 @@ pub type Unreleased = (
 		ValidatorCollationMigrationVersion,
 	>,
 );
+
+frame_support::parameter_types! {
+	/// Accounts with session keys that are not collators, read at block 3158510 (18 Dec 2026).
+	pub const StaleSessionKeys: &'static [[u8; 32]] = &[
+		hex_literal::hex!("201c57f0d8a13b88d3a576b65e24f036e852eb46d7c0830dc22bb7d1311ea332"),
+	];
+}
 
 /// Migrations/checks that do not need to be versioned and can run on every update.
 pub type Permanent = (
