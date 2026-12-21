@@ -557,8 +557,16 @@ pub fn walk_migration(
 		let announcements = pallet_proxy::Announcements::<RelayRuntime>::iter_keys().count();
 		let per_block =
 			pallet_rc2_migrator::Limits::<RelayRuntime>::get().items_per_block() as usize;
+		// HRMP sends one record per open request and per channel, in batches of its own.
+		let hrmp_records =
+			runtime_parachains::hrmp::HrmpOpenChannelRequests::<RelayRuntime>::iter_keys().count() +
+				runtime_parachains::hrmp::HrmpChannels::<RelayRuntime>::iter_keys().count();
+		let hrmp_per_block: u32 =
+			<RelayRuntime as pallet_rc2_migrator::Config>::HrmpRecordsPerBlock::get();
 		// Allow for partial batches, stage transitions, and the fixed-cost stages.
-		(2 * accounts + 2 * proxies + announcements).div_ceil(per_block) + 30
+		(2 * accounts + 2 * proxies + announcements).div_ceil(per_block) +
+			hrmp_records.div_ceil((hrmp_per_block as usize).min(per_block)) +
+			30
 	});
 	let mut blocks = 0;
 	let cool_off_end = loop {

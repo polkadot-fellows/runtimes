@@ -84,6 +84,7 @@ impl pallet_rc2_migrator::Config for Runtime {
 	type AhParaId = AhParaId;
 	type AhExistentialDeposit = AhExistentialDeposit;
 	type CtFreeBuffer = CtFreeBuffer;
+	type HrmpRecordsPerBlock = ConstU32<200>;
 	type TimeProvider = Timestamp;
 	type CtOrigin = EnsureXcm<Equals<CoretimeLocation>>;
 	type AdminOrigin = EnsureRoot<AccountId>;

@@ -43,6 +43,7 @@ pub mod transaction_extension;
 pub mod xcm_config;
 
 pub mod accounts;
+pub mod hrmp;
 pub mod proxy;
 pub mod sweep;
 
@@ -64,8 +65,11 @@ use frame_support::{
 	},
 };
 use frame_system::pallet_prelude::*;
-use migrator_types::{MaxPortableProxies, PortableAccount, PortableProxy, PortableProxyType};
-use polkadot_parachain_primitives::primitives::{HrmpChannelId, Id as ParaId};
+use migrator_types::{
+	MaxPortableProxies, PortableAccount, PortableHrmpChannelRecord, PortableProxy,
+	PortableProxyType,
+};
+use polkadot_parachain_primitives::primitives::Id as ParaId;
 use polkadot_runtime_common::paras_registrar;
 use runtime_parachains::configuration;
 use sp_core::H256;
@@ -79,7 +83,8 @@ const LOG_TARGET: &str = "runtime::rc2-migrator";
 
 /// Per-block limits of the data stages. Set by [`Pallet::set_limits`].
 ///
-/// An item is whatever the stage moves: an account, a proxy entry, a registrar or HRMP record.
+/// An item is whatever the stage moves: an account, a proxy entry, a registrar record or an HRMP
+/// channel record, which carries the deposits of both sides.
 #[derive(
 	Encode,
 	Decode,
@@ -368,7 +373,8 @@ pub enum MigrationStage<AccountId, BlockNumber, Moment> {
 	/// HRMP channels, pending open requests, and their deposits.
 	HrmpInit,
 	HrmpOngoing {
-		last_key: Option<HrmpChannelId>,
+		/// The last record read, the open requests first and then the channels.
+		last_key: Option<hrmp::HrmpKey>,
 	},
 	HrmpDone,
 	/// Pay the asset traps [`Pallet::submit_asset_traps`] took to their claimers on Asset Hub.
@@ -423,7 +429,8 @@ pub enum MigrationPhase {
 	/// from the Coretime chain or Asset Hub, and no teleport is trusted.
 	DataMigration,
 	/// [`MigrationStage::MigrationDone`]: what closed stays closed, except that
-	/// [`Config::PostMigrationCalls`] pass.
+	/// [`Config::PostMigrationCalls`] pass. HRMP takes its deposits on the Coretime chain from
+	/// here on ([`hrmp::RemoteOnceMigrationDone`]).
 	Done,
 }
 
@@ -509,13 +516,17 @@ pub enum CtMigratorCall {
 	// 5 is reserved for `reconcile_balances`.
 	#[codec(index = 6)]
 	ReceiveProxies { proxies: Vec<PortableProxy<AccountId32>> },
+	// 7 is reserved for `receive_registrar`.
+	#[codec(index = 8)]
+	ReceiveHrmpDeposits { deposits: Vec<PortableHrmpChannelRecord> },
 }
 
 impl CtMigratorCall {
 	/// The encoded size of the largest item a batch carries.
 	pub fn max_item_len() -> u32 {
 		PortableAccount::<AccountId32, u128>::max_encoded_len()
-			.max(PortableProxy::<AccountId32>::max_encoded_len()) as u32
+			.max(PortableProxy::<AccountId32>::max_encoded_len())
+			.max(PortableHrmpChannelRecord::max_encoded_len()) as u32
 	}
 }
 
@@ -567,6 +578,14 @@ pub mod pallet {
 		/// pay fees there without a teleport first.
 		#[pallet::constant]
 		type CtFreeBuffer: Get<u128>;
+
+		/// The most records the HRMP stage reads a block, open requests and channels alike.
+		///
+		/// To avoid exceed the block weights limits.
+		// TODO(ahm-v2): when we do proper benchmarks we may automatically handle the block weight
+		// constraints. But also XCM is probably the actual bottleneck here.
+		#[pallet::constant]
+		type HrmpRecordsPerBlock: Get<u32>;
 
 		/// Wall clock that [`MigrationStage::Scheduled`] is compared against, so a schedule set
 		/// weeks ahead does not drift with block times.
@@ -802,6 +821,8 @@ pub mod pallet {
 		/// The final reap attempt rolled back. The relay cleared the manager role and left the
 		/// account's balance on the Relay Chain.
 		ManagerReapRetriesExhausted { retries: u32, error: DispatchError },
+		/// A batch of HRMP deposits was sent to the Coretime chain.
+		HrmpDepositsBatchSent { count: u32 },
 	}
 
 	#[pallet::hooks]
@@ -811,6 +832,8 @@ pub mod pallet {
 		}
 
 		fn integrity_test() {
+			// A zero bound would end the HRMP stage on its first block, sending nothing.
+			assert!(T::HrmpRecordsPerBlock::get() >= 1, "HrmpRecordsPerBlock must be at least 1");
 			assert!(
 				<T as pallet_proxy::Config>::MaxProxies::get() <=
 					<MaxPortableProxies as Get<u32>>::get(),
@@ -829,7 +852,9 @@ pub mod pallet {
 		///   during this period, while inbound messages still execute so the UMP queues drain.
 		///   Counted from the transition to the warm-up stage. Must be longer than one Coretime
 		///   timeslice: on-demand orders close at the start, and the Coretime chain claims the
-		///   revenue earned before it at its next timeslice boundary.
+		///   revenue earned before it at its next timeslice boundary. Preferably ends shortly after
+		///   a session boundary, so that the data stages run before the next one: a deposit HRMP
+		///   gives back at a boundary while the migration runs may not be freed (see `hrmp.md`).
 		/// - `cool_off`: Duration in blocks of the post migration cool-off period. Counted from the
 		///   transition to the cool-off stage.
 		/// - `max_ti_correction`: The most TI Correction may burn. Measure the issuance no account
@@ -1282,9 +1307,39 @@ pub mod pallet {
 					Self::transition(MigrationStage::HrmpOngoing { last_key: None });
 					T::DbWeight::get().reads_writes(1, 1)
 				},
-				MigrationStage::HrmpOngoing { .. } => {
-					Self::transition(MigrationStage::HrmpDone);
-					T::DbWeight::get().reads_writes(1, 1)
+				MigrationStage::HrmpOngoing { last_key } => {
+					// The reads change nothing; a failed send rolls back the sends and leaves the
+					// stage put, so the block is retried.
+					let hrmp::BlockHrmpChannels { channels, records, last_key } =
+						hrmp::HrmpMigrator::<T>::migrate_many(last_key);
+					let sent = with_storage_layer(|| {
+						Self::send_in_batches(&channels, Self::send_hrmp_deposits)
+							.map_err(DispatchError::from)
+					});
+					let messages = match sent {
+						Ok(messages) => {
+							match last_key {
+								None => Self::transition(MigrationStage::HrmpDone),
+								last_key =>
+									Self::transition(MigrationStage::HrmpOngoing { last_key }),
+							}
+							messages
+						},
+						Err(e) => {
+							log::error!(target: LOG_TARGET, "HRMP block failed, retrying: {e:?}");
+							Limits::<T>::get().xcm_per_block.into()
+						},
+					};
+					// TODO(ahm-v2): benchmark the HRMP stage rather than counting its operations.
+					// Four reads per record: the request or channel, its close request and the
+					// lifecycle of both paras; the limits and the configuration; and each
+					// message sent.
+					T::DbWeight::get()
+						.reads(u64::from(records).saturating_mul(4).saturating_add(2))
+						.saturating_add(
+							T::DbWeight::get().reads_writes(3, 3).saturating_mul(messages),
+						)
+						.saturating_add(T::DbWeight::get().reads_writes(1, 1))
 				},
 				MigrationStage::HrmpDone => {
 					Self::transition(MigrationStage::PayAssetTraps);
@@ -1434,6 +1489,16 @@ pub mod pallet {
 			Ok(last_key)
 		}
 
+		/// Send HRMP channel records to the Coretime chain, which holds their deposits.
+		pub(crate) fn send_hrmp_deposits(
+			deposits: Vec<PortableHrmpChannelRecord>,
+		) -> Result<(), Error<T>> {
+			let count = deposits.len() as u32;
+			Self::send_to_ct(CtMigratorCall::ReceiveHrmpDeposits { deposits })?;
+			Self::deposit_event(Event::HrmpDepositsBatchSent { count });
+			Ok(())
+		}
+
 		/// One block of the asset trap payout. Returns whether every taken trap has been paid.
 		///
 		/// The caller runs it in a storage transaction, so an `Err` rolls the whole block back.
@@ -1487,16 +1552,21 @@ pub mod pallet {
 		}
 
 		/// Hand `items` to `send` in batches of at most [`BlockLimits::items_per_xcm`], one
-		/// message each.
+		/// message each. Returns the number of messages sent.
+		///
+		/// An error leaves the earlier batches sent: the caller runs it in a storage transaction
+		/// to roll them back.
 		fn send_in_batches<I: Clone>(
 			items: &[I],
 			send: impl Fn(Vec<I>) -> Result<(), Error<T>>,
-		) -> Result<(), Error<T>> {
+		) -> Result<u64, Error<T>> {
 			let per_xcm = Limits::<T>::get().items_per_xcm as usize;
+			let mut messages = 0;
 			for batch in items.chunks(per_xcm) {
 				send(batch.to_vec())?;
+				messages += 1;
 			}
-			Ok(())
+			Ok(messages)
 		}
 
 		/// Burn the issuance no account held when the accounts stage read every balance, up to

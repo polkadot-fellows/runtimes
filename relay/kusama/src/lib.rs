@@ -1495,7 +1495,10 @@ parameter_types! {
 impl parachains_hrmp::Config for Runtime {
 	type RuntimeOrigin = RuntimeOrigin;
 	type RuntimeEvent = RuntimeEvent;
-	type DepositProvider = Hrmp;
+	// Reserved on this chain until the AHM v2 migration is done, held on the Coretime chain from
+	// then on.
+	type DepositProvider =
+		pallet_rc2_migrator::hrmp::RemoteOnceMigrationDone<Runtime, Hrmp, HrmpRelay>;
 	type ChannelManager = EitherOfDiverse<
 		EitherOf<EnsureRoot<Self::AccountId>, GeneralAdmin>,
 		EnsureXcm<IsVoiceOfBody<AssetHubLocation, GeneralAdminBodyId>>,
@@ -1510,6 +1513,60 @@ impl parachains_hrmp::Config for Runtime {
 	>;
 	type WeightInfo = weights::runtime_parachains_hrmp::WeightInfo<Runtime>;
 	type VersionWrapper = XcmPallet;
+}
+
+/// Sends the requests of `pallet-hrmp-relay` to `pallet-hrmp-para` on the Coretime chain, which
+/// holds the HRMP channel deposits once the AHM v2 migration is done.
+pub struct HrmpToCoretime;
+
+impl pallet_hrmp_relay::SendToPara for HrmpToCoretime {
+	fn send(message: hrmp_primitives::MessageToPara) -> Result<(), ()> {
+		// The call as the Coretime chain decodes it: pallet index, call index, argument.
+		let call = (
+			system_parachain::coretime::HRMP_PARA_PALLET_INDEX,
+			pallet_hrmp_para::RECEIVE_CALL_INDEX,
+			message,
+		)
+			.encode();
+		let xcm = Xcm(vec![
+			UnpaidExecution { weight_limit: WeightLimit::Unlimited, check_origin: None },
+			// `Superuser` converts to Root on the Coretime chain, which `receive` checks for.
+			Transact {
+				origin_kind: OriginKind::Superuser,
+				fallback_max_weight: None,
+				call: call.into(),
+			},
+			// A call that fails inside `Transact` does not fail the XCM by itself; this makes it
+			// fail, so the Coretime chain reports it instead of a success.
+			ExpectTransactStatus(MaybeErrorCode::Success),
+		]);
+		send_xcm::<xcm_config::XcmRouter>(xcm_config::Broker::get(), xcm)
+			.map(|_| ())
+			.map_err(|e| {
+				log::error!(
+					target: LOG_TARGET,
+					"Sending an HRMP deposit request to the Coretime chain failed: {e:?}"
+				);
+			})
+	}
+}
+
+parameter_types! {
+	/// The Coretime chain holds the HRMP channel deposits.
+	pub const HrmpDepositsHolder: ParaId = ParaId::new(system_parachain::BROKER_ID);
+}
+
+impl pallet_hrmp_relay::Config for Runtime {
+	type OnDepositSet = Hrmp;
+	type HolderParaId = HrmpDepositsHolder;
+	type SendToPara = HrmpToCoretime;
+	// A release only waits when the downward queue of the Coretime chain refuses it. The bound
+	// is well above what one session change gives back, and keeps the queue below 16 KiB.
+	type MaxFailedReleases = ConstU32<1024>;
+	// TODO(ahm-v2): benchmark on this runtime; these are the pallet's own measurements.
+	type WeightInfo = pallet_hrmp_relay::weights::SubstrateWeight<Runtime>;
+	#[cfg(feature = "runtime-benchmarks")]
+	type BenchmarkHelper = ();
 }
 
 impl parachains_paras_inherent::Config for Runtime {
@@ -2007,6 +2064,7 @@ construct_runtime! {
 		// AHM v2 migrator. Below `MessageQueue` for the same reason as `RcMigrator`: its
 		// `on_initialize` has to see the block's inbound messages.
 		Rc2Migrator: pallet_rc2_migrator = 254,
+		HrmpRelay: pallet_hrmp_relay = 251,
 	}
 }
 

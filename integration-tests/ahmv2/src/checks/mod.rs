@@ -27,6 +27,7 @@
 pub mod accounts;
 pub mod asset_traps;
 pub mod dust;
+pub mod hrmp;
 pub mod issuance;
 pub mod manager;
 pub mod proxies;
@@ -77,7 +78,7 @@ fn hypothetical_fn<R>(f: impl FnOnce() -> R) -> R {
 }
 
 #[allow(clippy::unused_unit)]
-#[impl_trait_for_tuples::impl_for_tuples(9)]
+#[impl_trait_for_tuples::impl_for_tuples(10)]
 impl RcMigrationCheck for Tuple {
 	for_tuples! { type RcPrePayload = ( #( Tuple::RcPrePayload ),* ); }
 	for_tuples! { type RcPostPayload = ( #( Tuple::RcPostPayload ),* ); }
@@ -92,7 +93,7 @@ impl RcMigrationCheck for Tuple {
 }
 
 #[allow(clippy::unused_unit)]
-#[impl_trait_for_tuples::impl_for_tuples(9)]
+#[impl_trait_for_tuples::impl_for_tuples(10)]
 impl<P: Para> ParaMigrationCheck<P> for Tuple {
 	for_tuples! { type RcPrePayload = ( #( Tuple::RcPrePayload ),* ); }
 	for_tuples! { type RcPostPayload = ( #( Tuple::RcPostPayload ),* ); }

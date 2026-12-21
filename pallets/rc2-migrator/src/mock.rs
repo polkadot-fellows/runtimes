@@ -36,8 +36,9 @@ use migrator_types::PortableProxyType;
 use polkadot_parachain_primitives::primitives::{HrmpChannelId, Id as ParaId};
 use polkadot_runtime_common::paras_registrar;
 use runtime_parachains::{
-	configuration, dmp, hrmp as parachains_hrmp, on_demand, origin as parachains_origin, paras,
-	shared,
+	configuration, dmp, hrmp as parachains_hrmp,
+	hrmp::deposits::{ChannelDepositProvider, DepositChangeRequest, DepositChangeResponse},
+	on_demand, origin as parachains_origin, paras, shared,
 };
 use scale_info::TypeInfo;
 use sp_core::H256;
@@ -144,12 +145,36 @@ impl dmp::Config for Test {
 
 parameter_types! {
 	pub const DefaultChannelSizeAndCapacityWithSystem: (u32, u32) = (4096, 4);
+	/// The requests [`RemoteDeposits`] took, in order.
+	pub static RemoteDepositRequests: Vec<DepositChangeRequest> = vec![];
+}
+
+/// What [`RemoteDeposits`] spends on a request.
+pub const REMOTE_DEPOSIT_WEIGHT: Weight = Weight::from_parts(1_000, 100);
+
+/// Stands in for `pallet-hrmp-relay`: takes every request, holds nothing here and answers later.
+pub struct RemoteDeposits;
+impl ChannelDepositProvider for RemoteDeposits {
+	type OnDepositSet = Hrmp;
+
+	fn try_set_deposit(
+		request: DepositChangeRequest,
+	) -> Result<DepositChangeResponse, sp_runtime::DispatchError> {
+		RemoteDepositRequests::mutate(|requests| requests.push(request));
+		Ok(DepositChangeResponse::Pending)
+	}
+
+	fn weight_of_try_set_deposit() -> Weight {
+		REMOTE_DEPOSIT_WEIGHT
+	}
 }
 
 impl parachains_hrmp::Config for Test {
 	type RuntimeOrigin = RuntimeOrigin;
 	type RuntimeEvent = RuntimeEvent;
-	type DepositProvider = Hrmp;
+	// The switch the Polkadot and Kusama relay runtimes use, with `RemoteDeposits` in place of
+	// `pallet-hrmp-relay`: reserved here until the migration is done, held remotely from then on.
+	type DepositProvider = crate::hrmp::RemoteOnceMigrationDone<Test, Hrmp, RemoteDeposits>;
 	type ChannelManager = EnsureRoot<AccountId>;
 	type Currency = Balances;
 	type DefaultChannelSizeAndCapacityWithSystem = DefaultChannelSizeAndCapacityWithSystem;
@@ -376,6 +401,8 @@ parameter_types! {
 	pub static SentXcm: Vec<(Location, Xcm<()>)> = vec![];
 	/// Makes the router reject everything, to exercise the retry-next-block path.
 	pub static SendFails: bool = false;
+	/// Records the HRMP stage reads a block; tests lower it to shape the blocks.
+	pub static HrmpRecordsPerBlock: u32 = 200;
 
 	/// The mock wall clock, in milliseconds. Advanced by [`run_blocks`].
 	pub static MockNow: u64 = BLOCK_TIME_MS;
@@ -438,6 +465,7 @@ impl pallet_rc2_migrator::Config for Test {
 	type AhParaId = AhParaId;
 	type AhExistentialDeposit = AhExistentialDeposit;
 	type CtFreeBuffer = CtFreeBuffer;
+	type HrmpRecordsPerBlock = HrmpRecordsPerBlock;
 	type TimeProvider = MockTime;
 	type CtOrigin = EnsureSignedBy<CoretimeAccount, AccountId>;
 	type AdminOrigin = EnsureSignedBy<AdminAccount, AccountId>;
@@ -472,6 +500,8 @@ pub fn tagged_remark(tag: u8) -> RuntimeCall {
 pub fn new_test_ext() -> sp_io::TestExternalities {
 	SentXcm::set(vec![]);
 	SendFails::set(false);
+	HrmpRecordsPerBlock::set(200);
+	RemoteDepositRequests::set(vec![]);
 	MaxManagerReapRetries::reset();
 	MockNow::set(BLOCK_TIME_MS);
 
@@ -646,6 +676,28 @@ pub fn open_channel(sender: u32, recipient: u32, sender_deposit: u128, recipient
 			recipient_deposit,
 		},
 	);
+}
+
+/// Register `para` and schedule its offboarding, as `Registrar::deregister` leaves it until the
+/// session it is offboarded at, two sessions later.
+pub fn start_offboarding(para: u32) {
+	use frame_support::traits::BuildGenesisConfig;
+
+	// A para is only live from genesis or after two sessions; the mock runs no session.
+	paras::GenesisConfig::<Test> {
+		paras: vec![(
+			para.into(),
+			paras::ParaGenesisArgs {
+				genesis_head: vec![1].into(),
+				validation_code: vec![1].into(),
+				para_kind: paras::ParaKind::Parathread,
+			},
+		)],
+		..Default::default()
+	}
+	.build();
+	runtime_parachains::schedule_para_cleanup::<Test>(para.into()).expect("the para is live");
+	assert!(paras::Pallet::<Test>::is_offboarding(para.into()));
 }
 
 /// A pending request to close a channel, as `hrmp_close_channel` leaves it until the next
