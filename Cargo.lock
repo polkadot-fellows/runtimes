@@ -21311,6 +21311,7 @@ dependencies = [
  "sp-runtime 50.0.0",
  "staging-xcm",
  "staging-xcm-executor",
+ "system-parachains-common",
 ]
 
 [[package]]

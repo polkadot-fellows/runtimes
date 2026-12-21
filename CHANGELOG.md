@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Polkadot Relay: XCM delivery fees, slashes and staking reward remainders go to the DAP on Asset Hub. 80% of transaction and XCM execution fees go to the DAP and the rest to the block author; XCM execution fees used to go 100% to the block author ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
 - Polkadot Bridge Hub, Bulletin, Collectives, Coretime and People: transaction, XCM and Snowbridge fees go to the DAP; tips stay with the collators ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
 - Polkadot Relay and system chains: migrations drain the legacy treasury accounts to the DAP ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+- Asset Hub, People and Bulletin Polkadot: a one-time migration removes the session keys of a fixed list of accounts that were not collators on 18 Dec 2026 (61 on Asset Hub, 8 on People, 1 on Bulletin), and returns their deposit. Validators with old keys could be drawn as collators and miss their slots. **Validators that want to collate must call `session.set_keys` on these chains after this upgrade.** Listed accounts that are collators at the upgrade keep their keys ([#1441](https://github.com/polkadot-fellows/runtimes/pull/1441)).
 
 ### Removed
 
