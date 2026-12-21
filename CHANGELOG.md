@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
-- Add the HRMP stage to the dormant AHMv2 migrator pallets in Polkadot and Kusama. The Relay Chain sends the deposit records of every HRMP channel and open channel request to the Coretime chain, which moves each deposit from its migration hold to the hold of `pallet-hrmp-para`. Behind the `ahm-v2` feature, the Relay Chain runtimes include `pallet-hrmp-relay` and the Coretime runtimes `pallet-hrmp-para`: once the migration is done, HRMP takes its channel deposits on the Coretime chain ([#1343](https://github.com/polkadot-fellows/runtimes/pull/1343)).
+- Add the HRMP stage to the dormant AHMv2 migrator pallets in Polkadot and Kusama. The Relay Chain sends the deposit records of every HRMP channel and open channel request to the Coretime chain, which moves each deposit from its migration hold to the hold of `pallet-hrmp-para`. The Relay Chain runtimes include `pallet-hrmp-relay` and the Coretime runtimes `pallet-hrmp-para`: once the migration is done, HRMP takes its channel deposits on the Coretime chain ([#1343](https://github.com/polkadot-fellows/runtimes/pull/1343)).
 
 ## [2.8.0] 21.12.2026
 
@@ -52,6 +52,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- Polkadot and Kusama relay chains and Coretime chains now include the AHM v2 migrators in release builds. The migration starts only when scheduled ([#1426](https://github.com/polkadot-fellows/runtimes/pull/1426)).
 - Asset Hub Polkadot: add `pallet-kill-switch` and `pallet-tx-pause`. Governance can pause the PSM, swaps, asset transfers, XCM transfers, staking or a single call in steps: the Fellowship's bots for an hour, two Fellowship fast tracks for 12 hours and 2 days, the Fellowship for 7 days, and Root until it's lifted. Each step can only take a pause over from a lower one, except that the Fellowship can renew its own. A pause that runs out can't be started again by the same steps for 7 days, and one that is lifted can't be started again by the steps below whoever lifted it. Every step can pause a group or a single call. The bots and fast tracks need new tracks on Collectives, so until those land only the Fellowship and Root can pause. A pause blocks extrinsics and XCM `Transact`, not contracts, incoming XCM or swaps for fees yet ([#1344](https://github.com/polkadot-fellows/runtimes/pull/1344)).
 
 ### Changed

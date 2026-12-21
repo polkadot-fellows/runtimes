@@ -137,8 +137,6 @@ pub const LOG_TARGET: &str = "runtime::kusama";
 // Genesis preset configurations.
 pub mod genesis_config_presets;
 
-// AHM v2 migration wiring. Kept out of the on-chain build.
-#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 mod ahm_v2;
 
 // Weights used in the runtime.
@@ -248,10 +246,7 @@ parameter_types! {
 
 impl frame_system::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
-	#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 	type BaseCallFilter = frame_support::traits::InsideBoth<PostAhmFilter, Rc2Migrator>;
-	#[cfg(not(all(feature = "ahm-v2", not(feature = "on-chain-release-build"))))]
-	type BaseCallFilter = PostAhmFilter;
 	type BlockWeights = BlockWeights;
 	type BlockLength = RuntimeBlockLength;
 	type RuntimeOrigin = RuntimeOrigin;
@@ -1117,6 +1112,7 @@ where
 			pallet_transaction_payment::ChargeTransactionPayment::<Runtime>::from(tip),
 			claims::PrevalidateAttests::<Runtime>::new(),
 			frame_metadata_hash_extension::CheckMetadataHash::new(false),
+			pallet_rc2_migrator::DenySignedOnceMigrationStarts::<Runtime>::new(),
 		);
 		let raw_payload = SignedPayload::new(call, tx_ext)
 			.map_err(|e| {
@@ -1501,11 +1497,8 @@ impl parachains_hrmp::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
 	// Reserved on this chain until the AHM v2 migration is done, held on the Coretime chain from
 	// then on.
-	#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 	type DepositProvider =
 		pallet_rc2_migrator::hrmp::RemoteOnceMigrationDone<Runtime, Hrmp, HrmpRelay>;
-	#[cfg(not(all(feature = "ahm-v2", not(feature = "on-chain-release-build"))))]
-	type DepositProvider = Hrmp;
 	type ChannelManager = EitherOfDiverse<
 		EitherOf<EnsureRoot<Self::AccountId>, GeneralAdmin>,
 		EnsureXcm<IsVoiceOfBody<AssetHubLocation, GeneralAdminBodyId>>,
@@ -1524,10 +1517,8 @@ impl parachains_hrmp::Config for Runtime {
 
 /// Sends the requests of `pallet-hrmp-relay` to `pallet-hrmp-para` on the Coretime chain, which
 /// holds the HRMP channel deposits once the AHM v2 migration is done.
-#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 pub struct HrmpToCoretime;
 
-#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 impl pallet_hrmp_relay::SendToPara for HrmpToCoretime {
 	fn send(message: hrmp_primitives::MessageToPara) -> Result<(), ()> {
 		// The call as the Coretime chain decodes it: pallet index, call index, argument.
@@ -1560,13 +1551,11 @@ impl pallet_hrmp_relay::SendToPara for HrmpToCoretime {
 	}
 }
 
-#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 parameter_types! {
 	/// The Coretime chain holds the HRMP channel deposits.
 	pub const HrmpDepositsHolder: ParaId = ParaId::new(system_parachain::BROKER_ID);
 }
 
-#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 impl pallet_hrmp_relay::Config for Runtime {
 	type OnDepositSet = Hrmp;
 	type HolderParaId = HrmpDepositsHolder;
@@ -2074,9 +2063,7 @@ construct_runtime! {
 		RcMigrator: pallet_rc_migrator = 255,
 		// AHM v2 migrator. Below `MessageQueue` for the same reason as `RcMigrator`: its
 		// `on_initialize` has to see the block's inbound messages.
-		#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 		Rc2Migrator: pallet_rc2_migrator = 254,
-		#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 		HrmpRelay: pallet_hrmp_relay = 251,
 	}
 }
@@ -2100,7 +2087,22 @@ pub type Block = generic::Block<Header, UncheckedExtrinsic>;
 pub type SignedBlock = generic::SignedBlock<Block>;
 /// `BlockId` type as expected by this runtime.
 pub type BlockId = generic::BlockId<Block>;
-/// The `TransactionExtension` to the basic transaction logic.
+/// Pre-migration extensions used by the transaction compatibility test.
+#[cfg(test)]
+type RegularTxExtension = (
+	frame_system::AuthorizeCall<Runtime>,
+	frame_system::CheckNonZeroSender<Runtime>,
+	frame_system::CheckSpecVersion<Runtime>,
+	frame_system::CheckTxVersion<Runtime>,
+	frame_system::CheckGenesis<Runtime>,
+	frame_system::CheckMortality<Runtime>,
+	frame_system::CheckNonce<Runtime>,
+	frame_system::CheckWeight<Runtime>,
+	pallet_transaction_payment::ChargeTransactionPayment<Runtime>,
+	claims::PrevalidateAttests<Runtime>,
+	frame_metadata_hash_extension::CheckMetadataHash<Runtime>,
+);
+/// The last extension rejects signed transactions before they pay a fee once AHM v2 starts.
 pub type TxExtension = (
 	frame_system::AuthorizeCall<Runtime>,
 	frame_system::CheckNonZeroSender<Runtime>,
@@ -2113,6 +2115,7 @@ pub type TxExtension = (
 	pallet_transaction_payment::ChargeTransactionPayment<Runtime>,
 	claims::PrevalidateAttests<Runtime>,
 	frame_metadata_hash_extension::CheckMetadataHash<Runtime>,
+	pallet_rc2_migrator::DenySignedOnceMigrationStarts<Runtime>,
 );
 
 /// The runtime migrations per release.

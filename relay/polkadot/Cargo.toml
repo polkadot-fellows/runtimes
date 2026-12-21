@@ -11,7 +11,6 @@ license.workspace = true
 
 # Asset Hub Migration concerning deps
 pallet-rc-migrator = { workspace = true }
-# Behind the `ahm-v2` feature; see `src/ahm_v2.rs`.
 pallet-rc2-migrator = { workspace = true }
 migrator-types = { workspace = true }
 hrmp-primitives = { workspace = true }
@@ -123,6 +122,7 @@ sp-debug-derive = { workspace = true }
 polkadot-parachain-primitives = { workspace = true }
 
 [dev-dependencies]
+tuplex = { workspace = true }
 pallet-ct-migrator = { workspace = true, default-features = true }
 approx = { workspace = true }
 sp-keyring = { workspace = true }
@@ -145,7 +145,6 @@ polkadot-ahm = [
 	"pallet-rc-migrator/polkadot-ahm",
 ]
 
-ahm-v2 = []
 std = [
 	"migrator-types/std",
 	"pallet-rc-migrator/std",
@@ -245,6 +244,7 @@ std = [
 	"sp-trie/std",
 	"sp-version/std",
 	"substrate-wasm-builder",
+	"tuplex/std",
 	"xcm-builder/std",
 	"xcm-executor/std",
 	"xcm-runtime-apis/std",

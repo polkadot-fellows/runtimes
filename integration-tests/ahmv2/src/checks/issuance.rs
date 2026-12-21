@@ -105,6 +105,6 @@ impl ParaMigrationCheck<AssetHubPara> for IssuanceChecker {
 		assert_eq!(pallet_balances::TotalIssuance::<Ah>::get(), ah_pre.total_issuance);
 		// The checking account paid out exactly what the Relay Chain recorded for here.
 		let paid = ah_pre.checking - ah_checking_account();
-		assert_eq!(paid, rc_post.ah_free);
+		assert_eq!(paid, rc_post.ah_free + rc_post.ah_asset_traps);
 	}
 }

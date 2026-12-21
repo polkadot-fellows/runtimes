@@ -17,7 +17,6 @@
 //! Tests for the Polkadot Runtime Configuration
 
 /// HRMP with its channel deposits held on the Coretime chain, once the AHM v2 migration is done.
-#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 mod hrmp_deposits {
 	use crate::*;
 	use frame_support::{assert_noop, assert_ok, traits::PalletInfoAccess};

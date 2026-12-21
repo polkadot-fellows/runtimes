@@ -24,8 +24,6 @@ include!(concat!(env!("OUT_DIR"), "/wasm_binary.rs"));
 
 extern crate alloc;
 
-// AHM v2 migration wiring. Kept out of the on-chain build.
-#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 mod ahm_v2;
 mod coretime;
 // Genesis preset configurations.
@@ -274,11 +272,8 @@ impl pallet_broker::migration::v5::FirstSaleRegion for BrokerFirstSaleRegion {
 // Configure FRAME pallets to include in runtime.
 #[derive_impl(frame_system::config_preludes::ParaChainDefaultConfig as frame_system::DefaultConfig)]
 impl frame_system::Config for Runtime {
-	#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 	type BaseCallFilter =
 		frame_support::traits::InsideBoth<EverythingBut<IsFilteredBrokerCall>, CtMigrator>;
-	#[cfg(not(all(feature = "ahm-v2", not(feature = "on-chain-release-build"))))]
-	type BaseCallFilter = EverythingBut<IsFilteredBrokerCall>;
 	/// The identifier used to distinguish between accounts.
 	type AccountId = AccountId;
 	/// The nonce type for storing how many extrinsics an account has signed.
@@ -638,7 +633,6 @@ pub enum ProxyType {
 	Collator,
 	/// Para registration proxy. Allows nothing until the registrar is on this chain; definitions
 	/// migrated from the Relay Chain keep it so they work once it is.
-	#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 	ParaRegistration,
 }
 
@@ -703,7 +697,6 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			),
 			// TODO(ahm-v2): the registrar calls, once the control plane is on this chain.
 			// `NonTransfer` is a superset of this type, so it has to allow them as well.
-			#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 			ProxyType::ParaRegistration => false,
 		}
 	}
@@ -716,7 +709,6 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			(ProxyType::Broker, ProxyType::CoretimeRenewer) => true,
 			(ProxyType::Broker, ProxyType::OnDemandPurchaser) => true,
 			(ProxyType::NonTransfer, ProxyType::Collator) => true,
-			#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 			(ProxyType::NonTransfer, ProxyType::ParaRegistration) => true,
 			_ => false,
 		}
@@ -764,10 +756,8 @@ impl cumulus_pallet_weight_reclaim::Config for Runtime {
 
 /// Sends the answers of `pallet-hrmp-para` to `pallet-hrmp-relay` on the Relay Chain, whose HRMP
 /// channel deposits this chain holds once the AHM v2 migration is done.
-#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 pub struct HrmpToRelay;
 
-#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 impl pallet_hrmp_para::SendToRelay for HrmpToRelay {
 	fn send(message: hrmp_primitives::MessageToRelay) -> Result<(), ()> {
 		// The call as the Relay Chain decodes it: pallet index, call index, argument.
@@ -803,17 +793,14 @@ impl pallet_hrmp_para::SendToRelay for HrmpToRelay {
 
 /// A para's sovereign account on this chain: its sibling account, where the migration lands its
 /// deposits and where XCM finds its funds.
-#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 pub struct SiblingAccountOf;
 
-#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 impl sp_runtime::traits::Convert<hrmp_primitives::ParaId, AccountId> for SiblingAccountOf {
 	fn convert(para: hrmp_primitives::ParaId) -> AccountId {
 		migrator_types::sibling_account(para)
 	}
 }
 
-#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 impl pallet_hrmp_para::Config for Runtime {
 	type Currency = Balances;
 	type SendToRelay = HrmpToRelay;
@@ -862,10 +849,8 @@ construct_runtime!(
 		Broker: pallet_broker = 50,
 
 		// AHM v2 migrator.
-		#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 		CtMigrator: pallet_ct_migrator = 255,
 		// Holds the relay chain's HRMP channel deposits, once the AHM v2 migration brought them.
-		#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 		HrmpPara: pallet_hrmp_para = 61,
 		// TODO(ahm-v2): `RegistrarPara` goes here, closed until the migration is done
 		// (`ahm_v2/lockdown.rs`).

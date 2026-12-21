@@ -554,7 +554,8 @@ fn accounts_stage_sends_deposit_holders_to_coretime() {
 				ct_reserved: PARA_DEPOSIT,
 				ct_free: CT_FREE_BUFFER,
 				ah_free: 600,
-				ti_corrected: 0
+				ti_corrected: 0,
+				ah_asset_traps: 0,
 			}
 		);
 		assert_eq!(ExpectedReserves::<Test>::iter().count(), 0);
@@ -715,9 +716,12 @@ fn accounts_stage_rewound_to_warm_up_reads_kept_again() {
 		RcMigrationStage::<Test>::put(Stage::WarmUp { end_at: System::block_number() + 1 });
 		fund(&account(2), 100);
 
-		// THEN the warm-up passes without the issuance check firing, and `AccountsInit` reads
-		// `kept` again.
+		// THEN the warm-up and trap intake pass without the issuance check firing, and
+		// `AccountsInit` reads `kept` again.
 		run_blocks(2);
+		assert_stage(Stage::WaitingForAssetTraps);
+		assert_ok!(Rc2Migrator::submit_asset_traps(RuntimeOrigin::root(), vec![], true));
+		run_blocks(1);
 		assert_stage(Stage::AccountsOngoing { last_key: None });
 		assert_eq!(RcMigratedBalance::<Test>::get().kept, total_issuance());
 

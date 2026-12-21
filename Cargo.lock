@@ -12681,6 +12681,7 @@ dependencies = [
  "polkadot-runtime-common",
  "polkadot-runtime-parachains",
  "scale-info",
+ "sp-core 45.0.0",
  "sp-io 51.0.0",
  "sp-runtime 51.0.0",
  "staging-xcm",
@@ -14327,6 +14328,7 @@ dependencies = [
  "sp-tracing",
  "staging-kusama-runtime",
  "staging-xcm",
+ "staging-xcm-executor",
  "tokio",
 ]
 
@@ -14491,6 +14493,7 @@ dependencies = [
  "staging-xcm-executor",
  "substrate-wasm-builder",
  "tokio",
+ "tuplex",
  "xcm-runtime-apis",
 ]
 
@@ -20344,6 +20347,7 @@ dependencies = [
  "staging-xcm-executor",
  "substrate-wasm-builder",
  "tokio",
+ "tuplex",
  "xcm-runtime-apis",
 ]
 

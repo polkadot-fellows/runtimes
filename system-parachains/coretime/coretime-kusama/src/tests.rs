@@ -286,7 +286,6 @@ fn session_key_deposit_works() {
 }
 
 /// The Relay Chain's HRMP channel deposits, held on this chain once the AHM v2 migration is done.
-#[cfg(all(feature = "ahm-v2", not(feature = "on-chain-release-build")))]
 mod hrmp_deposits {
 	use crate::{xcm_config::LocationToAccountId, *};
 	use cumulus_primitives_core::UpwardMessageSender;

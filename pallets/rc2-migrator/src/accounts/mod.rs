@@ -351,7 +351,7 @@ impl<T: Config> AccountsMigrator<T> {
 	}
 
 	/// Whether a later stage handles `who`: a module account (Sweep), one below the existential
-	/// deposit (Sweep Dust), or the `manager` (Cool Off).
+	/// deposit (Sweep Dust), or the `manager` (Reap Manager).
 	pub fn deferred(
 		who: &T::AccountId,
 		info: &AccountInfoFor<T>,
