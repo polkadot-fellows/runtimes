@@ -707,13 +707,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				RuntimeCall::Claims(..) |
 				RuntimeCall::Utility(..) |
 				RuntimeCall::Society(..) |
-				RuntimeCall::Recovery(pallet_recovery::Call::set_friend_groups {..}) |
-				RuntimeCall::Recovery(pallet_recovery::Call::initiate_attempt {..}) |
-				RuntimeCall::Recovery(pallet_recovery::Call::approve_attempt {..}) |
-				RuntimeCall::Recovery(pallet_recovery::Call::finish_attempt {..}) |
-				RuntimeCall::Recovery(pallet_recovery::Call::cancel_attempt {..}) |
-				RuntimeCall::Recovery(pallet_recovery::Call::slash_attempt {..}) |
-				// Specifically omitting Recovery `create_recovery`, `initiate_recovery`
+				// Specifically omitting the entire Recovery pallet
 				RuntimeCall::Vesting(pallet_vesting::Call::vest {..}) |
 				RuntimeCall::Vesting(pallet_vesting::Call::vest_other {..}) |
 				// Specifically omitting Vesting `vested_transfer`, and `force_vested_transfer`

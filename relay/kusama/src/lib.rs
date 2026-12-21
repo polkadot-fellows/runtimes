@@ -1298,10 +1298,7 @@ impl InstanceFilter<RuntimeCall> for TransparentProxyType {
 				RuntimeCall::Scheduler(..) |
 				RuntimeCall::Proxy(..) |
 				RuntimeCall::Multisig(..) |
-				RuntimeCall::Registrar(paras_registrar::Call::register {..}) |
-				RuntimeCall::Registrar(paras_registrar::Call::deregister {..}) |
-				// Specifically omitting Registrar `swap`
-				RuntimeCall::Registrar(paras_registrar::Call::reserve {..}) |
+				// Specifically omitting the entire Registrar pallet
 				RuntimeCall::Crowdloan(..) |
 				RuntimeCall::Slots(..) |
 				RuntimeCall::Auctions(..) | // Specifically omitting the entire XCM Pallet
@@ -1371,8 +1368,8 @@ impl InstanceFilter<RuntimeCall> for TransparentProxyType {
 			(x, y) if x == y => true,
 			(ProxyType::Any, _) => true,
 			(_, ProxyType::Any) => false,
-			// `Auction` admits `Registrar::swap`; `NonTransfer` omits it on purpose.
-			(ProxyType::NonTransfer, ProxyType::Auction) => false,
+			// `Auction` and `ParaRegistration` admit `Registrar` calls, which `NonTransfer` omits.
+			(ProxyType::NonTransfer, ProxyType::Auction | ProxyType::ParaRegistration) => false,
 			(ProxyType::NonTransfer, _) => true,
 			_ => false,
 		}
