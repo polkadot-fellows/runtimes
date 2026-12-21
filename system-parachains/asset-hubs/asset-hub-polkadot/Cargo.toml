@@ -298,6 +298,7 @@ runtime-benchmarks = [
 	"sp-staking/runtime-benchmarks",
 	"system-parachains-common/runtime-benchmarks",
 	"system-parachains-constants/runtime-benchmarks",
+	"system-parachains-test-utils/runtime-benchmarks",
 	"verifiable",
 	"verifiable/no-std-prover",
 	"xcm-builder/runtime-benchmarks",
