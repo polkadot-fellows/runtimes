@@ -210,10 +210,9 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::EncointerCommunities(_) |
 					RuntimeCall::EncointerBazaar(_) |
 					RuntimeCall::EncointerReputationCommitments(_) |
-					RuntimeCall::EncointerFaucet(_) |
+					// Specifically omitting EncointerFaucet, EncointerTreasuries and
+					// EncointerOfflinePayment
 					RuntimeCall::EncointerDemocracy(_) |
-					RuntimeCall::EncointerTreasuries(_) |
-					RuntimeCall::EncointerOfflinePayment(_) |
 					RuntimeCall::EncointerReputationRings(_)
 			),
 			ProxyType::BazaarEdit => matches!(
