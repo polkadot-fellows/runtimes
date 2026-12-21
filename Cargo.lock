@@ -12842,9 +12842,9 @@ dependencies = [
 
 [[package]]
 name = "pallet-session"
-version = "52.0.0"
+version = "52.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "66dc278e86c540e274ae2c43d2d10f26227ed5d15c8c67fd6238f4e37a019725"
+checksum = "0ba969171b514f81b112df8f921263a954112bd097ad23a08478751ce90441fb"
 dependencies = [
  "frame-support",
  "frame-system",
