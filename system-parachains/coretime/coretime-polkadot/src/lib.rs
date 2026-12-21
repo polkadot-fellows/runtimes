@@ -129,11 +129,35 @@ pub type UncheckedExtrinsic =
 pub mod migrations {
 	use super::*;
 
+	parameter_types! {
+		/// The local `py/trsry` account.
+		pub LegacyTreasuryAccount: AccountId =
+			sp_runtime::traits::AccountIdConversion::into_account_truncating(&system_parachains_constants::TREASURY_PALLET_ID);
+		/// The Relay Chain treasury's account here, which collected XCM delivery fees before the
+		/// DAP.
+		pub LegacyRelayTreasuryAccount: AccountId =
+			<xcm_config::LocationToAccountId as xcm_executor::traits::ConvertLocation<_>>::convert_location(
+				&Location::new(1, PalletInstance(polkadot_runtime_constants::TREASURY_PALLET_ID)),
+			)
+			.unwrap_or(LegacyTreasuryAccount::get());
+	}
+
+	/// Drains a legacy treasury account to the DAP, via the accumulation account.
+	pub type DrainLegacyTreasury<Source> = system_parachains_common::migrations::DrainAccount<
+		Runtime,
+		Balances,
+		Source,
+		AccumulateForward,
+	>;
+
 	/// Unreleased migrations. Add new ones here:
 	pub type Unreleased = (
 		pallet_broker::migration::MigrateV4ToV5<Runtime, BrokerFirstSaleRegion>,
+		DrainLegacyTreasury<LegacyTreasuryAccount>,
+		DrainLegacyTreasury<LegacyRelayTreasuryAccount>,
 		// polkadot-sdk#12876: `LastProcessedHrmpMessage` gains the HRMP sender.
 		cumulus_pallet_parachain_system::migration::MigrateV3ToV4<crate::Runtime>,
+		pallet_xcm::migration::v2::MigrateToV2<crate::Runtime>,
 	);
 
 	/// All migrations that will run on the next runtime upgrade.
@@ -161,7 +185,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 	spec_name: Cow::Borrowed("coretime-polkadot"),
 	impl_name: Cow::Borrowed("coretime-polkadot"),
 	authoring_version: 1,
-	spec_version: 2_007_001,
+	spec_version: 2_008_000,
 	impl_version: 0,
 	apis: RUNTIME_API_VERSIONS,
 	transaction_version: 0,
@@ -342,17 +366,37 @@ impl pallet_accumulate_and_forward::Config for Runtime {
 	type MinTransferAmount = MinForwardAmount;
 	type BlockNumberProvider = cumulus_pallet_parachain_system::RelaychainDataProvider<Runtime>;
 	type WeightInfo = weights::pallet_accumulate_and_forward::WeightInfo<Runtime>;
+	#[cfg(feature = "runtime-benchmarks")]
+	type BenchmarkHelper = xcm_builder::TeleportForwarderBenchmarkHelper<
+		polkadot_runtime_common::xcm_sender::ToParachainDeliveryHelper<
+			xcm_config::XcmConfig,
+			(),
+			PriceForSiblingParachainDelivery,
+			polkadot_runtime_constants::system_parachain::AssetHubParaId,
+			ParachainSystem,
+		>,
+		AssetHubLocation,
+	>;
 }
 
 parameter_types! {
 	/// Relay Chain `TransactionByteFee` / 10
 	pub const TransactionByteFee: Balance = system_parachains_constants::polkadot::fee::TRANSACTION_BYTE_FEE;
+	/// Share of tx and XCM execution fees for the DAP; tips go to the collators.
+	pub const AccumulateForwardFeePercent: sp_runtime::Percent = sp_runtime::Percent::from_percent(100);
 }
+
+/// Sends fees to the DAP, via the accumulation account, and tips to the collators.
+pub type DealWithFeesAccumulate = pallet_accumulate_and_forward::DealWithFeesSplit<
+	Runtime,
+	AccumulateForwardFeePercent,
+	ResolveTo<StakingPot, Balances>,
+>;
 
 impl pallet_transaction_payment::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
 	type OnChargeTransaction =
-		pallet_transaction_payment::FungibleAdapter<Balances, ResolveTo<StakingPot, Balances>>;
+		pallet_transaction_payment::FungibleAdapter<Balances, DealWithFeesAccumulate>;
 	type OperationalFeeMultiplier = ConstU8<5>;
 	type WeightToFee = WeightToFee<Self>;
 	type LengthToFee = ConstantMultiplier<Balance, TransactionByteFee>;
@@ -383,6 +427,7 @@ impl cumulus_pallet_parachain_system::Config for Runtime {
 	type CheckAssociatedRelayNumber = RelayNumberMonotonicallyIncreases;
 	type ConsensusHook = ConsensusHook;
 	type RelayParentOffset = ConstU32<0>;
+	type ConsumptionRecordSource = ();
 }
 
 type ConsensusHook = cumulus_pallet_aura_ext::FixedVelocityConsensusHook<
@@ -868,6 +913,12 @@ mod benches {
 				cumulus_pallet_parachain_system::Event::<Runtime>::ValidationFunctionStored.into(),
 			);
 		}
+
+		fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
+			Some(RuntimeCall::Utility(pallet_utility::Call::batch {
+				calls: calls.into_iter().map(Into::into).collect(),
+			}))
+		}
 	}
 
 	impl cumulus_pallet_session_benchmarking::Config for Runtime {
@@ -992,14 +1043,16 @@ mod benches {
 
 		/// `Utility::batch`, so weighing a `Transact` recurses over every nested call.
 		fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-			Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch { calls }))
+			Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch {
+				calls: calls.into_iter().map(Into::into).collect(),
+			}))
 		}
 
 		/// `Multisig::as_multi_threshold_1`, a single-call dispatcher to nest calls with.
 		fn wrap_call(call: RuntimeCall) -> Option<RuntimeCall> {
 			Some(RuntimeCall::Multisig(pallet_multisig::Call::<Runtime>::as_multi_threshold_1 {
 				other_signatories: Vec::new(),
-				call: alloc::boxed::Box::new(call),
+				call: alloc::boxed::Box::new(call.into()),
 			}))
 		}
 	}

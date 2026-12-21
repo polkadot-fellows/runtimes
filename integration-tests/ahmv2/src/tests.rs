@@ -23,6 +23,7 @@
 use crate::{
 	checks::{
 		accounts::AccountsChecker,
+		dust::SweepDustChecker,
 		hrmp::{back_hrmp_records_with_reserves, HrmpChecker},
 		issuance::IssuanceChecker,
 		proxies::ProxiesChecker,
@@ -228,21 +229,11 @@ type Checks = (
 	ProxiesChecker,
 	ValidatorsChecker,
 	SweepChecker,
+	SweepDustChecker,
 	IssuanceChecker,
 	TiCorrectionChecker,
 	HrmpChecker,
 );
-
-/// The most blocks the data stages take: one per batch of `accounts` accounts, one per batch of
-/// `hrmp_records` open requests and channels, plus one per stage arm and some slack.
-fn max_data_blocks(rc: &mut TestExternalities, accounts: u32, hrmp_records: u32) -> u32 {
-	let per_block = rc
-		.execute_with(pallet_rc2_migrator::Limits::<network::relay::Runtime>::get)
-		.items_per_block();
-	let hrmp_per_block: u32 =
-		<network::relay::Runtime as pallet_rc2_migrator::Config>::HrmpRecordsPerBlock::get();
-	accounts / per_block + hrmp_records / hrmp_per_block.min(per_block) + 30
-}
 
 /// The migration, driven end to end over live Relay Chain, Coretime and Asset Hub state, with the
 /// checks of every stage run before and after.
@@ -260,14 +251,11 @@ async fn the_migration_runs_to_completion() {
 	let ah_pre =
 		ah.execute_with(|| <Checks as ParaMigrationCheck<AssetHubPara>>::pre_check(&rc_pre));
 
-	let max_blocks = max_data_blocks(&mut rc, rc_pre.0.accounts.len() as u32, rc_pre.6.records);
-
 	{
 		let mut to_ah = dmp_sink::<AssetHubPara>(&mut ah);
 		walk_migration(
 			&mut rc,
 			&mut ct,
-			max_blocks,
 			&mut [(AssetHubPara::PARA_ID.into(), &mut to_ah)],
 			|| (),
 			|| (),
@@ -550,9 +538,7 @@ async fn hrmp_deposits_are_held_on_coretime_once_the_migration_is_done() {
 
 	// WHEN the migration runs. THEN every deposit the relay chain records is held on the
 	// Coretime chain, and the relay chain's records are as they were.
-	let accounts = rc.execute_with(|| frame_system::Account::<Rc>::iter_keys().count() as u32);
-	let max_blocks = max_data_blocks(&mut rc, accounts, rc_pre.records);
-	walk_migration(&mut rc, &mut ct, max_blocks, &mut [], || (), || ());
+	walk_migration(&mut rc, &mut ct, &mut [], || (), || ());
 	let rc_post = rc.execute_with(|| <HrmpChecker as RcMigrationCheck>::post_check(&rc_pre));
 	ct.execute_with(|| {
 		<HrmpChecker as ParaMigrationCheck<CoretimePara>>::post_check(&rc_pre, &rc_post, ct_pre)

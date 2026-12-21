@@ -46,6 +46,6 @@ jobs:
           POLKA_API_PROVIDER: openai-compatible
           POLKA_BASE_URL: ${{ secrets.POLKA_BASE_URL }}
           POLKA_API_KEY: ${{ secrets.POLKA_API_KEY }}
-          POLKA_MODEL: gpt-5.6-sol
+          POLKA_MODEL: gpt-6.3-astra
           GITHUB_TOKEN: ${{ github.token }}
 

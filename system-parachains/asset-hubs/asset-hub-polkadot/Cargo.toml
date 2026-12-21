@@ -45,8 +45,10 @@ indiv-pallet-alias-accounts = { workspace = true }
 indiv-pallet-dotns-gateway = { workspace = true }
 indiv-pallet-members-subscriber = { workspace = true }
 indiv-pallet-network-suffix = { workspace = true }
+indiv-pallet-nft-claims = { workspace = true }
 indiv-pallet-origin-restriction = { workspace = true }
 indiv-pallet-pgas = { workspace = true }
+indiv-pallet-scarcity = { workspace = true }
 indiv-precompile-personhood = { workspace = true }
 indiv-support = { workspace = true }
 # Ring-VRF primitives, only needed by the Individuality benchmark helpers, which build ring-VRF SRS
@@ -71,6 +73,7 @@ pallet-bounties = { workspace = true }
 pallet-child-bounties = { workspace = true }
 pallet-conviction-voting = { workspace = true }
 pallet-indices = { workspace = true }
+pallet-kill-switch = { workspace = true }
 pallet-message-queue = { workspace = true }
 pallet-migrations = { workspace = true }
 pallet-multisig = { workspace = true }
@@ -98,6 +101,7 @@ pallet-timestamp = { workspace = true }
 pallet-transaction-payment = { workspace = true }
 pallet-transaction-payment-rpc-runtime-api = { workspace = true }
 pallet-treasury = { workspace = true }
+pallet-tx-pause = { workspace = true }
 pallet-uniques = { workspace = true }
 pallet-utility = { workspace = true }
 pallet-validator-collators = { workspace = true }
@@ -215,8 +219,10 @@ runtime-benchmarks = [
 	"indiv-pallet-dotns-gateway/runtime-benchmarks",
 	"indiv-pallet-members-subscriber/runtime-benchmarks",
 	"indiv-pallet-network-suffix/runtime-benchmarks",
+	"indiv-pallet-nft-claims/runtime-benchmarks",
 	"indiv-pallet-origin-restriction/runtime-benchmarks",
 	"indiv-pallet-pgas/runtime-benchmarks",
+	"indiv-pallet-scarcity/runtime-benchmarks",
 	"indiv-precompile-personhood/runtime-benchmarks",
 	"indiv-support/genesis",
 	"indiv-support/runtime-benchmarks",
@@ -240,6 +246,7 @@ runtime-benchmarks = [
 	"pallet-delegated-staking/runtime-benchmarks",
 	"pallet-election-provider-multi-block/runtime-benchmarks",
 	"pallet-indices/runtime-benchmarks",
+	"pallet-kill-switch/runtime-benchmarks",
 	"pallet-message-queue/runtime-benchmarks",
 	"pallet-migrations/runtime-benchmarks",
 	"pallet-multi-asset-bounties/runtime-benchmarks",
@@ -264,6 +271,7 @@ runtime-benchmarks = [
 	"pallet-timestamp/runtime-benchmarks",
 	"pallet-transaction-payment/runtime-benchmarks",
 	"pallet-treasury/runtime-benchmarks",
+	"pallet-tx-pause/runtime-benchmarks",
 	"pallet-uniques/runtime-benchmarks",
 	"pallet-utility/runtime-benchmarks",
 	"pallet-validator-collators/runtime-benchmarks",
@@ -290,6 +298,7 @@ runtime-benchmarks = [
 	"sp-staking/runtime-benchmarks",
 	"system-parachains-common/runtime-benchmarks",
 	"system-parachains-constants/runtime-benchmarks",
+	"system-parachains-test-utils/runtime-benchmarks",
 	"verifiable",
 	"verifiable/no-std-prover",
 	"xcm-builder/runtime-benchmarks",
@@ -314,8 +323,10 @@ try-runtime = [
 	"indiv-pallet-dotns-gateway/try-runtime",
 	"indiv-pallet-members-subscriber/try-runtime",
 	"indiv-pallet-network-suffix/try-runtime",
+	"indiv-pallet-nft-claims/try-runtime",
 	"indiv-pallet-origin-restriction/try-runtime",
 	"indiv-pallet-pgas/try-runtime",
+	"indiv-pallet-scarcity/try-runtime",
 	"indiv-precompile-personhood/try-runtime",
 	"pallet-ah-ops/try-runtime",
 	"pallet-asset-conversion-precompiles/try-runtime",
@@ -339,6 +350,7 @@ try-runtime = [
 	"pallet-delegated-staking/try-runtime",
 	"pallet-election-provider-multi-block/try-runtime",
 	"pallet-indices/try-runtime",
+	"pallet-kill-switch/try-runtime",
 	"pallet-message-queue/try-runtime",
 	"pallet-migrations/try-runtime",
 	"pallet-multi-asset-bounties/try-runtime",
@@ -362,6 +374,7 @@ try-runtime = [
 	"pallet-timestamp/try-runtime",
 	"pallet-transaction-payment/try-runtime",
 	"pallet-treasury/try-runtime",
+	"pallet-tx-pause/try-runtime",
 	"pallet-uniques/try-runtime",
 	"pallet-utility/try-runtime",
 	"pallet-validator-collators/try-runtime",
@@ -420,8 +433,10 @@ std = [
 	"indiv-pallet-dotns-gateway/std",
 	"indiv-pallet-members-subscriber/std",
 	"indiv-pallet-network-suffix/std",
+	"indiv-pallet-nft-claims/std",
 	"indiv-pallet-origin-restriction/std",
 	"indiv-pallet-pgas/std",
+	"indiv-pallet-scarcity/std",
 	"indiv-precompile-personhood/std",
 	"indiv-support/std",
 	"kusama-runtime-constants/std",
@@ -448,6 +463,7 @@ std = [
 	"pallet-delegated-staking/std",
 	"pallet-election-provider-multi-block/std",
 	"pallet-indices/std",
+	"pallet-kill-switch/std",
 	"pallet-message-queue/std",
 	"pallet-migrations/std",
 	"pallet-multi-asset-bounties/std",
@@ -476,6 +492,7 @@ std = [
 	"pallet-transaction-payment-rpc-runtime-api/std",
 	"pallet-transaction-payment/std",
 	"pallet-treasury/std",
+	"pallet-tx-pause/std",
 	"pallet-uniques/std",
 	"pallet-utility/std",
 	"pallet-validator-collators/std",

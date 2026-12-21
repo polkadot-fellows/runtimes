@@ -68,6 +68,7 @@ pub mod bridge_to_ethereum_config;
 pub mod genesis_config_presets;
 pub mod governance;
 pub mod individuality;
+pub mod kill_switch;
 pub mod migrations;
 mod psm;
 #[cfg(all(test, feature = "try-runtime"))]
@@ -102,8 +103,8 @@ use sp_core::{crypto::KeyTypeId, ConstU128, Get, OpaqueMetadata};
 use sp_runtime::{
 	generic, impl_opaque_keys,
 	traits::{
-		AccountIdLookup, BlakeTwo256, Block as BlockT, ConvertInto, IdentityLookup, PipelineAtVers,
-		Verify,
+		AccountIdLookup, BlakeTwo256, Block as BlockT, ConvertInto, IdentityLookup, MultiVersion,
+		PipelineAtVers, Verify,
 	},
 	transaction_validity::{TransactionSource, TransactionValidity},
 	ApplyExtrinsicResult, FixedU128, Perbill, Permill,
@@ -130,8 +131,8 @@ use frame_support::{
 		fungibles,
 		tokens::imbalance::{ResolveAssetTo, ResolveTo},
 		AsEnsureOriginWithArg, ConstBool, ConstU32, ConstU64, ConstU8, ConstantStoragePrice,
-		Contains, EitherOf, EitherOfDiverse, Equals, InstanceFilter, LinearStoragePrice,
-		NeverEnsureOrigin, PrivilegeCmp, TransformOrigin, WithdrawReasons,
+		Contains, EitherOf, EitherOfDiverse, Equals, InsideBoth, InstanceFilter,
+		LinearStoragePrice, NeverEnsureOrigin, PrivilegeCmp, TransformOrigin, WithdrawReasons,
 	},
 	weights::{ConstantMultiplier, Weight},
 	PalletId,
@@ -218,7 +219,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 	impl_name: Cow::Borrowed("statemint"),
 	spec_name: Cow::Borrowed("statemint"),
 	authoring_version: 1,
-	spec_version: 2_007_001,
+	spec_version: 2_008_000,
 	impl_version: 0,
 	apis: RUNTIME_API_VERSIONS,
 	transaction_version: 15,
@@ -230,6 +231,11 @@ pub const SLOT_DURATION: u64 = 24_000;
 
 parameter_types! {
 	pub const Version: RuntimeVersion = VERSION;
+	/// The one-off migrations that turn validator collation on run below this `spec_version`.
+	// TODO: set this to the `spec_version` of the release that puts the validator collation
+	// migrations back in `Unreleased`. They are not there now, and once a release at or above
+	// this value is enacted they do nothing.
+	pub const ValidatorCollationMigrationVersion: u32 = 2_008_000;
 	pub const AdMigrationVersion: codec::Compact<u32> = codec::Compact::<u32>(2_007_001);
 	pub RuntimeBlockLength: BlockLength =
 		BlockLength::builder()
@@ -277,7 +283,7 @@ impl Contains<RuntimeCall> for AllExceptReapStash {
 
 // Configure FRAME pallets to include in runtime.
 impl frame_system::Config for Runtime {
-	type BaseCallFilter = AllExceptReapStash;
+	type BaseCallFilter = InsideBoth<AllExceptReapStash, TxPause>;
 	type BlockWeights = RuntimeBlockWeights;
 	type BlockLength = RuntimeBlockLength;
 	type AccountId = AccountId;
@@ -667,11 +673,12 @@ pub enum ProxyType {
 	/// This variant cannot do anything on Asset Hub itself.
 	ParaRegistration,
 	/// Operator proxy for validators. Can perform operational tasks: validating, chilling,
-	/// kicking, and managing session keys. Cannot bond/unbond funds, change reward
-	/// destinations, or nominate.
+	/// kicking, and managing relay chain and Asset Hub session keys. Cannot bond/unbond funds,
+	/// change reward destinations, or nominate.
 	///
 	/// Contains `Staking` (validate, chill, kick), `StakingRcClient` (set_keys, purge_keys),
-	/// and `Utility` batching calls (batch, batch_all, force_batch).
+	/// `Session` (set_keys, purge_keys) and `Utility` batching calls (batch, batch_all,
+	/// force_batch).
 	StakingOperator,
 }
 
@@ -756,7 +763,9 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 						pallet_staking_async_rc_client::Call::set_keys { .. }
 					) | RuntimeCall::StakingRcClient(
 					pallet_staking_async_rc_client::Call::purge_keys { .. }
-				) | RuntimeCall::Utility(pallet_utility::Call::batch { .. }) |
+				) | RuntimeCall::Session(pallet_session::Call::set_keys { .. }) |
+					RuntimeCall::Session(pallet_session::Call::purge_keys { .. }) |
+					RuntimeCall::Utility(pallet_utility::Call::batch { .. }) |
 					RuntimeCall::Utility(pallet_utility::Call::batch_all { .. }) |
 					RuntimeCall::Utility(pallet_utility::Call::force_batch { .. })
 			),
@@ -917,6 +926,7 @@ impl cumulus_pallet_parachain_system::Config for Runtime {
 	type ConsensusHook = ConsensusHook;
 	type WeightInfo = weights::cumulus_pallet_parachain_system::WeightInfo<Runtime>;
 	type RelayParentOffset = ConstU32<RELAY_PARENT_OFFSET>;
+	type ConsumptionRecordSource = ();
 }
 
 type ConsensusHook = cumulus_pallet_aura_ext::FixedVelocityConsensusHook<
@@ -1018,7 +1028,7 @@ impl pallet_session::Config for Runtime {
 	type ShouldEndSession = ValidatorCollators;
 	type NextSessionRotation = pallet_session::PeriodicSessions<Period, Offset>;
 	type SessionManager =
-		pallet_session::UnionSessionManager<CollatorSelection, ValidatorCollators>;
+		system_parachains_common::validator_collators::InterleavedSessionManager<Runtime>;
 	// Essentially just Aura, but let's be pedantic.
 	type SessionHandler = <SessionKeys as sp_runtime::traits::OpaqueKeys>::KeyTypeIdProviders;
 	type Keys = SessionKeys;
@@ -1086,7 +1096,7 @@ parameter_types! {
 		+ <<Runtime as pallet_collator_selection::Config>::MaxInvulnerables as Get<u32>>::get()
 		+ <<Runtime as pallet_collator_selection::Config>::MaxCandidates as Get<u32>>::get()
 		+ LEFT_AUTHORS_BUFFER;
-	// Validators contribute no collators until governance raises the cap.
+	// No validators collate while no cap is stored.
 	pub const DefaultMaxCollators: pallet_validator_collators::CollatorDraw =
 		pallet_validator_collators::CollatorDraw::None;
 }
@@ -1504,6 +1514,11 @@ impl frame_support::traits::EnsureOriginWithArg<RuntimeOrigin, RuntimeParameters
 			.map(|_| ()),
 			ValidatorCollation(_) =>
 				CollatorSelectionUpdateOrigin::ensure_origin(origin.clone()).map(|_| ()),
+			// Root only. Otherwise a track could make its own pauses longer, or its cooldown
+			// shorter.
+			RuntimeParametersKey::KillSwitch(_) =>
+				<EnsureRoot<AccountId> as EnsureOrigin<_>>::ensure_origin(origin.clone())
+					.map(|_| ()),
 			// technical params, can be controlled by the fellowship voice.
 			Scheduler(_) | MessageQueue(_) => EitherOfDiverse::<
 				EnsureRoot<AccountId>,
@@ -1620,16 +1635,9 @@ pub mod dynamic_params {
 		/// Seconds for which an alias proof remains valid.
 		#[codec(index = 5)]
 		pub static AliasProofValidityWindow: u64 = 300;
-		/// Maximum weight available to one dotNS registry-contract call.
-		#[codec(index = 7)]
-		pub static DotnsMaxContractCallWeight: Weight =
-			Weight::from_parts(100_000_000_000, 2 * 1024 * 1024);
-		/// Maximum age of a dotNS attestation signature.
-		#[codec(index = 8)]
-		pub static DotnsMaxValiditySeconds: u64 = 60 * 60;
-		/// Permitted future clock skew for a dotNS attestation signature.
-		#[codec(index = 9)]
-		pub static DotnsMaxFutureSkewSeconds: u64 = 30;
+		// Indices 7, 8 and 9 belonged to the removed `DotnsMaxContractCallWeight`,
+		// `DotnsMaxValiditySeconds` and `DotnsMaxFutureSkewSeconds`, which the limits of
+		// `indiv-pallet-dotns-gateway` replace. Do not reuse them.
 		/// Maximum allowance for anonymous full-person dotNS registration attempts.
 		#[codec(index = 10)]
 		pub static DotnsPersonRegistrationAllowanceMax: Balance = MILLICENTS;
@@ -1658,6 +1666,30 @@ pub mod dynamic_params {
 		/// Off, no set is stored or sent.
 		#[codec(index = 0)]
 		pub static Enabled: bool = false;
+	}
+
+	/// How long each kill switch level can pause for, in relay chain blocks. Zero turns a level
+	/// off. See [`crate::kill_switch`].
+	#[dynamic_pallet_params]
+	#[codec(index = 5)]
+	pub mod kill_switch {
+		/// The Fellowship's bots. Long enough for five fellows to show up.
+		#[codec(index = 0)]
+		pub static BotPauseDuration: BlockNumber = RC_HOURS;
+		/// The Fellowship's first fast track, about 15% of rank 3+.
+		#[codec(index = 1)]
+		pub static FastPauseDuration: BlockNumber = 12 * RC_HOURS;
+		/// The Fellowship's second fast track, about 45% of rank 3+. Long enough to get a
+		/// normal Fellowship referendum through.
+		#[codec(index = 2)]
+		pub static WidePauseDuration: BlockNumber = 2 * RC_DAYS;
+		/// The full Fellowship.
+		#[codec(index = 3)]
+		pub static FellowshipPauseDuration: BlockNumber = 7 * RC_DAYS;
+		/// How long a target whose pause ran out can only be paused by a higher level than the
+		/// pause reached.
+		#[codec(index = 4)]
+		pub static Cooldown: BlockNumber = 7 * RC_DAYS;
 	}
 }
 
@@ -1942,13 +1974,19 @@ construct_runtime!(
 		VestingPrecompiles: pallet_vesting_precompiles::pallet = 93,
 
 		// Individuality pallets
+		NftClaims: indiv_pallet_nft_claims = 96,
 		MembersSubscriber: indiv_pallet_members_subscriber = 97,
 		AliasAccounts: indiv_pallet_alias_accounts = 98,
 		Pgas: indiv_pallet_pgas = 99,
 		DotnsGateway: indiv_pallet_dotns_gateway = 152,
 		OriginRestriction: indiv_pallet_origin_restriction = 153,
 		NetworkSuffix: indiv_pallet_network_suffix = 154,
+		Scarcity: indiv_pallet_scarcity = 155,
 		PgasAllowance: pallet_pgas_allowance = 252,
+
+		// Emergency pauses
+		TxPause: pallet_tx_pause = 101,
+		KillSwitch: pallet_kill_switch = 102,
 
 		// Asset Hub Migration in the 250s
 		AhOps: pallet_ah_ops = 254,
@@ -1982,7 +2020,8 @@ pub type TxExtensionV0 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 	),
 >;
 
-/// The `TransactionExtension` pipeline version 1: latest.
+/// The `TransactionExtension` pipeline version 1. **Frozen** — it shipped in 2.5.0, so signers
+/// already build against it.
 pub type TxExtensionV1 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 	Runtime,
 	(
@@ -2017,8 +2056,46 @@ pub type TxExtensionV1 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 	),
 >;
 
+/// The `TransactionExtension` pipeline version 2. Latest.
+///
+/// Version 1 plus the Scarcity origin modifier.
+pub type TxExtensionV2 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
+	Runtime,
+	(
+		// Origin modifiers.
+		(
+			pallet_verify_signature::VerifySignature<Runtime>,
+			indiv_pallet_scarcity::extension::AsScarcity<Runtime>,
+			frame_system::AuthorizeCall<Runtime>,
+			indiv_pallet_pgas::AsPgas<Runtime>,
+			indiv_pallet_dotns_gateway::AsDotnsGateway<Runtime>,
+		),
+		// General checks and operations.
+		indiv_pallet_origin_restriction::RestrictOrigin<Runtime>,
+		frame_system::CheckNonZeroSender<Runtime>,
+		frame_system::CheckSpecVersion<Runtime>,
+		frame_system::CheckTxVersion<Runtime>,
+		frame_system::CheckGenesis<Runtime>,
+		frame_system::CheckEra<Runtime>,
+		frame_system::CheckNonce<Runtime>,
+		frame_system::CheckWeight<Runtime>,
+		pallet_pgas_allowance::ChargePGAS<
+			Runtime,
+			pallet_asset_conversion_tx_payment::ChargeAssetTxPayment<Runtime>,
+		>,
+		pallet_claims::PrevalidateAttests<Runtime>,
+		// Nested only to stay within the 12-element limit of `TransactionExtension`'s tuple impls.
+		// A nested tuple encodes exactly like the flattened one.
+		(
+			frame_metadata_hash_extension::CheckMetadataHash<Runtime>,
+			pallet_revive::evm::tx_extension::SetOrigin<Runtime>,
+		),
+	),
+>;
+
 /// The transaction extension pipelines a general transaction may select other than version 0.
-pub type TxExtensionOtherVersions = PipelineAtVers<1, TxExtensionV1>;
+pub type TxExtensionOtherVersions =
+	MultiVersion<PipelineAtVers<1, TxExtensionV1>, PipelineAtVers<2, TxExtensionV2>>;
 
 /// Default extensions applied to Ethereum transactions.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -2179,6 +2256,7 @@ mod benches {
 		[pallet_asset_conversion, AssetConversion]
 		[pallet_asset_conversion_tx_payment, AssetTxPayment]
 		[pallet_psm, Psm]
+		[pallet_kill_switch, KillSwitch]
 		[pallet_balances, Balances]
 		[pallet_indices, Indices]
 		[pallet_message_queue, MessageQueue]
@@ -2243,8 +2321,10 @@ mod benches {
 		[indiv_pallet_alias_accounts, AliasAccounts]
 		[indiv_pallet_dotns_gateway, DotnsGateway]
 		[indiv_pallet_members_subscriber, MembersSubscriber]
+		[indiv_pallet_nft_claims, NftClaims]
 		[indiv_pallet_origin_restriction, OriginRestriction]
 		[indiv_pallet_pgas, Pgas]
+		[indiv_pallet_scarcity, Scarcity]
 		[pallet_pgas_allowance, PgasAllowance]
 	);
 
@@ -2265,6 +2345,12 @@ mod benches {
 			System::assert_last_event(
 				cumulus_pallet_parachain_system::Event::<Runtime>::ValidationFunctionStored.into(),
 			);
+		}
+
+		fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
+			Some(RuntimeCall::Utility(pallet_utility::Call::batch {
+				calls: calls.into_iter().map(Into::into).collect(),
+			}))
 		}
 	}
 
@@ -2482,16 +2568,80 @@ mod benches {
 
 		/// `Utility::batch`, so weighing a `Transact` recurses over every nested call.
 		fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-			Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch { calls }))
+			Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch {
+				calls: calls.into_iter().map(Into::into).collect(),
+			}))
 		}
 
 		/// `Multisig::as_multi_threshold_1`, a single-call dispatcher to nest calls with.
 		fn wrap_call(call: RuntimeCall) -> Option<RuntimeCall> {
 			Some(RuntimeCall::Multisig(pallet_multisig::Call::<Runtime>::as_multi_threshold_1 {
 				other_signatories: Vec::new(),
-				call: alloc::boxed::Box::new(call),
+				call: alloc::boxed::Box::new(call.into()),
 			}))
 		}
+	}
+
+	/// A foreign asset that the `SwapFirstAssetTrader` accepts as fee. Paying with it makes the
+	/// pool swap, and not the native trader, the worst case for `BuyExecution`, `PayFees`, and
+	/// `RefundSurplus`.
+	fn benchmark_fee_asset_location() -> Location {
+		Location::new(1, [Junction::Parachain(2001)])
+	}
+
+	/// Creates the fee asset, funds an account with it, and opens its pool against the native
+	/// asset, so that fee swaps and asset exchanges have liquidity to run against.
+	///
+	/// Also gives the DAP staging account its existential deposit. The trader then settles its fee
+	/// with a balance update, as on a live chain, and neither creates the account nor drops a fee
+	/// below the existential deposit.
+	fn set_up_benchmark_fee_asset_pool() {
+		let native_asset_location = DotLocation::get();
+		let asset_location = benchmark_fee_asset_location();
+		let (account, _) = pallet_xcm_benchmarks::account_and_location::<Runtime>(1);
+		let origin = RuntimeOrigin::signed(account.clone());
+
+		assert_ok!(<Balances as fungible::Mutate<_>>::mint_into(
+			&account,
+			ExistentialDeposit::get() + (2_000 * UNITS)
+		));
+		assert_ok!(<Balances as fungible::Mutate<_>>::mint_into(
+			&staking::DapStagingAccount::get(),
+			ExistentialDeposit::get()
+		));
+
+		assert_ok!(ForeignAssets::force_create(
+			RuntimeOrigin::root(),
+			asset_location.clone(),
+			account.clone().into(),
+			true,
+			1,
+		));
+
+		assert_ok!(ForeignAssets::mint(
+			origin.clone(),
+			asset_location.clone(),
+			account.clone().into(),
+			4_000 * UNITS,
+		));
+
+		assert_ok!(AssetConversion::create_pool(
+			origin.clone(),
+			native_asset_location.clone().into(),
+			asset_location.clone().into(),
+		));
+
+		// 1 UNIT of the native asset is worth 2 UNITS of the foreign asset.
+		assert_ok!(AssetConversion::add_liquidity(
+			origin,
+			native_asset_location.into(),
+			asset_location.into(),
+			1_000 * UNITS,
+			2_000 * UNITS,
+			1,
+			1,
+			account,
+		));
 	}
 
 	impl pallet_xcm_benchmarks::Config for Runtime {
@@ -2511,7 +2661,7 @@ mod benches {
 			use pallet_xcm_benchmarks::MockCredit;
 			// A mix of fungible, non-fungible, and concrete assets.
 			let holding_non_fungibles = MaxAssetsIntoHolding::get() / 2 - depositable_count;
-			let holding_fungibles = holding_non_fungibles - 2; // -2 for two `iter::once` below
+			let holding_fungibles = holding_non_fungibles - 3; // -3 for the named assets below
 			let fungibles_amount: u128 = 100;
 
 			let mut holding = xcm_executor::AssetsInHolding::new();
@@ -2524,12 +2674,17 @@ mod benches {
 				);
 			}
 
-			// Add two more fungible assets
+			// Add the named fungible assets: `Here`, the native asset, and the foreign asset that
+			// `worst_case_for_trader` pays fees in.
 			holding
 				.fungible
 				.insert(AssetId(Here.into()), alloc::boxed::Box::new(MockCredit(u128::MAX)));
 			holding.fungible.insert(
 				AssetId(DotLocation::get()),
+				alloc::boxed::Box::new(MockCredit(1_000_000 * UNITS)),
+			);
+			holding.fungible.insert(
+				AssetId(benchmark_fee_asset_location()),
 				alloc::boxed::Box::new(MockCredit(1_000_000 * UNITS)),
 			);
 
@@ -2617,52 +2772,10 @@ mod benches {
 		}
 
 		fn worst_case_asset_exchange() -> Result<(XcmAssets, XcmAssets), BenchmarkError> {
-			let native_asset_location = Location::parent();
-			let native_asset_id = AssetId(native_asset_location.clone());
-			let (account, _) = pallet_xcm_benchmarks::account_and_location::<Runtime>(1);
-			let origin = RuntimeOrigin::signed(account.clone());
-			let asset_location = Location::new(1, [Junction::Parachain(2001)]);
-			let asset_id = AssetId(asset_location.clone());
+			set_up_benchmark_fee_asset_pool();
 
-			// We set everything up, initial amounts, liquidity pools, liquidity...
-			assert_ok!(<Balances as fungible::Mutate<_>>::mint_into(
-				&account,
-				ExistentialDeposit::get() + (2_000 * UNITS)
-			));
-
-			assert_ok!(ForeignAssets::force_create(
-				RuntimeOrigin::root(),
-				asset_location.clone(),
-				account.clone().into(),
-				true,
-				1,
-			));
-
-			assert_ok!(ForeignAssets::mint(
-				origin.clone(),
-				asset_location.clone(),
-				account.clone().into(),
-				4_000 * UNITS,
-			));
-
-			assert_ok!(AssetConversion::create_pool(
-				origin.clone(),
-				native_asset_location.clone().into(),
-				asset_location.clone().into(),
-			));
-
-			// 1 UNIT of the native asset is worth 2 UNITS of the foreign asset.
-			assert_ok!(AssetConversion::add_liquidity(
-				origin,
-				native_asset_location.into(),
-				asset_location.into(),
-				1_000 * UNITS,
-				2_000 * UNITS,
-				1,
-				1,
-				account,
-			));
-
+			let native_asset_id = AssetId(DotLocation::get());
+			let asset_id = AssetId(benchmark_fee_asset_location());
 			let give_assets: XcmAssets = (native_asset_id, 500 * UNITS).into();
 			let receive_assets: XcmAssets = (asset_id, 660 * UNITS).into();
 
@@ -2693,8 +2806,11 @@ mod benches {
 		}
 
 		fn worst_case_for_trader() -> Result<(Asset, WeightLimit), BenchmarkError> {
+			// A fee in a foreign asset falls through `UsingComponents` to the
+			// `SwapFirstAssetTrader`, whose pool swap is the expensive path.
+			set_up_benchmark_fee_asset_pool();
 			Ok((
-				Asset { id: AssetId(DotLocation::get()), fun: Fungible(1_000 * UNITS) },
+				Asset { id: AssetId(benchmark_fee_asset_location()), fun: Fungible(1_000 * UNITS) },
 				Limited(Weight::from_parts(5000, 5000)),
 			))
 		}
@@ -3021,6 +3137,29 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(
 		}
 	}
 
+	impl indiv_pallet_scarcity::runtime_api::ScarcityApi<Block> for Runtime {
+		fn metadata_batch(
+			queries: indiv_pallet_scarcity::runtime_api::MetadataQueries,
+		) -> Vec<indiv_pallet_scarcity::runtime_api::MetadataLayers> {
+			Scarcity::metadata_batch(queries)
+		}
+	}
+
+	#[api_version(2)]
+	impl indiv_pallet_nft_claims::runtime_api::NftClaimsApi<Block> for Runtime {
+		fn preview_mints(
+			queries: indiv_pallet_nft_claims::runtime_api::PreviewQueries,
+		) -> Vec<indiv_pallet_nft_claims::runtime_api::PreviewOutcome> {
+			NftClaims::preview_mints(queries)
+		}
+
+		fn credit_statuses(
+			queries: indiv_pallet_nft_claims::runtime_api::CreditStatusQueries,
+		) -> Vec<indiv_pallet_nft_claims::runtime_api::CreditStatus> {
+			NftClaims::credit_statuses(queries)
+		}
+	}
+
 	impl assets_common::runtime_api::FungiblesApi<
 		Block,
 		AccountId,
@@ -3270,7 +3409,8 @@ mod tests {
 
 	type WeightToFee = DotWeightToFee<Runtime>;
 
-	/// Pin transaction extension version 0 and assert that version 1 appears in the metadata.
+	/// Pin transaction extension version 0, and assert that version 1 extends it with the
+	/// Individuality origin modifiers and version 2 extends version 1 with the Scarcity one.
 	#[test]
 	fn transaction_extension_versions_are_stable() {
 		use sp_runtime::traits::{Pipeline, PipelineMetadataBuilder, TransactionExtension};
@@ -3298,14 +3438,22 @@ mod tests {
 			],
 		);
 
-		// Version 1 must be advertised in the metadata, otherwise no wallet can construct it.
+		// Versions 1 and 2 must be advertised in the metadata, otherwise no wallet can construct
+		// them.
 		let mut builder = PipelineMetadataBuilder::new();
 		<crate::TxExtensionOtherVersions as Pipeline<RuntimeCall>>::build_metadata(&mut builder);
-		let v1_indices =
-			builder.by_version.get(&1).expect("extension version 1 must be advertised");
-		let v1: Vec<&str> =
-			v1_indices.iter().map(|i| builder.in_versions[*i as usize].identifier).collect();
-		assert_eq!(builder.by_version.len(), 1, "only version 1 lives outside version 0");
+		let identifiers = |version: u8| -> Vec<&str> {
+			builder
+				.by_version
+				.get(&version)
+				.unwrap_or_else(|| panic!("extension version {version} must be advertised"))
+				.iter()
+				.map(|i| builder.in_versions[*i as usize].identifier)
+				.collect()
+		};
+		let v1 = identifiers(1);
+		let v2 = identifiers(2);
+		assert_eq!(builder.by_version.len(), 2, "only versions 1 and 2 live outside version 0");
 
 		let v1_additions = [
 			"UnitTransactionExtension",
@@ -3319,6 +3467,27 @@ mod tests {
 		assert_eq!(v1_without_additions, v0, "version 1 must extend version 0, not reshuffle it");
 		for id in v1_additions {
 			assert!(v1.contains(&id), "version 1 must carry `{id}`");
+		}
+
+		// Version 2 is version 1 plus the Scarcity origin modifier, without the unit extension.
+		let v2_without_scarcity: Vec<&str> =
+			v2.iter().copied().filter(|id| *id != "AsScarcity").collect();
+		let v1_without_unit: Vec<&str> =
+			v1.iter().copied().filter(|id| *id != "UnitTransactionExtension").collect();
+		assert_eq!(
+			v2_without_scarcity, v1_without_unit,
+			"version 2 must extend version 1, not reshuffle it"
+		);
+		assert!(v2.contains(&"AsScarcity"), "version 2 must carry `AsScarcity`");
+
+		// `AsScarcity` must replace the signed origin before anything that reads the signer as an
+		// account: a purse key has none, and payment charging it would make purse transfers paid.
+		let position = |id: &str| v2.iter().position(|i| *i == id).expect("identifier is present");
+		for later in ["CheckNonce", "ChargeAssetTxPayment"] {
+			assert!(
+				position("AsScarcity") < position(later),
+				"`AsScarcity` must precede `{later}`"
+			);
 		}
 	}
 
@@ -3442,7 +3611,7 @@ mod tests {
 			RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![] }),
 			RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
 				other_signatories: vec![],
-				call: Box::new(remark),
+				call: Box::new(remark.into()),
 			}),
 			RuntimeCall::Proxy(pallet_proxy::Call::reject_announcement {
 				delegate: who.clone(),
@@ -3536,22 +3705,46 @@ mod tests {
 		assert!(ProxyType::StakingOperator
 			.filter(&RuntimeCall::Utility(pallet_utility::Call::force_batch { calls: vec![] })));
 
+		// - Session calls: set and purge keys, so the operator can rotate the stash's Asset Hub
+		//   collator keys
+		assert!(ProxyType::StakingOperator.filter(&RuntimeCall::Session(
+			pallet_session::Call::set_keys {
+				keys: SessionKeys {
+					aura: sp_consensus_aura::ed25519::AuthorityId::from(
+						sp_core::ed25519::Public::from_raw([0u8; 32]),
+					),
+					authority_discovery: AuthorityDiscoveryId::from(
+						sp_core::sr25519::Public::from_raw([0u8; 32]),
+					),
+				},
+				proof: vec![],
+			}
+		)));
+		assert!(ProxyType::StakingOperator
+			.filter(&RuntimeCall::Session(pallet_session::Call::purge_keys {})));
+
 		// - Utility non-batching calls are disallowed
 		assert!(!ProxyType::StakingOperator.filter(&RuntimeCall::Utility(
 			pallet_utility::Call::as_derivative {
 				index: 0,
-				call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] })),
+				call: Box::new(
+					RuntimeCall::System(frame_system::Call::remark { remark: vec![] }).into()
+				),
 			}
 		)));
 		assert!(!ProxyType::StakingOperator.filter(&RuntimeCall::Utility(
 			pallet_utility::Call::dispatch_as {
 				as_origin: Box::new(OriginCaller::system(frame_system::RawOrigin::Root)),
-				call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] })),
+				call: Box::new(
+					RuntimeCall::System(frame_system::Call::remark { remark: vec![] }).into()
+				),
 			}
 		)));
 		assert!(!ProxyType::StakingOperator.filter(&RuntimeCall::Utility(
 			pallet_utility::Call::with_weight {
-				call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] })),
+				call: Box::new(
+					RuntimeCall::System(frame_system::Call::remark { remark: vec![] }).into()
+				),
 				weight: Default::default(),
 			}
 		)));
@@ -3597,23 +3790,6 @@ mod tests {
 			}
 		)));
 
-		// - Session calls: set and purge keys
-		assert!(!ProxyType::StakingOperator.filter(&RuntimeCall::Session(
-			pallet_session::Call::set_keys {
-				keys: SessionKeys {
-					aura: sp_consensus_aura::ed25519::AuthorityId::from(
-						sp_core::ed25519::Public::from_raw([0u8; 32]),
-					),
-					authority_discovery: AuthorityDiscoveryId::from(
-						sp_core::sr25519::Public::from_raw([0u8; 32]),
-					),
-				},
-				proof: vec![],
-			}
-		)));
-		assert!(!ProxyType::StakingOperator
-			.filter(&RuntimeCall::Session(pallet_session::Call::purge_keys {})));
-
 		// Verify Staking proxy allows everything that StakingOperator allows, plus more
 		// Staking should allow bond_extra which StakingOperator doesn't
 		assert!(ProxyType::Staking.filter(&RuntimeCall::Staking(
@@ -3648,6 +3824,22 @@ mod tests {
 				max_delivery_and_remote_execution_fee: None,
 			}
 		)));
+
+		// Staking proxy allows Session calls, so it can rotate the collator keys itself
+		assert!(ProxyType::Staking.filter(&RuntimeCall::Session(pallet_session::Call::set_keys {
+			keys: SessionKeys {
+				aura: sp_consensus_aura::ed25519::AuthorityId::from(
+					sp_core::ed25519::Public::from_raw([0u8; 32]),
+				),
+				authority_discovery: AuthorityDiscoveryId::from(
+					sp_core::sr25519::Public::from_raw([0u8; 32]),
+				),
+			},
+			proof: vec![],
+		})));
+		assert!(
+			ProxyType::Staking.filter(&RuntimeCall::Session(pallet_session::Call::purge_keys {}))
+		);
 
 		// Staking proxy can add/remove StakingOperator proxies
 		let delegate = sp_runtime::MultiAddress::Id(AccountId::from([1u8; 32]));
@@ -3801,9 +3993,6 @@ mod tests {
 			RuntimeParametersKey::Individuality(MaxClaimsPerPeriodPerLitePerson.into()),
 			RuntimeParametersKey::Individuality(MaxPgasClaimRecordCleanupPerCall.into()),
 			RuntimeParametersKey::Individuality(AliasProofValidityWindow.into()),
-			RuntimeParametersKey::Individuality(DotnsMaxContractCallWeight.into()),
-			RuntimeParametersKey::Individuality(DotnsMaxValiditySeconds.into()),
-			RuntimeParametersKey::Individuality(DotnsMaxFutureSkewSeconds.into()),
 			RuntimeParametersKey::Individuality(DotnsPersonRegistrationAllowanceMax.into()),
 			RuntimeParametersKey::Individuality(DotnsPersonRegistrationAllowanceRecovery.into()),
 			RuntimeParametersKey::Individuality(AliasFee.into()),
@@ -3820,6 +4009,45 @@ mod tests {
 			// A governance origin the router accepts for another module.
 			assert!(DynamicParameterOrigin::try_origin(StakingAdmin.into(), key).is_err());
 		}
+	}
+
+	#[test]
+	fn technical_maintenance_sets_dotns_gateway_limits() {
+		use frame_support::{assert_noop, assert_ok};
+		use indiv_pallet_dotns_gateway::Limits;
+		use pallet_custom_origins::Origin::{
+			StakingAdmin, TechnicalMaintenance, WhitelistedCaller,
+		};
+		use sp_runtime::DispatchError::BadOrigin;
+
+		sp_io::TestExternalities::new(Default::default()).execute_with(|| {
+			let default_limits = individuality::DotnsDefaultLimits::get();
+			let max_limits = individuality::DotnsMaxLimits::get();
+			assert_eq!(Limits::<Runtime>::get(), default_limits);
+			assert_ne!(default_limits, max_limits);
+
+			for origin in
+				[RuntimeOrigin::root(), WhitelistedCaller.into(), TechnicalMaintenance.into()]
+			{
+				Limits::<Runtime>::kill();
+				assert_ok!(DotnsGateway::set_limits(origin, max_limits.clone()));
+				assert_eq!(Limits::<Runtime>::get(), max_limits);
+			}
+
+			// A governance origin that manages another module.
+			assert_noop!(DotnsGateway::set_limits(StakingAdmin.into(), default_limits), BadOrigin);
+
+			// Only Root changes the calls that the maintainer account can make.
+			let dest = sp_core::H160::repeat_byte(1);
+			let selector = [1, 2, 3, 4];
+			for origin in [WhitelistedCaller.into(), TechnicalMaintenance.into()] {
+				assert_noop!(
+					DotnsGateway::allow_maintainer_call(origin, dest, selector),
+					BadOrigin
+				);
+			}
+			assert_ok!(DotnsGateway::allow_maintainer_call(RuntimeOrigin::root(), dest, selector));
+		});
 	}
 
 	#[test]

@@ -76,8 +76,6 @@ async fn the_lockdown_holds_at_every_stage() {
 	walk_migration(
 		&mut rc,
 		&mut ct,
-		// One block per data stage; 30 is room to spare over the 15 there are.
-		30,
 		&mut [],
 		|| {
 			rc_stages.borrow_mut().insert(discriminant(&rc_stage()));
@@ -251,7 +249,7 @@ fn probe_ct_lockdown() {
 		let proxy = network::ct::RuntimeCall::Proxy(pallet_proxy::Call::proxy {
 			real: BOB.into(),
 			force_proxy_type: None,
-			call: Box::new(transfer),
+			call: Box::new(transfer.into()),
 		});
 		assert_ok!(dispatch_signed(&ALICE, proxy));
 

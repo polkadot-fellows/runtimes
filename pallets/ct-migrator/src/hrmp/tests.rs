@@ -100,16 +100,22 @@ fn receive_moves_the_migrated_hold_to_the_channel_sides() {
 }
 
 /// The accounts stage indexes the reserves with the amounts of the records, so the migrated hold
-/// covers them: `pallet-hrmp-para` holds what there is and reports the shortfall as a defect.
+/// covers them. When it does not, `pallet-hrmp-para` holds what there is and warns about the
+/// shortfall.
 #[test]
-#[should_panic(expected = "hrmp-para: moved holds not as wanted")]
-fn a_short_hold_is_defensive() {
+fn a_short_hold_holds_what_there_is() {
 	new_test_ext().execute_with(|| {
 		// GIVEN a para whose sovereign had reserved less than its records say.
 		migrate_account(PARA, 100, 30);
 
-		// WHEN its deposit arrives. THEN the shortfall is not taken from free balance.
+		// WHEN its deposit arrives.
 		CtMigrator::do_receive_hrmp_deposits(vec![record(PARA, OTHER, 50, 0)]);
+
+		// THEN the side holds what the migrated hold had, and the shortfall is not taken from
+		// free balance.
+		assert_eq!(held(HoldReason::HrmpDeposit, &sov(PARA)), 0);
+		assert_eq!(channel_held(PARA), 30);
+		assert_eq!(free(&sov(PARA)), 100);
 	});
 }
 

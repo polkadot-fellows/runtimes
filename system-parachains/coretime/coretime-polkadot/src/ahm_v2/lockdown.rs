@@ -131,13 +131,13 @@ mod tests {
 			RuntimeCall::Proxy(pallet_proxy::Call::proxy {
 				real: alice.clone().into(),
 				force_proxy_type: None,
-				call: Box::new(remark.clone()),
+				call: Box::new(remark.clone().into()),
 			}),
 			RuntimeCall::Proxy(pallet_proxy::Call::proxy_announced {
 				delegate: alice.clone().into(),
 				real: alice.clone().into(),
 				force_proxy_type: None,
-				call: Box::new(remark.clone()),
+				call: Box::new(remark.clone().into()),
 			}),
 			RuntimeCall::Proxy(pallet_proxy::Call::announce {
 				real: alice.clone().into(),

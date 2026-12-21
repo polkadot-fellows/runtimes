@@ -352,6 +352,14 @@ fn construct_and_apply_extrinsic(
 	origin: sp_keyring::Sr25519Keyring,
 	call: RuntimeCall,
 ) -> sp_runtime::DispatchOutcome {
+	use bridge_hub_polkadot_runtime::{AccumulateForward, Balances, ExistentialDeposit};
+	use frame_support::traits::fungible::{Inspect, Mutate};
+
+	// Fees go to the accumulation account, which is funded with the ED on-chain.
+	let accumulation_account = AccumulateForward::accumulation_account();
+	if Balances::balance(&accumulation_account) == 0 {
+		Balances::mint_into(&accumulation_account, ExistentialDeposit::get()).unwrap();
+	}
 	let xt = construct_extrinsic(origin, call);
 	let r = Executive::apply_extrinsic(xt);
 	r.unwrap()
