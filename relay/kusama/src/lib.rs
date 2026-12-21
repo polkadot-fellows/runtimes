@@ -173,7 +173,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 	spec_name: alloc::borrow::Cow::Borrowed("kusama"),
 	impl_name: alloc::borrow::Cow::Borrowed("parity-kusama"),
 	authoring_version: 2,
-	spec_version: 2_007_001,
+	spec_version: 2_008_000,
 	impl_version: 0,
 	apis: RUNTIME_API_VERSIONS,
 	transaction_version: 26,
@@ -444,6 +444,17 @@ impl pallet_accumulate_and_forward::Config for Runtime {
 	type MinTransferAmount = MinForwardAmount;
 	type BlockNumberProvider = System;
 	type WeightInfo = weights::pallet_accumulate_and_forward::WeightInfo<Runtime>;
+	#[cfg(feature = "runtime-benchmarks")]
+	type BenchmarkHelper = xcm_builder::TeleportForwarderBenchmarkHelper<
+		polkadot_runtime_common::xcm_sender::ToParachainDeliveryHelper<
+			xcm_config::XcmConfig,
+			(),
+			xcm_config::PriceForChildParachainDelivery,
+			kusama_runtime_constants::system_parachain::AssetHubParaId,
+			Dmp,
+		>,
+		xcm_config::AssetHubLocation,
+	>;
 }
 
 parameter_types! {
@@ -1099,6 +1110,7 @@ where
 			frame_system::CheckNonce::<Runtime>::from(nonce),
 			frame_system::CheckWeight::<Runtime>::new(),
 			pallet_transaction_payment::ChargeTransactionPayment::<Runtime>::from(tip),
+			claims::PrevalidateAttests::<Runtime>::new(),
 			frame_metadata_hash_extension::CheckMetadataHash::new(false),
 			pallet_rc2_migrator::DenySignedOnceMigrationStarts::<Runtime>::new(),
 		);
@@ -1282,10 +1294,7 @@ impl InstanceFilter<RuntimeCall> for TransparentProxyType {
 				RuntimeCall::Scheduler(..) |
 				RuntimeCall::Proxy(..) |
 				RuntimeCall::Multisig(..) |
-				RuntimeCall::Registrar(paras_registrar::Call::register {..}) |
-				RuntimeCall::Registrar(paras_registrar::Call::deregister {..}) |
-				// Specifically omitting Registrar `swap`
-				RuntimeCall::Registrar(paras_registrar::Call::reserve {..}) |
+				// Specifically omitting the entire Registrar pallet
 				RuntimeCall::Crowdloan(..) |
 				RuntimeCall::Slots(..) |
 				RuntimeCall::Auctions(..) | // Specifically omitting the entire XCM Pallet
@@ -1355,8 +1364,8 @@ impl InstanceFilter<RuntimeCall> for TransparentProxyType {
 			(x, y) if x == y => true,
 			(ProxyType::Any, _) => true,
 			(_, ProxyType::Any) => false,
-			// `Auction` admits `Registrar::swap`; `NonTransfer` omits it on purpose.
-			(ProxyType::NonTransfer, ProxyType::Auction) => false,
+			// `Auction` and `ParaRegistration` admit `Registrar` calls, which `NonTransfer` omits.
+			(ProxyType::NonTransfer, ProxyType::Auction | ProxyType::ParaRegistration) => false,
 			(ProxyType::NonTransfer, _) => true,
 			_ => false,
 		}
@@ -2032,6 +2041,7 @@ type RegularTxExtension = (
 	frame_system::CheckNonce<Runtime>,
 	frame_system::CheckWeight<Runtime>,
 	pallet_transaction_payment::ChargeTransactionPayment<Runtime>,
+	claims::PrevalidateAttests<Runtime>,
 	frame_metadata_hash_extension::CheckMetadataHash<Runtime>,
 );
 /// The last extension rejects signed transactions before they pay a fee once AHM v2 starts.
@@ -2045,6 +2055,7 @@ pub type TxExtension = (
 	frame_system::CheckNonce<Runtime>,
 	frame_system::CheckWeight<Runtime>,
 	pallet_transaction_payment::ChargeTransactionPayment<Runtime>,
+	claims::PrevalidateAttests<Runtime>,
 	frame_metadata_hash_extension::CheckMetadataHash<Runtime>,
 	pallet_rc2_migrator::DenySignedOnceMigrationStarts<Runtime>,
 );
@@ -2066,8 +2077,11 @@ pub mod migrations {
 	>;
 
 	/// Unreleased migrations. Add new ones here:
-	pub type Unreleased =
-		(RemoveElectionProviderMultiPhasePallet, stale_dmp_queues::RemoveStaleDmpQueues);
+	pub type Unreleased = (
+		RemoveElectionProviderMultiPhasePallet,
+		stale_dmp_queues::RemoveStaleDmpQueues,
+		pallet_xcm::migration::v2::MigrateToV2<Runtime>,
+	);
 
 	/// All migrations that will run on the next runtime upgrade.
 	pub type SingleBlockMigrations = Unreleased;
@@ -2171,7 +2185,13 @@ mod benches {
 		}
 	}
 	impl pallet_offences_benchmarking::Config for Runtime {}
-	impl frame_system_benchmarking::Config for Runtime {}
+	impl frame_system_benchmarking::Config for Runtime {
+		fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
+			Some(RuntimeCall::Utility(pallet_utility::Call::batch {
+				calls: calls.into_iter().map(Into::into).collect(),
+			}))
+		}
+	}
 	impl frame_benchmarking::baseline::Config for Runtime {}
 
 	parameter_types! {
@@ -2236,14 +2256,16 @@ mod benches {
 
 		/// `Utility::batch`, so weighing a `Transact` recurses over every nested call.
 		fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-			Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch { calls }))
+			Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch {
+				calls: calls.into_iter().map(Into::into).collect(),
+			}))
 		}
 
 		/// `Multisig::as_multi_threshold_1`, a single-call dispatcher to nest calls with.
 		fn wrap_call(call: RuntimeCall) -> Option<RuntimeCall> {
 			Some(RuntimeCall::Multisig(pallet_multisig::Call::<Runtime>::as_multi_threshold_1 {
 				other_signatories: Vec::new(),
-				call: alloc::boxed::Box::new(call),
+				call: alloc::boxed::Box::new(call.into()),
 			}))
 		}
 	}

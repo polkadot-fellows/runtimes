@@ -71,6 +71,7 @@ pub trait WeightInfo {
 	fn unreserve_lease_deposit() -> Weight;
 	fn withdraw_crowdloan_contribution() -> Weight;
 	fn unreserve_crowdloan_reserve() -> Weight;
+	fn remove_empty_holds(n: u32, ) -> Weight;
 }
 
 /// Weights for `pallet_ah_ops` using the Substrate node and recommended hardware.
@@ -131,6 +132,22 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 			.saturating_add(T::DbWeight::get().reads(5_u64))
 			.saturating_add(T::DbWeight::get().writes(2_u64))
 	}
+	/// Storage: `Balances::Holds` (r:1000 w:1000)
+	/// Proof: `Balances::Holds` (`max_values`: None, `max_size`: Some(283), added: 2758, mode: `MaxEncodedLen`)
+	/// The range of component `n` is `[0, 1000]`.
+	fn remove_empty_holds(n: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `68284 + n * (277 ±0)`
+		//  Estimated: `990 + n * (2758 ±0)`
+		// Minimum execution time: 1_141_000 picoseconds.
+		Weight::from_parts(147_960_805, 0)
+			.saturating_add(Weight::from_parts(0, 990))
+			// Standard Error: 18_129
+			.saturating_add(Weight::from_parts(5_478_062, 0).saturating_mul(n.into()))
+			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(n.into())))
+			.saturating_add(T::DbWeight::get().writes((1_u64).saturating_mul(n.into())))
+			.saturating_add(Weight::from_parts(0, 2758).saturating_mul(n.into()))
+	}
 }
 
 // For backwards compatibility and tests.
@@ -189,5 +206,21 @@ impl WeightInfo for () {
 		Weight::from_parts(44_000_000, 3593)
 			.saturating_add(RocksDbWeight::get().reads(5_u64))
 			.saturating_add(RocksDbWeight::get().writes(2_u64))
+	}
+	/// Storage: `Balances::Holds` (r:1000 w:1000)
+	/// Proof: `Balances::Holds` (`max_values`: None, `max_size`: Some(283), added: 2758, mode: `MaxEncodedLen`)
+	/// The range of component `n` is `[0, 1000]`.
+	fn remove_empty_holds(n: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `68284 + n * (277 ±0)`
+		//  Estimated: `990 + n * (2758 ±0)`
+		// Minimum execution time: 1_141_000 picoseconds.
+		Weight::from_parts(147_960_805, 0)
+			.saturating_add(Weight::from_parts(0, 990))
+			// Standard Error: 18_129
+			.saturating_add(Weight::from_parts(5_478_062, 0).saturating_mul(n.into()))
+			.saturating_add(RocksDbWeight::get().reads((1_u64).saturating_mul(n.into())))
+			.saturating_add(RocksDbWeight::get().writes((1_u64).saturating_mul(n.into())))
+			.saturating_add(Weight::from_parts(0, 2758).saturating_mul(n.into()))
 	}
 }

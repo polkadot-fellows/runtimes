@@ -16,7 +16,10 @@
 
 use super::*;
 use crate::mock::*;
-use frame_support::{assert_noop, assert_ok, hypothetically};
+use frame_support::{
+	assert_err_ignore_postinfo, assert_noop, assert_ok, assert_storage_noop, dispatch::CachedCall,
+	hypothetically,
+};
 use migrator_types::{PortableHoldReason, PortableProxyType};
 use sp_runtime::traits::Hash;
 
@@ -275,7 +278,7 @@ fn the_proxy_pallet_can_work_with_what_was_written() {
 
 		// WHEN the delegates use them. THEN Charlie dispatches as Alice at once, and Bob only
 		// after announcing and waiting out his delay.
-		let call = Box::new(tagged_remark(PRE_MIGRATION));
+		let call = Box::new(CachedCall::new(tagged_remark(PRE_MIGRATION)));
 		assert_ok!(Proxy::proxy(RuntimeOrigin::signed(CHARLIE), ALICE, None, call.clone()));
 		System::assert_has_event(pallet_proxy::Event::ProxyExecuted { result: Ok(()) }.into());
 		assert_noop!(
@@ -284,10 +287,10 @@ fn the_proxy_pallet_can_work_with_what_was_written() {
 		);
 		let hash = <Test as pallet_proxy::Config>::CallHasher::hash_of(&call);
 		assert_ok!(Proxy::announce(RuntimeOrigin::signed(BOB), ALICE, hash));
-		assert_noop!(
+		assert_storage_noop!(assert_err_ignore_postinfo!(
 			Proxy::proxy_announced(RuntimeOrigin::signed(BOB), BOB, ALICE, None, call.clone()),
 			pallet_proxy::Error::<Test>::Unannounced
-		);
+		));
 		System::set_block_number(2);
 		System::reset_events();
 		assert_ok!(Proxy::proxy_announced(RuntimeOrigin::signed(BOB), BOB, ALICE, None, call));

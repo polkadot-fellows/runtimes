@@ -220,8 +220,8 @@ pub fn call_allowed_status(call: &RuntimeCall) -> (bool, bool) {
 #[cfg(test)]
 mod tests {
 	use crate::{
-		xcm_config::SovereignAccountOf, AccountId, Balance, Balances, PostAhmFilter, Runtime,
-		RuntimeCall, RuntimeOrigin, TxExtension,
+		claims, xcm_config::SovereignAccountOf, AccountId, Balance, Balances, PostAhmFilter,
+		Runtime, RuntimeCall, RuntimeOrigin, TxExtension,
 	};
 	use codec::Encode;
 	use frame_support::{
@@ -421,6 +421,7 @@ mod tests {
 			frame_system::CheckNonce::<Runtime>::from(0),
 			frame_system::CheckWeight::<Runtime>::new(),
 			pallet_transaction_payment::ChargeTransactionPayment::<Runtime>::from(0),
+			claims::PrevalidateAttests::<Runtime>::new(),
 			frame_metadata_hash_extension::CheckMetadataHash::<Runtime>::new(false),
 			DenySignedOnceMigrationStarts::<Runtime>::new(),
 		)

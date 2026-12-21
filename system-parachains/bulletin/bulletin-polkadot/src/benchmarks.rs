@@ -15,6 +15,7 @@
 
 frame_benchmarking::define_benchmarks!(
 	[frame_system, SystemBench::<Runtime>]
+	[frame_system_extensions, SystemExtensionsBench::<Runtime>]
 	[cumulus_pallet_parachain_system, ParachainSystem]
 	[pallet_timestamp, Timestamp]
 	[pallet_balances, Balances]
@@ -29,6 +30,7 @@ frame_benchmarking::define_benchmarks!(
 	[pallet_xcm_benchmarks::generic, XcmGeneric]
 	[cumulus_pallet_weight_reclaim, WeightReclaim]
 	[pallet_utility, Utility]
+	[pallet_proxy, Proxy]
 	[pallet_validator_collators, ValidatorCollators]
 	[pallet_bulletin_transaction_storage, TransactionStorage]
 	[pallet_bulletin_hop_promotion, HopPromotion]

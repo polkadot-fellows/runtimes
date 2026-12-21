@@ -15,6 +15,14 @@
 
 //! The runtime migrations per release.
 use crate::{ad_migration, Runtime};
+#[cfg(feature = "try-runtime")]
+use alloc::vec::Vec;
+use frame_support::{traits::OnRuntimeUpgrade, weights::Weight};
+use frame_system::RawOrigin;
+use sp_runtime::Perbill;
+use system_parachains_common::validator_collators::{
+	set_max_collators_if_different, upgraded_before,
+};
 
 /// Unreleased migrations. Add new ones here:
 pub type Unreleased = (
@@ -32,6 +40,8 @@ pub type Unreleased = (
 		crate::AdMigrationVersion,
 		ad_migration::KeysTranslator,
 	>,
+	pallet_xcm::migration::v2::MigrateToV2<crate::Runtime>,
+	// Validator collation stays off: `EnableValidatorCollation` is deliberately not listed.
 );
 
 frame_support::parameter_types! {
@@ -46,8 +56,254 @@ pub type RemoveChildBountyCount = frame_support::migrations::RemoveStorage<
 	<crate::Runtime as frame_system::Config>::DbWeight,
 >;
 
+const LOG_TARGET: &str = "runtime::validator-collators";
+
+/// Collation points per authored block on each collating chain, sized as a share of all era
+/// points. Asset Hub and People get 21% and 19% once all 320 validators collate, and keep these
+/// values at every cap. Bulletin makes 6 s blocks, a third of Asset Hub's, and is set per cap for
+/// 17%: at cap 20 each drawn validator authors about 14,400 / (20 + 8) = 514 blocks per era.
+pub const INITIAL_COLLATION_POINTS: [(u32, u32); 3] = [
+	(polkadot_runtime_constants::system_parachain::ASSET_HUB_ID, 490),
+	(polkadot_runtime_constants::system_parachain::PEOPLE_ID, 440),
+	(polkadot_runtime_constants::system_parachain::BULLETIN_ID, 1_600),
+];
+
+/// DAP split of `buffer`, `staker_rewards` and `validator_incentive`.
+pub const INITIAL_COLLATION_BUDGET: [Perbill; 3] = [
+	Perbill::from_parts(301_000_000),
+	Perbill::from_parts(452_000_000),
+	Perbill::from_parts(247_000_000),
+];
+
+/// DAP split on chain when the release was made.
+pub const BUDGET_BEFORE_COLLATION: [Perbill; 3] = [
+	Perbill::from_parts(427_000_000),
+	Perbill::from_parts(452_000_000),
+	Perbill::from_parts(121_000_000),
+];
+
+/// The DAP split of [`INITIAL_COLLATION_BUDGET`].
+pub fn initial_collation_budget_allocation() -> pallet_dap::BudgetAllocationMap {
+	budget_allocation(INITIAL_COLLATION_BUDGET)
+}
+
+/// The DAP split of [`BUDGET_BEFORE_COLLATION`].
+pub fn budget_allocation_before_collation() -> pallet_dap::BudgetAllocationMap {
+	budget_allocation(BUDGET_BEFORE_COLLATION)
+}
+
+fn budget_allocation(
+	[buffer, staker_rewards, validator_incentive]: [Perbill; 3],
+) -> pallet_dap::BudgetAllocationMap {
+	use pallet_staking_async::{Seed, StakerRewardRecipient, ValidatorIncentiveRecipient};
+	use sp_staking::budget::BudgetRecipient;
+	type Pots = Seed<crate::staking::StakingPotsPalletId>;
+	alloc::collections::BTreeMap::from([
+		(<crate::Dap as BudgetRecipient<crate::AccountId>>::budget_key(), buffer),
+		(
+			<StakerRewardRecipient<Pots> as BudgetRecipient<crate::AccountId>>::budget_key(),
+			staker_rewards,
+		),
+		(
+			<ValidatorIncentiveRecipient<Pots> as BudgetRecipient<crate::AccountId>>::budget_key(),
+			validator_incentive,
+		),
+	])
+	.try_into()
+	.expect("three recipients fit the budget map")
+}
+
+#[cfg(feature = "try-runtime")]
+fn validator_collation_enabled_key() -> crate::RuntimeParametersKey {
+	use crate::dynamic_params::validator_collation::{Enabled, ParametersKey};
+	ParametersKey::from(Enabled).into()
+}
+
+/// Turns validator collation on: points per authored block, cap, DAP split and the
+/// `ValidatorCollation` switch, last. Calls each dispatchable with Root.
+///
+/// Each value is set unless it already holds its target, so values governance stored before
+/// enactment are replaced. `pre_upgrade` fails on a stored value other than the target, and on a
+/// DAP split other than [`BUDGET_BEFORE_COLLATION`] or the target.
+///
+/// Not part of [`Unreleased`]: validator collation stays off until this is listed there or
+/// governance turns it on.
+pub struct EnableValidatorCollation;
+
+impl OnRuntimeUpgrade for EnableValidatorCollation {
+	fn on_runtime_upgrade() -> Weight {
+		use crate::dynamic_params::validator_collation;
+		use frame_support::traits::Get;
+		use pallet_staking_async_points_converter::{PointsPerService, WeightInfo as _};
+		use sp_staking::ServiceKind::Collation;
+
+		let db = <Runtime as frame_system::Config>::DbWeight::get();
+		let mut weight = db.reads(1);
+		if !upgraded_before::<Runtime>(crate::ValidatorCollationMigrationVersion::get()) {
+			return weight;
+		}
+		let log_error = |step: &str, error| log::error!(target: LOG_TARGET, "failed to set the {step}: {error:?}");
+
+		for (para, points) in INITIAL_COLLATION_POINTS {
+			weight.saturating_accrue(db.reads(1));
+			if PointsPerService::<Runtime>::get(
+				cumulus_primitives_core::ParaId::from(para),
+				Collation,
+			) == points
+			{
+				continue;
+			}
+			crate::StakingPointsConverter::set_points_per_service(
+				RawOrigin::Root.into(),
+				para.into(),
+				Collation,
+				points,
+			)
+			.unwrap_or_else(|error| log_error("points", error));
+			weight.saturating_accrue(
+				<Runtime as pallet_staking_async_points_converter::Config>::WeightInfo::set_points_per_service(),
+			);
+		}
+
+		weight.saturating_accrue(set_max_collators_if_different::<Runtime>(
+			pallet_validator_collators::CollatorDraw::UpTo(
+				system_parachains_common::validator_collators::INITIAL_MAX_COLLATORS,
+			),
+		));
+
+		weight.saturating_accrue(db.reads(1));
+		if pallet_dap::BudgetAllocation::<Runtime>::get() != initial_collation_budget_allocation() {
+			crate::Dap::set_budget_allocation(
+				RawOrigin::Root.into(),
+				initial_collation_budget_allocation(),
+			)
+			.unwrap_or_else(|error| log_error("DAP split", error));
+			weight.saturating_accrue(
+				<<Runtime as pallet_dap::Config>::WeightInfo as pallet_dap::WeightInfo>::set_budget_allocation(),
+			);
+		}
+
+		weight.saturating_accrue(db.reads(1));
+		if validator_collation::Enabled::get() {
+			return weight;
+		}
+		crate::Parameters::set_parameter(
+			RawOrigin::Root.into(),
+			crate::RuntimeParameters::ValidatorCollation(validator_collation::Parameters::Enabled(
+				validator_collation::Enabled,
+				Some(true),
+			)),
+		)
+		.unwrap_or_else(|error| log_error("switch", error));
+		weight.saturating_add(
+			<<Runtime as pallet_parameters::Config>::WeightInfo as pallet_parameters::WeightInfo>::set_parameter(),
+		)
+	}
+
+	#[cfg(feature = "try-runtime")]
+	fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
+		use codec::Encode;
+		use frame_support::{ensure, traits::Get};
+		use pallet_staking_async_points_converter::PointsPerService;
+		use pallet_validator_collators::{CollatorDraw, MaxCollators};
+		use sp_staking::ServiceKind::Collation;
+
+		let gated_in = upgraded_before::<Runtime>(crate::ValidatorCollationMigrationVersion::get());
+		if !gated_in {
+			return Ok(gated_in.encode());
+		}
+		for (para, points) in INITIAL_COLLATION_POINTS {
+			let para = cumulus_primitives_core::ParaId::from(para);
+			ensure!(
+				!PointsPerService::<Runtime>::contains_key(para, Collation) ||
+					PointsPerService::<Runtime>::get(para, Collation) == points,
+				"stored points per block would be replaced"
+			);
+		}
+		ensure!(
+			!MaxCollators::<Runtime>::exists() ||
+				MaxCollators::<Runtime>::get() ==
+					CollatorDraw::UpTo(
+						system_parachains_common::validator_collators::INITIAL_MAX_COLLATORS
+					),
+			"a stored cap would be replaced"
+		);
+		let split = pallet_dap::BudgetAllocation::<Runtime>::get();
+		ensure!(
+			split == budget_allocation_before_collation() ||
+				split == initial_collation_budget_allocation(),
+			"DAP split changed since the release, the upgrade would replace it"
+		);
+		ensure!(
+			!pallet_parameters::Parameters::<Runtime>::contains_key(
+				validator_collation_enabled_key()
+			) || crate::dynamic_params::validator_collation::Enabled::get(),
+			"a stored switch would be replaced"
+		);
+		Ok(gated_in.encode())
+	}
+
+	#[cfg(feature = "try-runtime")]
+	fn post_upgrade(state: Vec<u8>) -> Result<(), sp_runtime::TryRuntimeError> {
+		use codec::Decode;
+		use frame_support::{ensure, traits::Get};
+		use pallet_validator_collators::{CollatorDraw, MaxCollators};
+
+		let gated_in: bool =
+			Decode::decode(&mut &state[..]).map_err(|_| "cannot decode the pre-state")?;
+		if !gated_in {
+			return Ok(());
+		}
+		for (para, points) in INITIAL_COLLATION_POINTS {
+			ensure!(
+				pallet_staking_async_points_converter::PointsPerService::<Runtime>::get(
+					cumulus_primitives_core::ParaId::from(para),
+					sp_staking::ServiceKind::Collation,
+				) == points,
+				"unexpected points per block"
+			);
+		}
+		ensure!(
+			MaxCollators::<Runtime>::get() ==
+				CollatorDraw::UpTo(
+					system_parachains_common::validator_collators::INITIAL_MAX_COLLATORS
+				),
+			"unexpected cap"
+		);
+		ensure!(crate::dynamic_params::validator_collation::Enabled::get(), "unexpected switch");
+
+		let allocation = pallet_dap::BudgetAllocation::<Runtime>::get();
+		ensure!(allocation == initial_collation_budget_allocation(), "unexpected DAP split");
+		let registered: Vec<_> =
+			<<Runtime as pallet_dap::Config>::BudgetRecipients as sp_staking::budget::BudgetRecipientList<
+				crate::AccountId,
+			>>::recipients()
+			.into_iter()
+			.map(|(key, _)| key)
+			.collect();
+		ensure!(
+			allocation.keys().all(|key| registered.contains(key)),
+			"a DAP key is not a registered recipient"
+		);
+		ensure!(
+			allocation.values().map(|part| part.deconstruct() as u64).sum::<u64>() ==
+				Perbill::one().deconstruct() as u64,
+			"the DAP split does not sum to 100%"
+		);
+		Ok(())
+	}
+}
+
 /// All single block migrations that will run on the next runtime upgrade.
 pub type SingleBlockMigrations = Unreleased;
 
 /// MBM migrations to apply on runtime upgrade.
-pub type MbmMigrations = ();
+pub type MbmMigrations = (
+	// polkadot-sdk#14063: Rewrites deletion queue entries of `pallet_revive` that have the old
+	// layout, and sets the storage version to 4.
+	pallet_revive::migrations::v4::Migration<Runtime>,
+	// polkadot-sdk#14063: Keys the account maps of `pallet_revive` with `Blake2_128Concat`.
+	pallet_revive::migrations::v5::Migration<Runtime>,
+	// polkadot-sdk#14151: Contract accounts are kept alive by references that the pallet holds.
+	pallet_revive::migrations::v6::Migration<Runtime>,
+);

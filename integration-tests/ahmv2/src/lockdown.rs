@@ -233,7 +233,7 @@ fn probe_ct_lockdown() {
 		let proxy = network::ct::RuntimeCall::Proxy(pallet_proxy::Call::proxy {
 			real: BOB.into(),
 			force_proxy_type: None,
-			call: Box::new(transfer),
+			call: Box::new(transfer.into()),
 		});
 		assert_ok!(dispatch_signed(&ALICE, proxy));
 
