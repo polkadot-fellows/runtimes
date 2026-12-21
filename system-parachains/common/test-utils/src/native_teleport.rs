@@ -93,11 +93,8 @@ pub fn teleports_for_native_asset_works<
 	let native_asset_amount_received =
 		native_asset_amount_unit * 10.into() + buy_execution_fee_amount_eta.into();
 
-	let checking_account = if let Some(checking_account) = CheckingAccount::get() {
-		Some((checking_account, native_asset_amount_received))
-	} else {
-		None
-	};
+	let checking_account = CheckingAccount::get()
+		.map(|checking_account| (checking_account, native_asset_amount_received));
 
 	let mut builder = ExtBuilder::<Runtime>::default()
 		.with_collators(collator_session_keys.collators())
