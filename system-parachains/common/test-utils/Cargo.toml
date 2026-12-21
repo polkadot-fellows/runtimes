@@ -9,10 +9,14 @@ version.workspace = true
 publish = false
 
 [dependencies]
+asset-test-utils = { workspace = true }
 codec = { workspace = true, default-features = true }
 
 cumulus-pallet-parachain-system = { workspace = true, default-features = true }
 cumulus-pallet-xcm = { workspace = true, default-features = true }
+parachain-info = { workspace = true, default-features = true }
+parachains-common = { workspace = true, default-features = true }
+cumulus-pallet-xcmp-queue = { workspace = true, default-features = true }
 cumulus-primitives-core = { workspace = true, default-features = true }
 
 frame-support = { workspace = true, default-features = true }
@@ -24,6 +28,7 @@ pallet-balances = { workspace = true, default-features = true }
 pallet-collator-selection = { workspace = true, default-features = true }
 pallet-proxy = { workspace = true, default-features = true }
 pallet-session = { workspace = true, default-features = true }
+pallet-timestamp = { workspace = true, default-features = true }
 pallet-utility = { workspace = true, default-features = true }
 pallet-validator-collators = { workspace = true, default-features = true }
 pallet-xcm = { workspace = true, default-features = true }

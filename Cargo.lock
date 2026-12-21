@@ -21340,8 +21340,10 @@ dependencies = [
 name = "system-parachains-test-utils"
 version = "1.0.0"
 dependencies = [
+ "asset-test-utils",
  "cumulus-pallet-parachain-system",
  "cumulus-pallet-xcm",
+ "cumulus-pallet-xcmp-queue",
  "cumulus-primitives-core",
  "frame-support",
  "frame-system",
@@ -21352,14 +21354,17 @@ dependencies = [
  "pallet-collator-selection",
  "pallet-proxy",
  "pallet-session",
+ "pallet-timestamp",
  "pallet-utility",
  "pallet-validator-collators",
  "pallet-xcm",
+ "parachains-common",
  "parachains-runtimes-test-utils",
  "parity-scale-codec",
  "sp-io 51.0.0",
  "sp-keystore 0.51.0",
  "sp-runtime 51.0.0",
+ "staging-parachain-info",
  "staging-xcm",
  "staging-xcm-executor",
 ]

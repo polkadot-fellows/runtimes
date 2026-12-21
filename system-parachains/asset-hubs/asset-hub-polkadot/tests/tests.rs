@@ -238,7 +238,9 @@ fn test_assets_balances_api_works() {
 		});
 }
 
-asset_test_utils::include_teleports_for_native_asset_works!(
+// TODO: go back to `asset_test_utils::include_teleports_for_native_asset_works!` once
+// `asset-test-utils` ships polkadot-sdk#14390.
+system_parachains_test_utils::include_teleports_for_native_asset_works!(
 	Runtime,
 	AllPalletsWithoutSystem,
 	XcmConfig,
