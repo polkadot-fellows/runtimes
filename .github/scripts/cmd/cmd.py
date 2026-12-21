@@ -77,6 +77,8 @@ if args.command == 'bench':
     tempdir = tempfile.TemporaryDirectory()
     print(f'Created temp dir: {tempdir.name}')
     runtime_pallets_map = {}
+    # runtime name -> pallet -> its benchmarked extrinsics
+    runtime_extrinsics_map = {}
     failed_benchmarks = {}
     successful_benchmarks = {}
 
@@ -112,9 +114,14 @@ if args.command == 'bench':
         raw_pallets = result.stdout.split('\n')
 
         all_pallets = set()
+        pallet_extrinsics = {}
         for pallet in raw_pallets:
             if pallet:
-                all_pallets.add(pallet.split(',')[0].strip())
+                columns = [column.strip() for column in pallet.split(',')]
+                all_pallets.add(columns[0])
+                if len(columns) > 1:
+                    pallet_extrinsics.setdefault(columns[0], []).append(columns[1])
+        runtime_extrinsics_map[runtime['name']] = pallet_extrinsics
 
         pallets = list(all_pallets)
         print(f'Pallets in {runtime}: {pallets}')
@@ -162,11 +169,22 @@ if args.command == 'bench':
             excluded_extrinsics = config.get("benchmarks_exclude_extrinsics", {}) or {}
             excluded = excluded_extrinsics.get(pallet, [])
             excluded_string = ",".join(f"{pallet}::{e}" for e in excluded)
+            extrinsics = "*"
+            if excluded and "::" in pallet:
+                # `--exclude-extrinsics` takes `pallet::extrinsic` and cannot name a pallet that
+                # has `::` in its own name, so select the remaining extrinsics instead.
+                extrinsics = ",".join(
+                    e for e in runtime_extrinsics_map[runtime].get(pallet, []) if e not in excluded)
+                excluded_string = ""
+                if not extrinsics:
+                    # An empty `--extrinsic` selects everything, the excluded ones included.
+                    print(f'-- skipping {pallet} in {runtime}: every extrinsic is excluded')
+                    continue
 
-            print(f'-- benchmarking {pallet} in {runtime} into {output_path} using template {template} and excluded {excluded_string}')
+            print(f'-- benchmarking {pallet} ({extrinsics}) in {runtime} into {output_path} using template {template} and excluded {excluded_string}')
 
             status = os.system(f"RUNTIME_LOG=off frame-omni-bencher v1 benchmark pallet "
-                               f"--extrinsic=* "
+                               f"--extrinsic={extrinsics} "
                                f"--runtime=target/{profile}/wbuild/{config['package']}/{config['package'].replace('-', '_')}.wasm "
                                f"--pallet={pallet} "
                                f"--header={header_path} "

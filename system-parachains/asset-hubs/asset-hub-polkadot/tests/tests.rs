@@ -238,7 +238,9 @@ fn test_assets_balances_api_works() {
 		});
 }
 
-asset_test_utils::include_teleports_for_native_asset_works!(
+// TODO: go back to `asset_test_utils::include_teleports_for_native_asset_works!` once
+// `asset-test-utils` ships polkadot-sdk#14390.
+system_parachains_test_utils::include_teleports_for_native_asset_works!(
 	Runtime,
 	AllPalletsWithoutSystem,
 	XcmConfig,
@@ -1033,7 +1035,7 @@ fn staking_proxy_can_manage_staking_operator() {
 				RuntimeOrigin::signed(bob.clone()),
 				<Runtime as frame_system::Config>::Lookup::unlookup(alice.clone()),
 				None,
-				Box::new(add_call)
+				Box::new(add_call.into())
 			));
 
 			// Then: Carol is Alice's StakingOperator proxy
@@ -1057,7 +1059,7 @@ fn staking_proxy_can_manage_staking_operator() {
 				RuntimeOrigin::signed(bob.clone()),
 				<Runtime as frame_system::Config>::Lookup::unlookup(alice.clone()),
 				None,
-				Box::new(add_any_call),
+				Box::new(add_any_call.into()),
 			));
 
 			// Then: The ProxyExecuted event should contain CallFiltered error
@@ -1097,7 +1099,7 @@ fn staking_proxy_can_manage_staking_operator() {
 				RuntimeOrigin::signed(bob.clone()),
 				<Runtime as frame_system::Config>::Lookup::unlookup(alice.clone()),
 				None,
-				Box::new(remove_call)
+				Box::new(remove_call.into())
 			));
 
 			// Then: Carol is no longer Alice's StakingOperator proxy
@@ -1151,16 +1153,16 @@ fn staking_operator_filter_allows_validator_ops_and_session_keys() {
 	// StakingOperator cannot use other utility calls
 	assert!(!operator.filter(&RuntimeCall::Utility(pallet_utility::Call::as_derivative {
 		index: 0,
-		call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] })),
+		call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] }).into()),
 	})));
 	assert!(!operator.filter(&RuntimeCall::Utility(pallet_utility::Call::dispatch_as {
 		as_origin: Box::new(asset_hub_polkadot_runtime::OriginCaller::system(
 			frame_system::RawOrigin::Root,
 		)),
-		call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] })),
+		call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] }).into()),
 	})));
 	assert!(!operator.filter(&RuntimeCall::Utility(pallet_utility::Call::with_weight {
-		call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] })),
+		call: Box::new(RuntimeCall::System(frame_system::Call::remark { remark: vec![] }).into()),
 		weight: Default::default(),
 	})));
 
@@ -1231,7 +1233,7 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 				RuntimeOrigin::signed(controller.clone()),
 				pure_stash.clone().into(),
 				None,
-				Box::new(add_operator_call),
+				Box::new(add_operator_call.into()),
 			));
 
 			// THEN: operator can call chill on behalf of pure proxy stash
@@ -1240,7 +1242,7 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 				RuntimeOrigin::signed(operator.clone()),
 				pure_stash.clone().into(),
 				None,
-				Box::new(chill_call),
+				Box::new(chill_call.into()),
 			));
 
 			// THEN: operator can call validate on behalf of pure proxy stash
@@ -1251,7 +1253,7 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 				RuntimeOrigin::signed(operator.clone()),
 				pure_stash.clone().into(),
 				None,
-				Box::new(validate_call),
+				Box::new(validate_call.into()),
 			));
 
 			// THEN: operator can call purge_keys (session key management on AssetHub)
@@ -1263,7 +1265,7 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 				RuntimeOrigin::signed(operator.clone()),
 				pure_stash.clone().into(),
 				None,
-				Box::new(purge_keys_call),
+				Box::new(purge_keys_call.into()),
 			));
 
 			// THEN: operator CANNOT call bond (fund management is forbidden)
@@ -1275,7 +1277,7 @@ fn pure_proxy_stash_can_delegate_to_staking_operator() {
 				RuntimeOrigin::signed(operator.clone()),
 				pure_stash.clone().into(),
 				None,
-				Box::new(bond_call),
+				Box::new(bond_call.into()),
 			));
 			// Check that the proxied call failed due to filter (CallFiltered error)
 			frame_system::Pallet::<Runtime>::assert_last_event(
@@ -1779,7 +1781,6 @@ mod validator_collators {
 		}
 
 		#[test]
-		#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 		fn governance_stops_validator_collation() {
 			system_parachains_test_utils::validator_collators::governance_stops_validator_collation::<
 				Runtime,
@@ -2494,7 +2495,6 @@ mod validator_collators {
 		use super::*;
 
 		#[test]
-		#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 		fn only_drawn_collators_earn_points_on_asset_hub() {
 			ExtBuilder::<Runtime>::default().build().execute_with(|| {
 				let drawn = AccountId::from(ALICE);
@@ -2589,7 +2589,7 @@ mod validator_collators {
 			dynamic_params::validator_collation,
 			migrations::{
 				budget_allocation_before_collation, initial_collation_budget_allocation,
-				SingleBlockMigrations,
+				EnableValidatorCollation, SingleBlockMigrations,
 			},
 			Parameters, ValidatorCollationMigrationVersion,
 		};
@@ -2599,7 +2599,8 @@ mod validator_collators {
 		use sp_runtime::Perbill;
 		use system_parachains_test_utils::validator_collators::set_last_upgrade;
 
-		type Upgrade = SingleBlockMigrations;
+		// Not part of `SingleBlockMigrations`, so tested on its own.
+		type Upgrade = EnableValidatorCollation;
 
 		#[test]
 		fn migrations_run_at_the_release_that_ships_them() {
@@ -2636,6 +2637,27 @@ mod validator_collators {
 				RuntimeOrigin::root(),
 				budget_allocation_before_collation()
 			));
+		}
+
+		#[test]
+		fn shipped_upgrade_leaves_validator_collation_off() {
+			ExtBuilder::<Runtime>::default().build().execute_with(|| {
+				// GIVEN nothing set by governance, the DAP split on chain at the release and the
+				// previous release
+				split_before_collation();
+				previous_release();
+				// WHEN the migrations this runtime ships run
+				SingleBlockMigrations::on_runtime_upgrade();
+				// THEN validator collation stays off
+				assert_eq!([1000, 1004, 1010].map(points), [0, 0, 0]);
+				assert!(!MaxCollators::<Runtime>::exists());
+				assert_eq!(MaxCollators::<Runtime>::get(), CollatorDraw::None);
+				assert!(!validator_collation::Enabled::get());
+				assert_eq!(
+					pallet_dap::BudgetAllocation::<Runtime>::get(),
+					budget_allocation_before_collation()
+				);
+			});
 		}
 
 		#[test]
@@ -2832,4 +2854,13 @@ mod validator_collators {
 			);
 		}
 	}
+}
+
+/// `pallet_xcm`'s trap account migration funds the trap account and keeps old traps claimable.
+#[test]
+fn pallet_xcm_trap_account_migration_works() {
+	parachains_runtimes_test_utils::test_cases::pallet_xcm_trap_account_migration_works::<Runtime>(
+		collator_session_keys(),
+		polkadot_runtime_constants::system_parachain::ASSET_HUB_ID,
+	)
 }

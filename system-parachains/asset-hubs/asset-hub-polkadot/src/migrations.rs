@@ -40,8 +40,8 @@ pub type Unreleased = (
 		crate::AdMigrationVersion,
 		ad_migration::KeysTranslator,
 	>,
-	// Turns validator collation on with the initial values.
-	EnableValidatorCollation,
+	pallet_xcm::migration::v2::MigrateToV2<crate::Runtime>,
+	// Validator collation stays off: `EnableValidatorCollation` is deliberately not listed.
 );
 
 frame_support::parameter_types! {
@@ -125,6 +125,9 @@ fn validator_collation_enabled_key() -> crate::RuntimeParametersKey {
 /// Each value is set unless it already holds its target, so values governance stored before
 /// enactment are replaced. `pre_upgrade` fails on a stored value other than the target, and on a
 /// DAP split other than [`BUDGET_BEFORE_COLLATION`] or the target.
+///
+/// Not part of [`Unreleased`]: validator collation stays off until this is listed there or
+/// governance turns it on.
 pub struct EnableValidatorCollation;
 
 impl OnRuntimeUpgrade for EnableValidatorCollation {

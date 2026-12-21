@@ -1655,7 +1655,6 @@ mod validator_collators {
 	}
 
 	#[test]
-	#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 	fn governance_stops_validator_collation() {
 		system_parachains_test_utils::validator_collators::governance_stops_validator_collation::<
 			Runtime,
@@ -1740,7 +1739,6 @@ mod validator_collators {
 	}
 
 	#[test]
-	#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 	fn only_drawn_collators_earn_points() {
 		system_parachains_test_utils::validator_collators::only_drawn_collators_earn_points::<
 			Runtime,
@@ -1749,7 +1747,6 @@ mod validator_collators {
 	}
 
 	#[test]
-	#[ignore = "needs pallet-validator-collators with polkadot-sdk#14282"]
 	fn blocks_count_for_the_draw_they_were_authored_under() {
 		system_parachains_test_utils::validator_collators::blocks_count_for_the_draw_they_were_authored_under::<
 			Runtime,
@@ -1776,10 +1773,25 @@ mod validator_collators {
 	}
 
 	#[test]
-	fn set_max_collators_replaces_governance_cap() {
-		system_parachains_test_utils::validator_collators::set_max_collators_replaces_governance_cap::<
+	fn shipped_upgrade_leaves_validator_collation_off() {
+		system_parachains_test_utils::validator_collators::upgrade_stores_no_cap::<
 			Runtime,
 			crate::migrations::SingleBlockMigrations,
+		>(crate::ValidatorCollationMigrationVersion::get());
+	}
+
+	#[test]
+	fn set_max_collators_replaces_governance_cap() {
+		// Not part of `SingleBlockMigrations`, so tested on its own.
+		system_parachains_test_utils::validator_collators::set_max_collators_replaces_governance_cap::<
+			Runtime,
+			system_parachains_common::validator_collators::SetMaxCollators<
+				Runtime,
+				frame_support::traits::ConstU32<
+					{ system_parachains_common::validator_collators::INITIAL_MAX_COLLATORS },
+				>,
+				crate::ValidatorCollationMigrationVersion,
+			>,
 		>(
 			pallet_validator_collators::CollatorDraw::UpTo(20),
 			crate::ValidatorCollationMigrationVersion::get(),
@@ -2122,7 +2134,7 @@ mod proxies {
 			&[
 				RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
 					other_signatories: vec![],
-					call: Box::new(set_keys()),
+					call: Box::new(set_keys().into()),
 				}),
 				RuntimeCall::Identity(pallet_identity::Call::clear_identity {}),
 				RuntimeCall::Identity(pallet_identity::Call::quit_sub {}),
@@ -2149,11 +2161,11 @@ mod proxies {
 			RuntimeCall::Utility(pallet_utility::Call::force_batch { calls: vec![] }),
 			RuntimeCall::Utility(pallet_utility::Call::as_derivative {
 				index: 0,
-				call: Box::new(remark.clone()),
+				call: Box::new(remark.clone().into()),
 			}),
 			RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
 				other_signatories: vec![],
-				call: Box::new(remark),
+				call: Box::new(remark.into()),
 			}),
 			RuntimeCall::Proxy(pallet_proxy::Call::reject_announcement {
 				delegate: who.clone(),
@@ -2200,4 +2212,13 @@ mod proxies {
 			},
 		);
 	}
+}
+
+/// `pallet_xcm`'s trap account migration funds the trap account and keeps old traps claimable.
+#[test]
+fn pallet_xcm_trap_account_migration_works() {
+	parachains_runtimes_test_utils::test_cases::pallet_xcm_trap_account_migration_works::<Runtime>(
+		Default::default(),
+		polkadot_runtime_constants::system_parachain::PEOPLE_ID,
+	)
 }

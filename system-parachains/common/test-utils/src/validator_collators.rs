@@ -143,6 +143,11 @@ pub fn validators_collate_only_after_governance_raises_the_cap<Runtime, AllPalle
 
 		// THEN two forced rotations draw no validator and the invulnerables collate unchanged
 		assert_eq!(Session::<Runtime>::current_index(), session_before + 2);
+		// AND blocks of invulnerables are not counted
+		assert_eq!(
+			pallet_validator_collators::AuthoredBlocks::<Runtime>::iter_values().sum::<u32>(),
+			0
+		);
 		assert_eq!(PendingRotation::<Runtime>::get(), RotationState::Idle);
 		assert_eq!(
 			DrawnCollators::<Runtime>::get().map(|drawn| (drawn.era, drawn.collators.len())),
@@ -1018,5 +1023,23 @@ pub fn set_max_collators_replaces_governance_cap<Runtime, Migration>(
 		Migration::on_runtime_upgrade();
 		// THEN nothing changes
 		assert!(!MaxCollators::<Runtime>::exists());
+	});
+}
+
+/// `Migration`, run at the upgrade from the release before `version`, stores no cap, so no
+/// validator is drawn.
+pub fn upgrade_stores_no_cap<Runtime, Migration>(version: u32)
+where
+	Runtime: BasicParachainRuntime + pallet_validator_collators::Config,
+	Migration: OnRuntimeUpgrade,
+{
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		// GIVEN no stored cap and the previous release
+		set_last_upgrade::<Runtime>(version - 1);
+		// WHEN the upgrade runs
+		Migration::on_runtime_upgrade();
+		// THEN no cap is stored and none is drawn
+		assert!(!MaxCollators::<Runtime>::exists());
+		assert_eq!(MaxCollators::<Runtime>::get(), CollatorDraw::None);
 	});
 }

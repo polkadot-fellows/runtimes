@@ -315,6 +315,7 @@ impl pallet_xcm::Config for Test {
 	type WeightInfo = pallet_xcm::TestWeightInfo;
 	type AdminOrigin = EnsureRoot<AccountId>;
 	type AuthorizedAliasConsideration = Disabled;
+	type TrapAccountLocation = pallet_xcm::AccountId32TrapLocation;
 }
 
 pub const UNITS: Balance = 1_000_000_000_000;

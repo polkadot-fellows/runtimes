@@ -104,6 +104,7 @@ impl pallet_staking_async::Config for Runtime {
 	type BondingDuration = ();
 	type NominatorFastUnbondDuration = ();
 	type SlashDeferDuration = ();
+	type SlashRewardDecay = ();
 	type AdminOrigin = frame_system::EnsureNone<Self::AccountId>;
 	type EraPayout = ();
 	type MaxExposurePageSize = ();

@@ -35,6 +35,11 @@ pub fn genesis() -> Storage {
 					collectives_polkadot_runtime::AccumulateForward::accumulation_account(),
 					ED,
 				)])
+				.chain([(
+					collectives_polkadot_runtime::PolkadotXcm::trap_account()
+						.expect("the trap location converts to an account"),
+					ED,
+				)])
 				.collect(),
 			dev_accounts: None,
 		},

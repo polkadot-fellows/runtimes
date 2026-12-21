@@ -9,10 +9,14 @@ version.workspace = true
 publish = false
 
 [dependencies]
+asset-test-utils = { workspace = true }
 codec = { workspace = true, default-features = true }
 
 cumulus-pallet-parachain-system = { workspace = true, default-features = true }
 cumulus-pallet-xcm = { workspace = true, default-features = true }
+parachain-info = { workspace = true, default-features = true }
+parachains-common = { workspace = true, default-features = true }
+cumulus-pallet-xcmp-queue = { workspace = true, default-features = true }
 cumulus-primitives-core = { workspace = true, default-features = true }
 
 frame-support = { workspace = true, default-features = true }
@@ -24,6 +28,7 @@ pallet-balances = { workspace = true, default-features = true }
 pallet-collator-selection = { workspace = true, default-features = true }
 pallet-proxy = { workspace = true, default-features = true }
 pallet-session = { workspace = true, default-features = true }
+pallet-timestamp = { workspace = true, default-features = true }
 pallet-utility = { workspace = true, default-features = true }
 pallet-validator-collators = { workspace = true, default-features = true }
 pallet-xcm = { workspace = true, default-features = true }
@@ -33,3 +38,27 @@ sp-keystore = { workspace = true }
 sp-runtime = { workspace = true, default-features = true }
 xcm = { workspace = true, default-features = true }
 xcm-executor = { workspace = true, default-features = true }
+
+[features]
+runtime-benchmarks = [
+	"asset-test-utils/runtime-benchmarks",
+	"cumulus-pallet-parachain-system/runtime-benchmarks",
+	"cumulus-pallet-xcmp-queue/runtime-benchmarks",
+	"cumulus-primitives-core/runtime-benchmarks",
+	"frame-support/runtime-benchmarks",
+	"frame-system/runtime-benchmarks",
+	"pallet-accumulate-and-forward/runtime-benchmarks",
+	"pallet-balances/runtime-benchmarks",
+	"pallet-collator-selection/runtime-benchmarks",
+	"pallet-proxy/runtime-benchmarks",
+	"pallet-session/runtime-benchmarks",
+	"pallet-timestamp/runtime-benchmarks",
+	"pallet-utility/runtime-benchmarks",
+	"pallet-validator-collators/runtime-benchmarks",
+	"pallet-xcm/runtime-benchmarks",
+	"parachains-common/runtime-benchmarks",
+	"parachains-runtimes-test-utils/runtime-benchmarks",
+	"sp-runtime/runtime-benchmarks",
+	"xcm-executor/runtime-benchmarks",
+	"xcm/runtime-benchmarks",
+]

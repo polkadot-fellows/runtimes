@@ -85,6 +85,11 @@ fn bulletin_polkadot_genesis(
 					AccumulateForward::accumulation_account(),
 					BULLETIN_POLKADOT_ED,
 				)))
+				.chain(core::iter::once((
+					crate::PolkadotXcm::trap_account()
+						.expect("the trap location converts to an account"),
+					BULLETIN_POLKADOT_ED,
+				)))
 				.collect(),
 		},
 		parachain_info: ParachainInfoConfig { parachain_id: id },
