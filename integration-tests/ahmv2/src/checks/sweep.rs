@@ -31,7 +31,8 @@ type Ah = network::ah::Runtime;
 /// What the Relay Chain's pots held before the migration.
 #[derive(Clone, Debug)]
 pub struct RcSweepPre {
-	/// Every pot and its whole balance.
+	/// Every pot and what Sweep takes from it: its whole balance, less what the asset trap payout
+	/// burns out of the trap account first.
 	pub pots: Vec<(AccountId32, u128)>,
 	/// Where the pots' balance goes on Asset Hub.
 	pub beneficiary: AccountId32,
@@ -39,6 +40,8 @@ pub struct RcSweepPre {
 	pub ah_sovereign_share: u128,
 	/// The dust Sweep Dust sends to the same beneficiary.
 	pub dust: u128,
+	/// What the asset traps pay the same beneficiary.
+	pub trapped: u128,
 }
 
 fn total<T>(who: &AccountId32) -> u128
@@ -89,19 +92,26 @@ impl RcMigrationCheck for SweepChecker {
 	type RcPostPayload = u128;
 
 	fn pre_check() -> Self::RcPrePayload {
+		let trap_account = <Rc as pallet_rc2_migrator::Config>::AssetTrapAccount::get();
 		let pots = <Rc as pallet_rc2_migrator::Config>::SweptAccounts::get()
 			.into_iter()
 			.map(|pot| {
 				assert_only_free_balance(&pot);
-				let amount = total::<Rc>(&pot);
+				let mut amount = total::<Rc>(&pot);
+				if pot == trap_account {
+					// The held asset traps are paid out of it before Sweep runs.
+					amount -= super::asset_traps::held_total();
+				}
 				(pot, amount)
 			})
 			.collect();
+		let beneficiary = <Rc as pallet_rc2_migrator::Config>::SweepBeneficiary::get();
 		RcSweepPre {
 			pots,
-			beneficiary: <Rc as pallet_rc2_migrator::Config>::SweepBeneficiary::get(),
 			ah_sovereign_share: ah_sovereign_share(),
 			dust: crate::checks::dust::expected_dust().to_beneficiary,
+			trapped: super::asset_traps::payouts().accounts.get(&beneficiary).copied().unwrap_or(0),
+			beneficiary,
 		}
 	}
 
@@ -167,7 +177,7 @@ impl ParaMigrationCheck<AssetHubPara> for SweepChecker {
 		ah_pre: Self::PrePayload,
 	) {
 		// The beneficiary gains the pots, dust, Asset Hub's sovereign share and asset trap payouts.
-		let trapped = super::asset_traps::payouts().get(&rc_pre.beneficiary).copied().unwrap_or(0);
+		let trapped = rc_pre.trapped;
 		let arrived = total::<Ah>(&rc_pre.beneficiary)
 			.checked_sub(ah_pre)
 			.expect("the beneficiary did not shrink");

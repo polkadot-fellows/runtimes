@@ -91,6 +91,9 @@ pub struct RcAccountsPre {
 	/// The dust Sweep Dust sends to owners on Asset Hub. Two Relay Chain accounts can share a
 	/// destination there, so some of it can land on one of the accounts above.
 	pub dust: BTreeMap<AccountId32, u128>,
+	/// What the asset traps pay each account on Asset Hub, which can be one of the accounts above
+	/// too.
+	pub asset_trap_payouts: BTreeMap<AccountId32, u128>,
 	/// The account handled by the Reap Manager stage.
 	pub manager: Option<AccountId32>,
 }
@@ -150,7 +153,14 @@ impl RcMigrationCheck for AccountsChecker {
 			.collect();
 
 		let dust = crate::checks::dust::expected_dust().to_owners;
-		RcAccountsPre { accounts, ct_destinations, ah_destinations, dust, manager }
+		RcAccountsPre {
+			accounts,
+			ct_destinations,
+			ah_destinations,
+			dust,
+			asset_trap_payouts: asset_traps::payouts().accounts,
+			manager,
+		}
 	}
 
 	fn post_check(rc_pre: &Self::RcPrePayload) -> Self::RcPostPayload {
@@ -275,12 +285,11 @@ impl ParaMigrationCheck<AssetHubPara> for AccountsChecker {
 	fn pre_check(rc_pre: &Self::RcPrePayload) -> Self::PrePayload {
 		let beneficiary = <Rc as pallet_rc2_migrator::Config>::SweepBeneficiary::get();
 		let manager_payee = rc_pre.manager.as_ref().map(AccountsMigrator::<Rc>::ah_destination);
-		let traps = asset_traps::payouts();
 		let balances = rc_pre
 			.ah_destinations
 			.keys()
 			.chain(rc_pre.dust.keys())
-			.chain(traps.keys())
+			.chain(rc_pre.asset_trap_payouts.keys())
 			.chain([&beneficiary])
 			.chain(manager_payee.as_ref())
 			.map(|dest| (dest.clone(), account_data::<Ah>(dest).total()))
@@ -293,7 +302,7 @@ impl ParaMigrationCheck<AssetHubPara> for AccountsChecker {
 		// `ManagerChecker` checks what the manager's payee gets. A destination can also receive
 		// dust from another account, which Sweep Dust sends.
 		let beneficiary = <Rc as pallet_rc2_migrator::Config>::SweepBeneficiary::get();
-		let traps = asset_traps::payouts();
+		let traps = &rc_pre.asset_trap_payouts;
 		let mut arrived = 0u128;
 		for (dest, before) in &ah_pre.balances {
 			let delta = grown(dest, *before, account_data::<Ah>(dest).total());

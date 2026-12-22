@@ -41,6 +41,8 @@ pub struct RcDustPre {
 	pub to_beneficiary: u128,
 	/// The owners on Asset Hub that the accounts stage also sends balance to.
 	pub shared: BTreeSet<AccountId32>,
+	/// What the asset traps pay each account on Asset Hub, which can be an owner too.
+	pub asset_trap_payouts: BTreeMap<AccountId32, u128>,
 }
 
 /// Where Sweep Dust sends each account's dust, worked out from the Relay Chain's state before the
@@ -57,6 +59,7 @@ pub fn expected_dust() -> RcDustPre {
 		to_owners: BTreeMap::new(),
 		to_beneficiary: 0,
 		shared: BTreeSet::new(),
+		asset_trap_payouts: super::asset_traps::payouts().accounts,
 	};
 	let mut accounts_stage = BTreeSet::new();
 	for (who, info) in frame_system::Account::<Rc>::iter() {
@@ -169,7 +172,7 @@ impl ParaMigrationCheck<AssetHubPara> for SweepDustChecker {
 
 	fn post_check(rc_pre: &Self::RcPrePayload, _: &Self::RcPostPayload, ah_pre: Self::PrePayload) {
 		// `SweepChecker` checks what the beneficiary receives.
-		let traps = super::asset_traps::payouts();
+		let traps = &rc_pre.asset_trap_payouts;
 		for (owner, dust) in &rc_pre.to_owners {
 			let arrived = frame_system::Account::<Ah>::get(owner)
 				.data

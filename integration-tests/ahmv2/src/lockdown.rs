@@ -71,7 +71,6 @@ async fn the_lockdown_holds_at_every_stage() {
 	walk_migration(
 		&mut rc,
 		&mut ct,
-		vec![],
 		&mut [],
 		|| {
 			rc_stages.borrow_mut().insert(discriminant(&rc_stage()));
@@ -84,7 +83,7 @@ async fn the_lockdown_holds_at_every_stage() {
 	);
 
 	// Every variant of the relay chain's `MigrationStage` was probed, and all three of Coretime's.
-	assert_eq!(rc_stages.borrow().len(), 25);
+	assert_eq!(rc_stages.borrow().len(), 24);
 	assert_eq!(ct_stages.borrow().len(), 3);
 }
 
