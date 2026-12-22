@@ -91,6 +91,9 @@ impl pallet_bulletin_transaction_storage::CallInspector<Runtime> for StorageCall
 			// Root origin (e.g., relayed governance) can store data via the
 			// underlying pallet without authorization, as Root is accepted by
 			// `ensure_authorized`. Sudo is not present on the Polkadot Bulletin chain.
+			//
+			// `Proxy` and `Multisig` are not inspected: they dispatch the inner call as plain
+			// `Signed`, which `ensure_authorized` rejects.
 			_ => None,
 		}
 	}

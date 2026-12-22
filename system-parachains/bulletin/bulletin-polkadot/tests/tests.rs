@@ -2525,6 +2525,10 @@ mod proxies {
 				RuntimeCall::DataRenewal(RenewalCall::<Runtime>::renew {
 					entry: TransactionRef::ContentHash([0u8; 32]),
 				}),
+				RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
+					other_signatories: vec![],
+					call: Box::new(set_keys().into()),
+				}),
 			],
 		);
 	}
@@ -2564,6 +2568,10 @@ mod proxies {
 				delay: 0,
 			}),
 			RuntimeCall::Proxy(pallet_proxy::Call::remove_proxies {}),
+			RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
+				other_signatories: vec![],
+				call: Box::new(set_keys().into()),
+			}),
 			RuntimeCall::TransactionStorage(TxStorageCall::<Runtime>::store { data: vec![1] }),
 			RuntimeCall::DataRenewal(RenewalCall::<Runtime>::renew {
 				entry: TransactionRef::ContentHash([0u8; 32]),
@@ -2837,6 +2845,194 @@ mod proxies {
 					granted,
 					"{label}: authorization must stay unconsumed",
 				);
+			}
+		});
+	}
+}
+
+mod multisig {
+	//! A multisig dispatches its call as plain `Signed`. It can be an authorizer, but it cannot
+	//! store or renew data, because those calls only accept the `Authorized` origin.
+
+	use super::*;
+	use bulletin_polkadot_runtime::{Multisig, RuntimeEvent};
+	use frame_support::traits::fungible::Inspect;
+	use sp_runtime::{traits::Dispatchable, DispatchError, DispatchResult};
+
+	const SIGNERS: [Sr25519Keyring; 2] = [Sr25519Keyring::Alice, Sr25519Keyring::Bob];
+
+	/// The 2-of-2 multisig account of [`SIGNERS`].
+	fn multisig_account() -> AccountId {
+		let mut signatories = SIGNERS.map(|s| s.to_account_id()).to_vec();
+		signatories.sort();
+		Multisig::multi_account_id(&signatories, 2)
+	}
+
+	/// Both [`SIGNERS`] submit `as_multi(call)` as signed extrinsics. Returns the result of the
+	/// inner call.
+	fn dispatch_as_multisig(call: RuntimeCall) -> DispatchResult {
+		let account = multisig_account();
+		let call_hash = sp_io::hashing::blake2_256(&call.encode());
+		System::reset_events();
+		for (signer, other) in [(SIGNERS[0], SIGNERS[1]), (SIGNERS[1], SIGNERS[0])] {
+			let maybe_timepoint =
+				pallet_multisig::Multisigs::<Runtime>::get(&account, call_hash).map(|m| m.when);
+			let as_multi = RuntimeCall::Multisig(pallet_multisig::Call::as_multi {
+				threshold: 2,
+				other_signatories: vec![other.to_account_id()],
+				maybe_timepoint,
+				call: Box::new(call.clone().into()),
+				max_weight: call.get_dispatch_info().call_weight,
+			});
+			let balance = Balances::balance(&signer.to_account_id());
+			assert_ok_ok(construct_and_apply_extrinsic(signer.pair(), as_multi));
+			assert!(Balances::balance(&signer.to_account_id()) < balance, "signers pay the fee");
+		}
+		System::events()
+			.into_iter()
+			.find_map(|record| match record.event {
+				RuntimeEvent::Multisig(pallet_multisig::Event::MultisigExecuted {
+					result, ..
+				}) => Some(result),
+				_ => None,
+			})
+			.expect("the second approval executes the call")
+	}
+
+	fn fund_signers() {
+		SIGNERS.iter().for_each(|s| fund(&s.to_account_id()));
+	}
+
+	#[test]
+	fn multisig_authorizer_spends_its_own_budget() {
+		new_test_ext().execute_with(|| {
+			advance_block();
+			fund_signers();
+			let target = Sr25519Keyring::Dave.to_account_id();
+			let authorize = RuntimeCall::TransactionStorage(TxStorageCall::authorize_account {
+				who: target.clone(),
+				transactions: 3,
+				bytes: 1024,
+			});
+
+			// WHEN the multisig is not an authorizer, THEN it cannot authorize
+			assert_eq!(dispatch_as_multisig(authorize.clone()), Err(DispatchError::BadOrigin));
+
+			// GIVEN the multisig is an authorizer
+			assert_ok!(TransactionStorage::add_authorizer(
+				RuntimeOrigin::root(),
+				multisig_account(),
+				authorizer_budget(5, 2048),
+			));
+
+			// WHEN it authorizes an account
+			assert_ok!(dispatch_as_multisig(authorize.clone()));
+
+			// THEN the account gets the allowance and the multisig's budget pays for it
+			let extent = TransactionStorage::account_authorization_extent(target);
+			assert_eq!((extent.transactions_allowance, extent.bytes_allowance), (3, 1024));
+			let quota = || {
+				AllowedAuthorizers::<Runtime>::get(multisig_account())
+					.and_then(|budget| budget.quota)
+					.unwrap()
+			};
+			assert_eq!(quota(), Quota { transactions: 2, bytes: 1024 });
+
+			// AND it cannot go over the budget
+			assert_eq!(
+				dispatch_as_multisig(authorize),
+				Err(pallet_bulletin_transaction_storage::Error::<Runtime>::InsufficientAuthorizerBudget
+					.into()),
+			);
+			assert_eq!(quota(), Quota { transactions: 2, bytes: 1024 });
+		});
+	}
+
+	#[test]
+	fn multisig_cannot_store_or_renew() {
+		new_test_ext().execute_with(|| {
+			advance_block();
+			fund_signers();
+			let data = vec![42u8; 100];
+			let content_hash = sp_io::hashing::blake2_256(&data);
+			// GIVEN the multisig and its signers all have storage authorization
+			let accounts =
+				[multisig_account(), SIGNERS[0].to_account_id(), SIGNERS[1].to_account_id()];
+			for who in &accounts {
+				assert_ok!(TransactionStorage::authorize_account(
+					RuntimeOrigin::root(),
+					who.clone(),
+					10,
+					10 * data.len() as u64,
+				));
+			}
+			let extents = || accounts.clone().map(TransactionStorage::account_authorization_extent);
+			let granted = extents();
+
+			let store =
+				RuntimeCall::TransactionStorage(TxStorageCall::store { data: data.clone() });
+			let calls = [
+				store.clone(),
+				RuntimeCall::TransactionStorage(TxStorageCall::store_with_cid_config {
+					cid: CidConfig { codec: RAW_CODEC, hashing: HashingAlgorithm::Blake2b256 },
+					data,
+				}),
+				RuntimeCall::DataRenewal(RenewalCall::renew {
+					entry: TransactionRef::ContentHash(content_hash),
+				}),
+				RuntimeCall::DataRenewal(RenewalCall::enable_auto_renew { content_hash }),
+				RuntimeCall::Utility(pallet_utility::Call::batch_all { calls: vec![store.into()] }),
+			];
+			for call in calls {
+				// WHEN the multisig dispatches a storage call
+				let result = dispatch_as_multisig(call.clone());
+
+				// THEN it fails on its origin and consumes nobody's authorization
+				assert_eq!(result, Err(DispatchError::BadOrigin), "{call:?}");
+				assert_eq!(extents(), granted, "{call:?}");
+			}
+		});
+	}
+
+	/// `SafeCallFilter` does not look inside `Multisig` calls, and Root may store without
+	/// authorization. Root `Transact`s must still not commit data through a multisig.
+	#[test]
+	fn root_transact_cannot_store_through_a_multisig() {
+		new_test_ext().execute_with(|| {
+			advance_block();
+			let data = vec![42u8; 100];
+			let content_hash = sp_io::hashing::blake2_256(&data);
+			let calls = [
+				RuntimeCall::TransactionStorage(TxStorageCall::store { data }),
+				RuntimeCall::DataRenewal(RenewalCall::force_renew {
+					entry: TransactionRef::ContentHash(content_hash),
+				}),
+			];
+			for call in calls {
+				let wrapped = RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
+					other_signatories: vec![Sr25519Keyring::Alice.to_account_id()],
+					call: Box::new(call.clone().into()),
+				});
+				// GIVEN the filter blocks the bare call, but not the wrapped one
+				assert!(StorageCallInspector::contains(&call));
+				assert!(!StorageCallInspector::contains(&wrapped));
+
+				// WHEN governance `Transact`s the wrapped call as Root
+				System::reset_events();
+				let outcome = transact_from_governance(wrapped.clone());
+
+				// THEN the `Transact` is processed, but the multisig rejects Root
+				assert!(outcome.clone().ensure_complete().is_ok(), "{outcome:?}");
+				assert!(
+					!System::events().iter().any(|record| matches!(
+						record.event,
+						RuntimeEvent::Multisig(_) |
+							RuntimeEvent::TransactionStorage(_) |
+							RuntimeEvent::DataRenewal(_)
+					)),
+					"{call:?}",
+				);
+				assert_noop!(wrapped.dispatch(RuntimeOrigin::root()), DispatchError::BadOrigin);
 			}
 		});
 	}
