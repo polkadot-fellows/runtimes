@@ -37,6 +37,11 @@ pub fn genesis() -> sp_core::storage::Storage {
 					bridge_hub_polkadot_runtime::AccumulateForward::accumulation_account(),
 					ED,
 				)])
+				.chain([(
+					bridge_hub_polkadot_runtime::PolkadotXcm::trap_account()
+						.expect("the trap location converts to an account"),
+					ED,
+				)])
 				.collect(),
 			dev_accounts: None,
 		},

@@ -41,6 +41,11 @@ fn asset_hub_kusama_genesis(
 				.iter()
 				.cloned()
 				.map(|k| (k, ASSET_HUB_KUSAMA_ED * 4096 * 4096))
+				.chain(core::iter::once((
+					crate::PolkadotXcm::trap_account()
+						.expect("the trap location converts to an account"),
+					ASSET_HUB_KUSAMA_ED,
+				)))
 				.collect(),
 			dev_accounts: None,
 		},

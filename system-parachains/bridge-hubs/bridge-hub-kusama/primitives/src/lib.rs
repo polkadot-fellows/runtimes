@@ -83,10 +83,11 @@ impl ChainWithMessages for BridgeHubKusama {
 	const MAX_UNREWARDED_RELAYERS_IN_CONFIRMATION_TX: MessageNonce =
 		MAX_UNREWARDED_RELAYERS_IN_CONFIRMATION_TX;
 	/// This constant limits the maximum number of messages in `receive_messages_proof`.
-	/// We need to adjust it from 4096 to 2024 due to the actual weights identified by
-	/// `check_message_lane_weights`. A higher value can be set once we switch
+	/// We need to adjust it from 4096 to 1900 due to the actual weights identified by
+	/// `check_message_lane_weights` (the weight of decoding the transaction counts against
+	/// `max_extrinsic_weight`). A higher value can be set once we switch
 	/// `max_extrinsic_weight` to `BlockWeightsForAsyncBacking`.
-	const MAX_UNCONFIRMED_MESSAGES_IN_CONFIRMATION_TX: MessageNonce = 2024;
+	const MAX_UNCONFIRMED_MESSAGES_IN_CONFIRMATION_TX: MessageNonce = 1900;
 }
 
 /// Public key of the chain account that may be used to verify signatures.
@@ -119,11 +120,11 @@ frame_support::parameter_types! {
 
 	/// Transaction fee that is paid at the Kusama BridgeHub for delivering single inbound message.
 	/// (initially was calculated by test `BridgeHubKusama::can_calculate_fee_for_complex_message_delivery_transaction` + `33%`)
-	pub const BridgeHubKusamaBaseDeliveryFeeInKsms: u128 = 709_970_588;
+	pub const BridgeHubKusamaBaseDeliveryFeeInKsms: u128 = 767_778_745;
 
 	/// Transaction fee that is paid at the Kusama BridgeHub for delivering single outbound message confirmation.
 	/// (initially was calculated by test `BridgeHubKusama::can_calculate_fee_for_complex_message_confirmation_transaction` + `33%`)
-	pub const BridgeHubKusamaBaseConfirmationFeeInKsms: u128 = 181_274_402;
+	pub const BridgeHubKusamaBaseConfirmationFeeInKsms: u128 = 236_614_899;
 }
 
 /// Compute the total estimated fee that needs to be paid in KSMs by the sender when sending

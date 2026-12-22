@@ -21,7 +21,7 @@ use alloc::{boxed::Box, vec};
 use frame_benchmarking::v2::{
 	account, impl_test_function, instance_benchmarks, whitelisted_caller,
 };
-use frame_support::traits::Currency;
+use frame_support::{dispatch::CachedCall, traits::Currency};
 use frame_system::RawOrigin;
 use sp_runtime::{
 	traits::{Bounded, StaticLookup},
@@ -63,7 +63,7 @@ mod benchmarks {
 		BlockToRoot::<T, I>::set(BoundedVec::truncate_from(vec![(block_number, storage_root)]));
 
 		#[extrinsic_call]
-		_(RawOrigin::Signed(caller), real_lookup, None, Box::new(call), proof);
+		_(RawOrigin::Signed(caller), real_lookup, None, Box::new(CachedCall::new(call)), proof);
 
 		assert_last_event::<T>(pallet_proxy::Event::ProxyExecuted { result: Ok(()) }.into());
 
@@ -121,7 +121,7 @@ mod benchmarks {
 					RawOrigin::Signed(caller).into(),
 					real_lookup,
 					None,
-					Box::new(call),
+					Box::new(CachedCall::new(call)),
 				)
 				.unwrap()
 			})

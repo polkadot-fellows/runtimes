@@ -21,8 +21,8 @@
 //! | Level | Origin | Pauses for |
 //! | --- | --- | --- |
 //! | 1 | the Fellowship's bots on Collectives | `BotPauseDuration`, 1 hour |
-//! | 2 | Fellowship fast track, about 15% of rank 3+ | `FastPauseDuration`, 12 hours |
-//! | 3 | Fellowship fast track, about 45% of rank 3+ | `WidePauseDuration`, 2 days |
+//! | 2 | Fellowship responders track, about 15% of rank 3+ | `FastPauseDuration`, 12 hours |
+//! | 3 | Fellowship confirm track, about 45% of rank 3+ | `WidePauseDuration`, 2 days |
 //! | 4 | the Fellowship's voice | `FellowshipPauseDuration`, 7 days |
 //! | 255 | Root | until it's lifted |
 //!
@@ -31,7 +31,8 @@
 //! week. When a pause runs out, levels up to the highest it reached can't pause the same target
 //! again for `Cooldown`, 7 days. When a pause is lifted, the levels below whoever lifted it can't
 //! either. A single call counts the cooldowns of the groups it's in, so a group on cooldown can't
-//! be paused call by call.
+//! be paused call by call. The bots and fast tracks can pause a single call only if it's in a
+//! group, so they can't block the admin calls other governance tracks need to respond.
 //!
 //! The Fellowship's voice and Root can lift a pause up to their level. The bots and the fast
 //! tracks can't lift anything. Nothing but the kill switch can pause or unpause through tx-pause.
@@ -45,14 +46,10 @@ use frame_support::traits::{
 use pallet_kill_switch::{Level, PauseFor, PauseRight, Target};
 use pallet_tx_pause::RuntimeCallNameOf;
 
-/// The Fellowship's bots.
-pub const BOT_LEVEL: Level = 1;
-/// The Fellowship's first fast track.
-pub const FAST_LEVEL: Level = 2;
-/// The Fellowship's second fast track.
-pub const WIDE_LEVEL: Level = 3;
+/// The levels of the Fellowship's tracks on Collectives, shared with that side.
+pub use polkadot_runtime_constants::kill_switch::{BOT_LEVEL, CONFIRM_LEVEL, RESPONDERS_LEVEL};
 /// The levels that come from [`KillSwitchTracks`] on Collectives, as their `GeneralIndex`.
-pub const TRACK_LEVELS: [Level; 3] = [BOT_LEVEL, FAST_LEVEL, WIDE_LEVEL];
+pub const TRACK_LEVELS: [Level; 3] = [BOT_LEVEL, RESPONDERS_LEVEL, CONFIRM_LEVEL];
 /// The Fellowship's voice.
 pub const FELLOWSHIP_LEVEL: Level = 4;
 /// Root.
@@ -280,7 +277,7 @@ impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameO
 
 	fn try_origin(
 		o: RuntimeOrigin,
-		_: &Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>,
+		_target: &Target<KillSwitchGroup, RuntimeCallNameOf<Runtime>>,
 	) -> Result<Self::Success, RuntimeOrigin> {
 		use dynamic_params::kill_switch::*;
 
@@ -304,7 +301,7 @@ impl EnsureOriginWithArg<RuntimeOrigin, Target<KillSwitchGroup, RuntimeCallNameO
 				let Some(level) = KillSwitchTracks::level(&location) else { return Err(o) };
 				let duration = match level {
 					BOT_LEVEL => BotPauseDuration::get(),
-					FAST_LEVEL => FastPauseDuration::get(),
+					RESPONDERS_LEVEL => FastPauseDuration::get(),
 					// `level` only gives back one of `TRACK_LEVELS`.
 					_ => WidePauseDuration::get(),
 				};
@@ -508,8 +505,10 @@ mod tests {
 			AssetsPrecompiles::name(),
 			AssetsPrecompilesPermit::name(),
 			VestingPrecompiles::name(),
+			NftClaims::name(),
 			OriginRestriction::name(),
 			NetworkSuffix::name(),
+			Scarcity::name(),
 			PgasAllowance::name(),
 			AhOps::name(),
 		];

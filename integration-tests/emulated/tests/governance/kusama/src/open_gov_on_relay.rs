@@ -31,7 +31,8 @@ fn relaychain_can_authorize_upgrade_for_itself() {
 		KusamaRuntimeCall::Utility(pallet_utility::Call::<KusamaRuntime>::force_batch {
 			calls: vec![
 				// upgrade the relaychain
-				KusamaRuntimeCall::System(frame_system::Call::authorize_upgrade { code_hash }),
+				KusamaRuntimeCall::System(frame_system::Call::authorize_upgrade { code_hash })
+					.into(),
 			],
 		});
 
@@ -111,22 +112,26 @@ fn relaychain_can_authorize_upgrade_for_system_chains() {
 					Kusama::child_location_of(AssetHubKusama::para_id()),
 					&code_hash_asset_hub,
 					None,
-				),
+				)
+				.into(),
 				build_xcm_send_authorize_upgrade_call::<Kusama, BridgeHubKusama>(
 					Kusama::child_location_of(BridgeHubKusama::para_id()),
 					&code_hash_bridge_hub,
 					None,
-				),
+				)
+				.into(),
 				build_xcm_send_authorize_upgrade_call::<Kusama, CoretimeKusama>(
 					Kusama::child_location_of(CoretimeKusama::para_id()),
 					&code_hash_coretime,
 					None,
-				),
+				)
+				.into(),
 				build_xcm_send_authorize_upgrade_call::<Kusama, PeopleKusama>(
 					Kusama::child_location_of(PeopleKusama::para_id()),
 					&code_hash_people,
 					None,
-				),
+				)
+				.into(),
 			],
 		});
 

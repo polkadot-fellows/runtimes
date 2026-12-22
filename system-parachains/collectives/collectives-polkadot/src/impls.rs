@@ -15,7 +15,10 @@
 
 use super::*;
 use core::{cmp::Ordering, marker::PhantomData};
-use frame_support::{dispatch::DispatchResultWithPostInfo, traits::PrivilegeCmp};
+use frame_support::{
+	dispatch::{CachedCall, DispatchResultWithPostInfo},
+	traits::PrivilegeCmp,
+};
 use pallet_alliance::{ProposalIndex, ProposalProvider};
 use sp_runtime::DispatchError;
 
@@ -38,7 +41,7 @@ where
 	fn propose_proposal(
 		who: AccountIdOf<T>,
 		threshold: u32,
-		proposal: Box<ProposalOf<T, I>>,
+		proposal: Box<CachedCall<ProposalOf<T, I>>>,
 		length_bound: u32,
 	) -> Result<(u32, u32), DispatchError> {
 		pallet_collective::Pallet::<T, I>::do_propose_proposed(

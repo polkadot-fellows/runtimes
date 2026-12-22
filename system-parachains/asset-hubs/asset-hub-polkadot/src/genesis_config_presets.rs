@@ -66,6 +66,10 @@ fn asset_hub_polkadot_genesis(
 		.push((Dap::buffer_account(), ASSET_HUB_POLKADOT_ED + staking::RewardBase::get() * 1_000));
 	// The staging account only receives, so ED is enough for it to exist.
 	balances.push((Dap::staging_account(), ASSET_HUB_POLKADOT_ED));
+	balances.push((
+		crate::PolkadotXcm::trap_account().expect("the trap location converts to an account"),
+		ASSET_HUB_POLKADOT_ED,
+	));
 
 	build_struct_json_patch!(RuntimeGenesisConfig {
 		balances: BalancesConfig { balances, dev_accounts: None },

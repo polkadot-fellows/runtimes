@@ -34,6 +34,11 @@ pub fn genesis() -> Storage {
 				.map(|k| (k, ED * 4096))
 				// Only the ED, as on chain: endowing it would forward on the first idle block.
 				.chain([(coretime_polkadot_runtime::AccumulateForward::accumulation_account(), ED)])
+				.chain([(
+					coretime_polkadot_runtime::PolkadotXcm::trap_account()
+						.expect("the trap location converts to an account"),
+					ED,
+				)])
 				.collect(),
 			dev_accounts: None,
 		},
