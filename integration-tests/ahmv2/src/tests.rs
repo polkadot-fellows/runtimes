@@ -40,18 +40,19 @@ use cumulus_pallet_parachain_system::MaxDmpMessageLenOf;
 use cumulus_primitives_core::UpwardMessage;
 use frame_support::{
 	assert_ok,
-	traits::{fungible::Mutate, Get, OnInitialize},
+	traits::{fungible::Mutate, Get},
 };
 use network::constants::{system_parachain, time::MINUTES};
 use pallet_message_queue::Event::{Processed, ProcessingFailed};
 use pallet_rc2_migrator::{
-	test_utils::open_downward_queue, BlockLimits, MigratedBalances, MigrationStage as RcStage,
-	RcMigratedBalance, RcMigrationStage,
+	ah_claimer,
+	test_utils::{open_downward_queue, run_asset_trap_stage},
+	AssetTraps, BlockLimits, MigratedBalances, MigrationStage as RcStage, RcMigratedBalance,
 };
 use sp_io::TestExternalities;
 use sp_runtime::AccountId32;
 use xcm::{latest::prelude::*, VersionedAssets, VersionedXcm};
-use xcm_executor::{traits::ConvertLocation, XcmExecutor};
+use xcm_executor::XcmExecutor;
 
 /// An XCM program that executes `call` on the destination with the sender's sovereign-account
 /// origin. Both the RC and the system parachains grant each other unpaid execution, so no fee
@@ -365,44 +366,13 @@ fn ump_outcome(para: u32) -> Option<bool> {
 	None
 }
 
-/// A payout to a location Asset Hub cannot resolve to an account fails the message it is in, with
-/// every other payout in it. So Asset Hub must have an account for every kind of beneficiary the
-/// relay chain pays a legacy asset trap to.
-#[test]
-fn asset_hub_has_an_account_for_every_beneficiary_the_relay_chain_pays() {
-	// On a network of its own, which Asset Hub's account conversion would not take as it is.
-	let account =
-		Junction::AccountId32 { network: Some(NetworkId::Ethereum { chain_id: 1 }), id: [1; 32] };
-	let para = Parachain(3999);
-	TestExternalities::default().execute_with(|| {
-		for claimer in [
-			Location::new(0, [account]),
-			Location::new(0, [Parachain(AssetHubPara::PARA_ID), account]),
-			Location::new(0, [para]),
-			Location::new(0, [para, PalletInstance(50)]),
-			Location::new(0, [para, account]),
-			Location::new(0, [para, AccountKey20 { network: None, key: [2; 20] }]),
-			Location::new(0, [para, Plurality { id: BodyId::Index(3), part: BodyPart::Voice }]),
-			Location::new(0, [para, Plurality { id: BodyId::Treasury, part: BodyPart::Voice }]),
-		] {
-			let beneficiary = pallet_rc2_migrator::ah_beneficiary(&claimer, AssetHubPara::PARA_ID)
-				.unwrap_or_else(|| panic!("the relay chain pays {claimer:?}"));
-			assert!(
-				network::ah::xcm_config::LocationToAccountId::convert_location(&beneficiary)
-					.is_some(),
-				"Asset Hub has no account for {beneficiary:?}"
-			);
-		}
-	});
-}
-
-/// A held asset trap of the relay chain becomes one of Asset Hub's. The message the relay chain
-/// sends for it has Asset Hub's own `pallet-xcm` trap the amount for the same claimer, whether or
-/// not Asset Hub has an account for that claimer, and an account claims its own there.
+/// An asset trap of the relay chain becomes one of Asset Hub's. The message the relay chain sends
+/// for it has Asset Hub's own `pallet-xcm` trap the amount for the same claimer, whether or not
+/// Asset Hub has an account for that claimer, and an account claims its own there.
 ///
 /// Runs on fresh state of both chains, with no snapshot.
 #[test]
-fn a_held_trap_moves_from_the_relay_chain_to_asset_hub_for_its_claimer() {
+fn an_asset_trap_moves_from_the_relay_chain_to_asset_hub_for_its_claimer() {
 	type Rc = network::relay::Runtime;
 	type Ah = network::ah::Runtime;
 	let units = network::constants::currency::UNITS;
@@ -413,32 +383,41 @@ fn a_held_trap_moves_from_the_relay_chain_to_asset_hub_for_its_claimer() {
 		Junction::AccountId32 { network: Some(this_network), id: alice.clone().into() }.into();
 	// A location Asset Hub derives no account for.
 	let inside_a_para = [Parachain(3999), PalletInstance(50), GeneralIndex(7)];
+	// A legacy trap the runtime lists.
+	let listed = <Rc as pallet_rc2_migrator::Config>::LegacyAssetTraps::get()
+		.into_iter()
+		.next()
+		.expect("the runtime lists legacy traps");
+	let listed_claimer = ah_claimer(&listed.claimer, AssetHubPara::PARA_ID)
+		.expect("a listed claimer has a name on Asset Hub");
 
-	// GIVEN the relay chain's `pallet-xcm` holds a trap for an account, and one for a location
-	// inside a parachain.
+	// GIVEN the relay chain's `pallet-xcm` holds that legacy trap, a held trap for an account,
+	// and a held trap for a location inside a parachain.
 	let messages = TestExternalities::default().execute_with(|| {
 		assert_ok!(pallet_xcm::Pallet::<Rc>::force_default_xcm_version(
 			network::relay::RuntimeOrigin::root(),
 			Some(XCM_VERSION),
 		));
 		open_downward_queue::<Rc>(AssetHubPara::PARA_ID);
+		AssetTraps::insert(listed.hash().expect("a listed trap has a key"), 1);
 		asset_traps::make_held_traps(&[
 			(account.clone(), 3 * units),
 			(Location::new(0, inside_a_para), units),
 		]);
 
-		// WHEN the asset trap stage runs, past the legacy traps the runtime lists.
+		// WHEN the asset trap stage runs to its end.
 		RcMigratedBalance::<Rc>::put(MigratedBalances {
 			kept: pallet_balances::TotalIssuance::<Rc>::get(),
 			..Default::default()
 		});
-		RcMigrationStage::<Rc>::put(RcStage::PayAssetTraps { next: u32::MAX });
-		pallet_rc2_migrator::Pallet::<Rc>::on_initialize(1);
+		run_asset_trap_stage::<Rc>();
 		assert_eq!(rc_stage(), RcStage::Sweep);
+		assert_eq!(AssetTraps::iter().count(), 0);
 		assert_eq!(pallet_xcm::HeldAssetTraps::<Rc>::iter().count(), 0);
 		take_dmp(AssetHubPara::PARA_ID.into())
 	});
-	assert_eq!(messages.len(), 2, "one message per held trap");
+	assert_eq!(messages.len(), 3, "one message per trap");
+	let moved = listed.amount + 4 * units;
 
 	TestExternalities::default().execute_with(|| {
 		// GIVEN Asset Hub's trap account, set up the way the `pallet-xcm` migration does, and its
@@ -447,7 +426,7 @@ fn a_held_trap_moves_from_the_relay_chain_to_asset_hub_for_its_claimer() {
 		let ed = <Ah as pallet_balances::Config>::ExistentialDeposit::get();
 		assert_ok!(pallet_balances::Pallet::<Ah>::mint_into(&trap_account, ed));
 		let checking = pallet_xcm::Pallet::<Ah>::check_account();
-		assert_ok!(pallet_balances::Pallet::<Ah>::mint_into(&checking, ed + 4 * units));
+		assert_ok!(pallet_balances::Pallet::<Ah>::mint_into(&checking, ed + moved));
 		let balance = |who: &AccountId32| frame_system::Account::<Ah>::get(who).data.free;
 		let held = |claimer: &Location| {
 			pallet_xcm::Pallet::<Ah>::held_asset_trap(claimer, &AssetId(Location::parent()))
@@ -467,10 +446,11 @@ fn a_held_trap_moves_from_the_relay_chain_to_asset_hub_for_its_claimer() {
 			assert_ok!(outcome.ensure_complete());
 		}
 
-		// THEN its `pallet-xcm` holds both in its trap account, each on record for its claimer as
-		// Asset Hub names it.
-		assert_eq!(balance(&trap_account), ed + 4 * units);
+		// THEN its `pallet-xcm` holds all three in its trap account, each on record for its
+		// claimer as Asset Hub names it.
+		assert_eq!(balance(&trap_account), ed + moved);
 		assert_eq!(balance(&checking), ed);
+		assert_eq!(held(&listed_claimer), listed.amount);
 		assert_eq!(held(&account), 3 * units);
 		assert_eq!(held(&Location::new(1, inside_a_para)), units);
 
@@ -482,12 +462,12 @@ fn a_held_trap_moves_from_the_relay_chain_to_asset_hub_for_its_claimer() {
 		));
 		assert_eq!(balance(&alice), 3 * units);
 		assert_eq!(held(&account), 0);
-		assert_eq!(balance(&trap_account), ed + units);
+		assert_eq!(balance(&trap_account), ed + moved - 3 * units);
 	});
 }
 
-/// The relay chain pays to a fallback any asset trap worth less than Asset Hub's existential
-/// deposit, so its copy of that deposit must be Asset Hub's.
+/// Sweep Dust sends an account's dust to its owner on Asset Hub only if it is worth at least Asset
+/// Hub's existential deposit, so the relay chain's copy of that deposit must be Asset Hub's.
 #[test]
 fn the_relay_chain_knows_asset_hubs_existential_deposit() {
 	assert_eq!(

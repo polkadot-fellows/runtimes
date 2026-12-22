@@ -53,8 +53,11 @@ pub fn every_call<Call: TypeInfo + Decode>() -> (Vec<(CallName, Call)>, Vec<Call
 
 /// Let the relay chain queue downward messages for `para`: give messages a size limit, and make
 /// the parachain one it can reach.
+///
+/// The fewer bytes a message may have, the more messages a queue takes. The limit here leaves
+/// room for the thousands a test queues without a parachain to take them.
 pub fn open_downward_queue<T: Config>(para: u32) {
-	configuration::ActiveConfig::<T>::mutate(|config| config.max_downward_message_size = 51_200);
+	configuration::ActiveConfig::<T>::mutate(|config| config.max_downward_message_size = 4_096);
 	dmp::Pallet::<T>::make_parachain_reachable(para);
 }
 
@@ -72,11 +75,11 @@ pub fn downward_messages<T: Config>(para: u32) -> Vec<Vec<Instruction<()>>> {
 
 /// Run the asset trap stage from its start until the machine leaves it.
 pub fn run_asset_trap_stage<T: Config>() {
-	RcMigrationStage::<T>::put(MigrationStage::PayAssetTraps { next: 0 });
+	RcMigrationStage::<T>::put(MigrationStage::MoveAssetTraps { next: 0 });
 	let mut block = 0u32;
-	while let MigrationStage::PayAssetTraps { .. } = RcMigrationStage::<T>::get() {
+	while let MigrationStage::MoveAssetTraps { .. } = RcMigrationStage::<T>::get() {
 		block += 1;
-		assert!(block < 100, "the asset trap stage does not end");
+		assert!(block < 1_000, "the asset trap stage does not end");
 		<Pallet<T> as Hooks<BlockNumberFor<T>>>::on_initialize(block.into());
 	}
 }

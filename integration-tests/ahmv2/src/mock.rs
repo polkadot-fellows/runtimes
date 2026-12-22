@@ -545,13 +545,16 @@ pub fn walk_migration(
 		let accounts = frame_system::Account::<RelayRuntime>::iter_keys().count();
 		let proxies = pallet_proxy::Proxies::<RelayRuntime>::iter_keys().count();
 		let announcements = pallet_proxy::Announcements::<RelayRuntime>::iter_keys().count();
-		// The asset trap payout walks the legacy traps the runtime lists, then the held traps.
+		// The asset trap stage walks the legacy traps the runtime lists, then the held traps. Each
+		// trap it moves takes a message.
 		let asset_traps = <RelayRuntime as pallet_rc2_migrator::Config>::LegacyAssetTraps::get()
 			.len() + pallet_rc2_migrator::HeldAssetTraps::iter_keys().count();
-		let per_block =
-			pallet_rc2_migrator::Limits::<RelayRuntime>::get().items_per_block() as usize;
+		let limits = pallet_rc2_migrator::Limits::<RelayRuntime>::get();
+		let per_block = limits.items_per_block() as usize;
 		// Allow for partial batches, stage transitions, and the fixed-cost stages.
-		(2 * accounts + 2 * proxies + announcements + asset_traps).div_ceil(per_block) + 30
+		(2 * accounts + 2 * proxies + announcements).div_ceil(per_block) +
+			asset_traps.div_ceil(limits.xcm_per_block as usize) +
+			30
 	});
 	let mut blocks = 0;
 	let cool_off_end = loop {

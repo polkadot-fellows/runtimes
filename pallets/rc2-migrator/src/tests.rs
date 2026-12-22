@@ -64,7 +64,7 @@ fn data_stages() -> Vec<Stage> {
 		Stage::HrmpInit,
 		Stage::HrmpOngoing { last_key: None },
 		Stage::HrmpDone,
-		Stage::PayAssetTraps { next: 0 },
+		Stage::MoveAssetTraps { next: 0 },
 		Stage::Sweep,
 		Stage::SweepDust { last_key: None },
 		Stage::TiCorrection,
@@ -1059,7 +1059,7 @@ fn the_stage_predicates_say_what_their_consumers_need() {
 			Stage::HrmpInit |
 			Stage::HrmpOngoing { .. } |
 			Stage::HrmpDone |
-			Stage::PayAssetTraps { .. } |
+			Stage::MoveAssetTraps { .. } |
 			Stage::Sweep |
 			Stage::SweepDust { .. } |
 			Stage::TiCorrection |
@@ -1087,7 +1087,7 @@ fn the_stage_predicates_say_what_their_consumers_need() {
 		Stage::HrmpInit,
 		Stage::HrmpOngoing { last_key: None },
 		Stage::HrmpDone,
-		Stage::PayAssetTraps { next: 0 },
+		Stage::MoveAssetTraps { next: 0 },
 		Stage::Sweep,
 		Stage::SweepDust { last_key: None },
 		Stage::TiCorrection,
@@ -1135,7 +1135,7 @@ fn each_stage_allows_only_its_own_call_set() {
 				Stage::HrmpInit |
 				Stage::HrmpOngoing { .. } |
 				Stage::HrmpDone |
-				Stage::PayAssetTraps { .. } |
+				Stage::MoveAssetTraps { .. } |
 				Stage::Sweep |
 				Stage::SweepDust { .. } |
 				Stage::TiCorrection |
@@ -1309,18 +1309,18 @@ fn the_manager_pays_no_fee_whether_its_call_succeeds_or_fails() {
 	});
 }
 
-/// The legacy asset trap payouts so far, oldest first: the trap, how many times it was made, who
-/// is paid, and how much.
-fn paid_events() -> Vec<(AssetTrap, u32, Location, u128)> {
+/// The legacy asset traps moved to Asset Hub so far, oldest first: the trap, how many times it
+/// was made, the claimer as Asset Hub names it, and how much.
+fn moved_events() -> Vec<(AssetTrap, u32, Location, u128)> {
 	System::events()
 		.into_iter()
 		.filter_map(|record| match record.event {
-			RuntimeEvent::Rc2Migrator(Event::AssetTrapPaid {
+			RuntimeEvent::Rc2Migrator(Event::AssetTrapMoved {
 				trap,
 				count,
-				beneficiary,
+				ah_claimer,
 				amount,
-			}) => Some((trap, count, beneficiary, amount)),
+			}) => Some((trap, count, ah_claimer, amount)),
 			_ => None,
 		})
 		.collect()
@@ -1423,11 +1423,11 @@ fn ah_deposits() -> Vec<(Location, u128)> {
 }
 
 /// List each of `traps` in the runtime and make it `count` times in `pallet-xcm`, then put the
-/// machine at the payout, with the ledger the accounts stage seeds. Returns the keys `pallet-xcm`
-/// keeps the traps under.
+/// machine at the asset trap stage, with the ledger the accounts stage seeds. Returns the keys
+/// `pallet-xcm` keeps the traps under.
 ///
 /// A test makes its held traps before this, so that the ledger counts what the trap account holds.
-fn at_payout(traps: &[(AssetTrap, u32)]) -> Vec<H256> {
+fn at_asset_traps(traps: &[(AssetTrap, u32)]) -> Vec<H256> {
 	fund(&ADMIN, 1_000);
 	let keys = traps
 		.iter()
@@ -1440,7 +1440,7 @@ fn at_payout(traps: &[(AssetTrap, u32)]) -> Vec<H256> {
 		kept: total_issuance(),
 		..Default::default()
 	});
-	set_stage(Stage::PayAssetTraps { next: 0 });
+	set_stage(Stage::MoveAssetTraps { next: 0 });
 	keys
 }
 
@@ -1450,25 +1450,25 @@ fn trap_account_balance() -> u128 {
 }
 
 #[test]
-fn only_the_listed_traps_pallet_xcm_still_holds_are_paid() {
+fn only_the_listed_traps_pallet_xcm_still_holds_are_moved() {
 	new_test_ext().execute_with(|| {
 		// GIVEN a listed trap, a listed trap that was claimed since the list was made, and a trap
 		// the runtime does not list.
 		let held = native_trap(Parachain(2000), 10);
 		let claimed = native_trap(Parachain(2001), 10);
 		let unlisted = native_trap(Parachain(2002), 10);
-		at_payout(&[(held.clone(), 1)]);
+		at_asset_traps(&[(held.clone(), 1)]);
 		list_trap(&claimed);
 		let unlisted_key = make_trap(&unlisted, 1);
 
-		// WHEN the payout runs.
+		// WHEN the stage runs, with nobody handing anything over.
 		run_blocks(1);
 
-		// THEN only the first is paid. The unlisted trap stays in `pallet-xcm`, and the machine
+		// THEN only the first moves. The unlisted trap stays in `pallet-xcm`, and the machine
 		// moves on all the same.
 		let claimer = Location::new(1, [Parachain(2000)]);
-		assert_eq!(paid_events(), vec![(held, 1, claimer.clone(), 10)]);
-		assert_eq!(ah_deposits(), vec![(claimer, 10)]);
+		assert_eq!(moved_events(), vec![(held, 1, claimer.clone(), 10)]);
+		assert_eq!(ah_traps(), vec![(claimer, 10)]);
 		assert_eq!(AssetTraps::iter().collect::<Vec<_>>(), vec![(unlisted_key, 1)]);
 		assert_stage(Stage::Sweep);
 	});
@@ -1480,22 +1480,22 @@ fn a_trap_is_found_only_with_the_assets_in_the_version_they_were_trapped_in() {
 		// GIVEN assets trapped while XCM v4 was current, listed in the current version.
 		let current = native_trap(Parachain(2000), 10);
 		let v4 = AssetTrap { version: 4, ..current.clone() };
-		at_payout(&[]);
+		at_asset_traps(&[]);
 		let key = make_trap(&v4, 1);
 		list_trap(&current);
 
-		// WHEN the payout runs. THEN no trap matches, and nothing is paid.
+		// WHEN the stage runs. THEN no trap matches, and nothing moves.
 		run_blocks(1);
 		assert_eq!(AssetTraps::get(key), 1);
-		assert!(paid_events().is_empty());
+		assert!(moved_events().is_empty());
 		assert_stage(Stage::Sweep);
 
-		// WHEN they are listed in v4, as `pallet-xcm` reported them. THEN the trap is paid.
+		// WHEN they are listed in v4, as `pallet-xcm` reported them. THEN the trap moves.
 		list_trap(&v4);
-		set_stage(Stage::PayAssetTraps { next: 0 });
+		set_stage(Stage::MoveAssetTraps { next: 0 });
 		run_blocks(1);
 		assert_eq!(AssetTraps::get(key), 0);
-		assert_eq!(paid_events(), vec![(v4, 1, Location::new(1, [Parachain(2000)]), 10)]);
+		assert_eq!(moved_events(), vec![(v4, 1, Location::new(1, [Parachain(2000)]), 10)]);
 	});
 }
 
@@ -1520,207 +1520,83 @@ fn a_trap_has_a_key_only_in_a_version_that_can_be_written() {
 }
 
 #[test]
-fn a_claimer_asset_hub_has_no_account_for_has_no_beneficiary_there() {
-	let account = AccountId32 { network: None, id: [1; 32] };
-	for claimer in [
-		// This chain itself, a body of this chain, and a location above it.
-		Location::here(),
-		Location::new(0, [Plurality { id: BodyId::Technical, part: BodyPart::Voice }]),
-		Location::new(1, [Parachain(2000)]),
-		// What Asset Hub derives no account for: a location deeper than one step inside a
-		// parachain, a step of a kind it does not describe, and anything but an account inside
-		// Asset Hub itself.
-		Location::new(0, [Parachain(2000), PalletInstance(50), GeneralIndex(7)]),
-		Location::new(0, [Parachain(2000), account, account]),
-		Location::new(0, [Parachain(2000), GeneralIndex(7)]),
-		Location::new(0, [Parachain(AH_PARA_ID), PalletInstance(50)]),
-		Location::new(0, [Parachain(AH_PARA_ID), account, account]),
-		// An account here cannot have anything inside it.
-		Location::new(0, [account, account]),
-	] {
-		assert_eq!(crate::ah_beneficiary(&claimer, AH_PARA_ID), None, "{claimer:?}");
-	}
-}
-
-#[test]
-fn parachain_claimers_are_relative_to_the_payout_chain() {
-	let beneficiary = |claimer: Location| crate::ah_beneficiary(&claimer, AH_PARA_ID);
-
-	// A sibling parachain, and what Asset Hub derives an account for inside one, go through the
-	// relay.
-	let on_another_network = AccountId32 { network: Some(NetworkId::Kusama), id: [1; 32] };
-	for inside in [
-		PalletInstance(50),
-		on_another_network,
-		AccountKey20 { network: None, key: [2; 20] },
-		Plurality { id: BodyId::Index(3), part: BodyPart::Voice },
-	] {
-		assert_eq!(
-			beneficiary(Location::new(0, [Parachain(2000), inside])),
-			Some(Location::new(1, [Parachain(2000), inside]))
-		);
-	}
-	assert_eq!(beneficiary(Parachain(2000).into()), Some(Location::new(1, [Parachain(2000)])));
-
-	// Asset Hub itself is `Here`, and an account on it is that account, whatever network the
-	// claimer names.
-	assert_eq!(beneficiary(Parachain(AH_PARA_ID).into()), Some(Location::here()));
-	let local = AccountId32 { network: None, id: [1; 32] };
-	for claimer in [
-		Location::new(0, [Parachain(AH_PARA_ID), on_another_network]),
-		Location::new(0, [on_another_network]),
-	] {
-		assert_eq!(beneficiary(claimer), Some(Location::new(0, [local])));
-	}
-}
-
-#[test]
-fn dust_and_asset_hubs_own_traps_go_to_the_dust_beneficiary() {
+fn the_listed_traps_move_to_asset_hubs_asset_traps() {
 	new_test_ext().execute_with(|| {
-		// GIVEN two traps worth less than Asset Hub's existential deposit, one of them made
-		// twice, one that reaches the deposit only because it was made twice, and one worth
-		// exactly the deposit.
-		let small = native_trap(Parachain(2000), AH_ED - 1);
-		let small_twice = native_trap(Parachain(2001), 2);
-		let reaches = native_trap(Parachain(2002), AH_ED - 1);
-		let exact = native_trap(Parachain(2003), AH_ED);
-		let asset_hub = native_trap(Parachain(AH_PARA_ID), AH_ED + 1);
-		at_payout(&[
-			(small.clone(), 1),
-			(small_twice.clone(), 2),
-			(reaches.clone(), 2),
-			(exact, 1),
-			(asset_hub.clone(), 3),
-		]);
-
-		// WHEN the payout runs.
-		run_blocks(1);
-
-		// THEN the two payable sibling traps go to their claimers. Asset Hub's own trap and
-		// both dust payouts share one deposit to the configured beneficiary.
-		let dust = Location::new(0, [AccountId32 { network: None, id: DUST_BENEFICIARY.into() }]);
-		let mut claimers = vec![
-			(Location::new(1, [Parachain(2002)]), 2 * (AH_ED - 1)),
-			(Location::new(1, [Parachain(2003)]), AH_ED),
-		];
-		claimers.sort_by_key(|deposit| deposit.encode());
-		assert_eq!(sent().len(), 2);
-		let (_, Xcm(last)) = sent().last().cloned().unwrap();
-		assert_eq!(last.len(), 3, "the fallback account receives one deposit in its own message");
-		let asset_hub_amount = 3 * (AH_ED + 1);
-		let fallback_total = (AH_ED - 1) + 4 + asset_hub_amount;
-		let mut expected = claimers;
-		expected.push((dust.clone(), fallback_total));
-		expected.sort_by_key(|deposit| deposit.encode());
-		assert_eq!(ah_deposits(), expected);
-		assert!(paid_events().contains(&(small, 1, dust.clone(), AH_ED - 1)));
-		assert!(paid_events().contains(&(small_twice, 2, dust.clone(), 4)));
-		assert!(paid_events().contains(&(asset_hub, 3, dust, asset_hub_amount)));
-
-		// THEN the dust is booked like any other payout.
-		assert_eq!(
-			RcMigratedBalance::<Test>::get().ah_asset_traps,
-			fallback_total + 2 * (AH_ED - 1) + AH_ED
-		);
-		assert_stage(Stage::Sweep);
-	});
-}
-
-#[test]
-fn the_listed_traps_are_paid_to_their_claimers_on_asset_hub() {
-	new_test_ext().execute_with(|| {
-		// GIVEN traps for several claimers, one of them trapped three times.
-		let relay_account =
-			native_trap(AccountId32 { network: Some(NetworkId::Polkadot), id: ALICE.into() }, 10);
-		let charlie = AccountId32 { network: None, id: CHARLIE.into() };
-		let ah_account = native_trap(Location::new(0, [Parachain(AH_PARA_ID), charlie]), 11);
+		// GIVEN traps for several claimers, one of them trapped three times, one of Asset Hub
+		// itself, and one worth less than Asset Hub's existential deposit.
+		let alice = AccountId32 { network: Some(NetworkId::Polkadot), id: ALICE.into() };
+		let bob = AccountId32 { network: None, id: BOB.into() };
+		let relay_account = native_trap(alice, 10);
 		let para = native_trap(Parachain(2000), 6);
-		let para_account = native_trap(
-			Location::new(0, [Parachain(2001), AccountId32 { network: None, id: BOB.into() }]),
-			7,
-		);
-		let para_key = native_trap(
-			Location::new(0, [Parachain(2002), AccountKey20 { network: None, key: [9; 20] }]),
-			8,
-		);
-		let para_body = native_trap(
-			Location::new(
-				0,
-				[Parachain(2003), Plurality { id: BodyId::Index(3), part: BodyPart::Voice }],
-			),
-			9,
-		);
-		at_payout(&[
+		let para_account = native_trap(Location::new(0, [Parachain(2001), bob]), 7);
+		let asset_hub = native_trap(Parachain(AH_PARA_ID), 8);
+		let small = native_trap(Parachain(2002), AH_ED - 1);
+		at_asset_traps(&[
 			(relay_account.clone(), 1),
-			(ah_account, 1),
 			(para.clone(), 3),
 			(para_account, 1),
-			(para_key, 1),
-			(para_body, 1),
+			(asset_hub, 1),
+			(small, 1),
 		]);
 		let issuance = total_issuance();
 
-		// WHEN the payout runs.
+		// WHEN the stage runs.
 		run_blocks(1);
 
-		// THEN one message pays each claimer what its trap held times how many times it was
-		// trapped: a relay account as the same account, the rest as Asset Hub sees them.
-		let alice = Location::new(0, [AccountId32 { network: None, id: ALICE.into() }]);
+		// THEN Asset Hub is sent one message per trap, to trap what it held times how many times
+		// it was made, for the claimer as Asset Hub names it. Nothing is deposited into any
+		// account.
 		let mut expected = vec![
-			(alice.clone(), 10),
-			(Location::new(0, [charlie]), 11),
+			(Location::new(0, [alice]), 10),
 			(Location::new(1, [Parachain(2000)]), 18),
-			(Location::new(1, [Parachain(2001), AccountId32 { network: None, id: BOB.into() }]), 7),
-			(Location::new(1, [Parachain(2002), AccountKey20 { network: None, key: [9; 20] }]), 8),
-			(
-				Location::new(
-					1,
-					[Parachain(2003), Plurality { id: BodyId::Index(3), part: BodyPart::Voice }],
-				),
-				9,
-			),
+			(Location::new(1, [Parachain(2001), bob]), 7),
+			(Location::here(), 8),
+			(Location::new(1, [Parachain(2002)]), AH_ED - 1),
 		];
-		expected.sort_by_key(|deposit| deposit.encode());
-		assert_eq!(sent().len(), 1);
-		assert_eq!(ah_deposits(), expected);
-		assert!(paid_events().contains(&(relay_account, 1, alice, 10)));
-		assert!(paid_events().contains(&(para, 3, Location::new(1, [Parachain(2000)]), 18)));
-		assert_eq!(paid_events().len(), expected.len());
+		expected.sort_by_key(|trap| trap.encode());
+		assert_eq!(sent().len(), 5);
+		assert_eq!(ah_traps(), expected);
+		assert!(ah_deposits().is_empty());
+		assert!(moved_events().contains(&(relay_account, 1, alice.into(), 10)));
+		assert!(moved_events().contains(&(para, 3, Location::new(1, [Parachain(2000)]), 18)));
+		assert_eq!(moved_events().len(), expected.len());
 
-		// THEN `pallet-xcm` holds no trap, the machine moves on, and the ledger books the payout
+		// THEN `pallet-xcm` holds no trap, the machine moves on, and the ledger books what moved
 		// without taking it from what is kept, since nothing was burned here.
+		let moved = 10 + 18 + 7 + 8 + AH_ED - 1;
 		assert_eq!(AssetTraps::iter().count(), 0);
 		assert_stage(Stage::Sweep);
 		assert_eq!(
 			RcMigratedBalance::<Test>::get(),
-			MigratedBalances { kept: 1_000, ah_asset_traps: 63, ..Default::default() }
+			MigratedBalances { kept: 1_000, ah_asset_traps: moved, ..Default::default() }
 		);
 		assert_eq!(total_issuance(), issuance);
 	});
 }
 
 #[test]
-fn the_payout_takes_as_many_messages_and_blocks_as_the_limits_need() {
+fn the_legacy_traps_take_a_message_each_and_as_many_blocks_as_the_limits_need() {
 	new_test_ext().execute_with(|| {
-		// GIVEN five traps, two to a message and two messages to a block.
+		// GIVEN five traps and two messages to a block.
 		let traps: Vec<_> = (0..5).map(|i| (native_trap(Parachain(2000 + i), 10), 1)).collect();
-		at_payout(&traps);
+		at_asset_traps(&traps);
 		assert_ok!(Rc2Migrator::set_limits(
 			RuntimeOrigin::root(),
 			BlockLimits { items_per_xcm: 2, xcm_per_block: 2 }
 		));
 
-		// WHEN the first block runs. THEN it pays four in two messages and the stage holds, at
-		// the fifth.
+		// WHEN the first two blocks run. THEN each moves two traps and the stage holds, at the
+		// next one.
 		run_blocks(1);
 		assert_eq!(sent().len(), 2);
-		assert_eq!(ah_deposits().len(), 4);
-		assert_stage(Stage::PayAssetTraps { next: 4 });
-
-		// WHEN the next block runs. THEN it pays the last one and the machine moves on.
+		assert_stage(Stage::MoveAssetTraps { next: 2 });
 		run_blocks(1);
-		assert_eq!(sent().len(), 3);
-		assert_eq!(ah_deposits().len(), 5);
+		assert_eq!(sent().len(), 4);
+		assert_stage(Stage::MoveAssetTraps { next: 4 });
+
+		// WHEN the next block runs. THEN it moves the last one and the machine moves on.
+		run_blocks(1);
+		assert_eq!(ah_traps().len(), 5);
 		assert_stage(Stage::Sweep);
 		assert_eq!(RcMigratedBalance::<Test>::get().ah_asset_traps, 50);
 	});
@@ -1741,7 +1617,7 @@ fn the_held_traps_move_to_asset_hubs_asset_traps() {
 		make_held_trap(Parachain(2000), 12);
 		make_held_trap(Location::new(0, [Parachain(2001), bob]), 7);
 		assert_eq!(trap_account_balance(), ED + 46);
-		at_payout(&[]);
+		at_asset_traps(&[]);
 		let issuance = total_issuance();
 
 		// WHEN the stage runs, with nobody handing anything over.
@@ -1795,7 +1671,7 @@ fn a_held_trap_moves_whatever_its_claimer_and_amount() {
 		make_held_trap(Location::here(), 30);
 		make_held_trap(body, 40);
 		make_held_trap(Location::new(0, deep), 50);
-		at_payout(&[]);
+		at_asset_traps(&[]);
 
 		// WHEN the stage runs.
 		run_blocks(1);
@@ -1869,7 +1745,7 @@ fn a_held_trap_the_trap_account_does_not_hold_is_removed_without_moving() {
 		let (other_token, _) = held_trap_key(Parachain(2002));
 		let parent = VersionedAssetId::from(AssetId(Location::parent()));
 		HeldAssetTraps::insert(&other_token, &parent, 5);
-		at_payout(&[]);
+		at_asset_traps(&[]);
 		let issuance = total_issuance();
 
 		// WHEN the stage runs.
@@ -1892,40 +1768,37 @@ fn a_held_trap_the_trap_account_does_not_hold_is_removed_without_moving() {
 }
 
 #[test]
-fn the_held_traps_move_once_the_legacy_traps_are_paid() {
+fn the_held_traps_move_once_the_legacy_traps_have() {
 	new_test_ext().execute_with(|| {
-		// GIVEN three legacy traps and three held traps, with two payouts to a message and two
-		// messages to a block.
+		// GIVEN three legacy traps and three held traps, with two messages to a block.
 		set_up_trap_account();
 		for i in 0..3 {
 			make_held_trap(Parachain(3000 + i), 10);
 		}
 		let legacy: Vec<_> = (0..3).map(|i| (native_trap(Parachain(2000 + i), 10), 1)).collect();
-		at_payout(&legacy);
+		at_asset_traps(&legacy);
 		assert_ok!(Rc2Migrator::set_limits(
 			RuntimeOrigin::root(),
 			BlockLimits { items_per_xcm: 2, xcm_per_block: 2 }
 		));
 
-		// WHEN the first block runs. THEN it pays the legacy traps and leaves the held traps,
-		// and the stage holds past the end of the list.
-		run_blocks(1);
-		assert_eq!(sent().len(), 2);
-		assert_eq!(paid_events().len(), 3);
+		// WHEN two blocks run. THEN they move the legacy traps and leave the held traps, and the
+		// stage holds past the end of the list.
+		run_blocks(2);
+		assert_eq!(sent().len(), 3);
+		assert_eq!(moved_events().len(), 3);
 		assert_eq!(HeldAssetTraps::iter().count(), 3);
-		assert_stage(Stage::PayAssetTraps { next: 3 });
+		assert_stage(Stage::MoveAssetTraps { next: 3 });
 
-		// WHEN the next block runs. THEN it moves two held traps, a message each.
+		// WHEN the next block runs. THEN it moves two held traps.
 		run_blocks(1);
-		assert_eq!(sent().len(), 4);
+		assert_eq!(sent().len(), 5);
 		assert_eq!(held_moved_events().len(), 2);
-		assert_eq!(HeldAssetTraps::iter().count(), 1);
-		assert_stage(Stage::PayAssetTraps { next: 3 });
+		assert_stage(Stage::MoveAssetTraps { next: 3 });
 
 		// WHEN the next block runs. THEN it moves the last one and the machine moves on.
 		run_blocks(1);
-		assert_eq!(sent().len(), 5);
-		assert_eq!((ah_deposits().len(), ah_traps().len()), (3, 3));
+		assert_eq!(ah_traps().len(), 6);
 		assert_eq!(HeldAssetTraps::iter().count(), 0);
 		assert_stage(Stage::Sweep);
 		let ledger = RcMigratedBalance::<Test>::get();
@@ -1939,7 +1812,7 @@ fn a_failed_send_leaves_the_asset_traps_for_a_retry() {
 		// GIVEN a legacy trap, a held trap, and a router that refuses everything.
 		set_up_trap_account();
 		make_held_trap(Parachain(2001), 20);
-		let keys = at_payout(&[(native_trap(Parachain(2000), 10), 1)]);
+		let keys = at_asset_traps(&[(native_trap(Parachain(2000), 10), 1)]);
 		let ledger = RcMigratedBalance::<Test>::get();
 		SendFails::set(true);
 
@@ -1950,15 +1823,19 @@ fn a_failed_send_leaves_the_asset_traps_for_a_retry() {
 		assert_eq!(held_trap(Parachain(2001)), 20);
 		assert_eq!(trap_account_balance(), ED + 20);
 		assert_eq!(RcMigratedBalance::<Test>::get(), ledger);
-		assert!(paid_events().is_empty() && held_moved_events().is_empty());
-		assert_stage(Stage::PayAssetTraps { next: 0 });
+		assert!(moved_events().is_empty() && held_moved_events().is_empty());
+		assert_stage(Stage::MoveAssetTraps { next: 0 });
 
-		// WHEN the router recovers. THEN the legacy trap is paid, and the held trap moves in the
-		// block after.
+		// WHEN the router recovers. THEN the legacy trap moves, and the held trap in the block
+		// after.
 		SendFails::set(false);
 		run_blocks(2);
-		assert_eq!(ah_deposits(), vec![(Location::new(1, [Parachain(2000)]), 10)]);
-		assert_eq!(ah_traps(), vec![(Location::new(1, [Parachain(2001)]), 20)]);
+		let mut expected = vec![
+			(Location::new(1, [Parachain(2000)]), 10),
+			(Location::new(1, [Parachain(2001)]), 20),
+		];
+		expected.sort_by_key(|trap| trap.encode());
+		assert_eq!(ah_traps(), expected);
 		assert_stage(Stage::Sweep);
 	});
 }
@@ -1966,10 +1843,10 @@ fn a_failed_send_leaves_the_asset_traps_for_a_retry() {
 #[test]
 fn a_rewind_does_not_send_a_trap_twice() {
 	new_test_ext().execute_with(|| {
-		// GIVEN a legacy trap already paid and a held trap already moved.
+		// GIVEN a legacy trap and a held trap already moved.
 		set_up_trap_account();
 		make_held_trap(Parachain(2001), 20);
-		at_payout(&[(native_trap(Parachain(2000), 10), 1)]);
+		at_asset_traps(&[(native_trap(Parachain(2000), 10), 1)]);
 		run_blocks(2);
 		assert_eq!(sent().len(), 2);
 		assert_stage(Stage::Sweep);
@@ -1980,7 +1857,7 @@ fn a_rewind_does_not_send_a_trap_twice() {
 		assert_ok!(Rc2Migrator::pause_migration(RuntimeOrigin::root()));
 		assert_ok!(Rc2Migrator::force_set_stage(
 			RuntimeOrigin::root(),
-			Stage::PayAssetTraps { next: 0 }
+			Stage::MoveAssetTraps { next: 0 }
 		));
 		assert_ok!(Rc2Migrator::resume_migration(RuntimeOrigin::root()));
 		run_blocks(1);
@@ -2004,12 +1881,12 @@ fn the_trap_account_is_left_for_the_asset_traps_and_then_swept() {
 		// WHEN the data stages run up to the asset traps.
 		set_stage(Stage::AccountsInit);
 		for _ in 0..data_stage_blocks() {
-			if stage() == (Stage::PayAssetTraps { next: 0 }) {
+			if stage() == (Stage::MoveAssetTraps { next: 0 }) {
 				break;
 			}
 			run_blocks(1);
 		}
-		assert_stage(Stage::PayAssetTraps { next: 0 });
+		assert_stage(Stage::MoveAssetTraps { next: 0 });
 
 		// THEN the accounts stage moved the plain account, and left the trap account whole: its
 		// balance is not deposited into the same account on Asset Hub, with no record of who
@@ -2077,11 +1954,11 @@ fn live_xcm_v1_traps() -> Vec<(Location, u128, u32, H256)> {
 }
 
 #[test]
-fn an_xcm_v1_trap_is_paid_from_under_the_key_the_live_chain_keeps_it_under() {
+fn an_xcm_v1_trap_moves_from_under_the_key_the_live_chain_keeps_it_under() {
 	// GIVEN traps made under XCM v1 on Polkadot and Kusama, under the keys those chains keep them
 	// under, and listed in v1.
 	new_test_ext().execute_with(|| {
-		at_payout(&[]);
+		at_asset_traps(&[]);
 		let mut expected = vec![];
 		for (claimer, amount, count, key) in live_xcm_v1_traps() {
 			AssetTraps::insert(key, count);
@@ -2091,15 +1968,15 @@ fn an_xcm_v1_trap_is_paid_from_under_the_key_the_live_chain_keeps_it_under() {
 			assert_ne!(AssetTrap { version: XCM_VERSION, ..trap.clone() }.hash(), Some(key));
 			list_trap(&trap);
 			expected.push((
-				crate::ah_beneficiary(&trap.claimer, AH_PARA_ID).unwrap(),
+				crate::ah_claimer(&trap.claimer, AH_PARA_ID).unwrap(),
 				amount * u128::from(count),
 			));
 		}
 
-		// WHEN the payout runs. THEN they are paid like any other trap.
+		// WHEN the stage runs. THEN they move like any other trap.
 		run_blocks(1);
-		expected.sort_by_key(|deposit| deposit.encode());
-		assert_eq!(ah_deposits(), expected);
+		expected.sort_by_key(|trap| trap.encode());
+		assert_eq!(ah_traps(), expected);
 		assert_eq!(AssetTraps::iter().count(), 0);
 		assert_stage(Stage::Sweep);
 	});

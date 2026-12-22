@@ -68,10 +68,12 @@ async fn the_lockdown_holds_at_every_stage() {
 
 	// WHEN the migration runs from `Pending` to `MigrationDone`. THEN every probe holds at every
 	// stage it stops at.
+	// Asset Hub is not part of this test. Its messages are dropped, so that its queue on the
+	// relay chain does not fill up.
 	walk_migration(
 		&mut rc,
 		&mut ct,
-		&mut [],
+		&mut [(AssetHubPara::PARA_ID.into(), &mut |_| ())],
 		|| {
 			rc_stages.borrow_mut().insert(discriminant(&rc_stage()));
 			probe_rc_lockdown();

@@ -357,8 +357,6 @@ pub const AH_PARA_ID: u32 = 1000;
 pub const AH_ED: u128 = 5;
 /// Free balance that follows a deposit to the Coretime chain.
 pub const CT_FREE_BUFFER: u128 = 100;
-/// The account on Asset Hub that receives the asset traps worth less than `AH_ED`.
-pub const DUST_BENEFICIARY: AccountId = AccountId32::new([20; 32]);
 pub const WARM_UP: u64 = 4;
 pub const COOL_OFF: u64 = 10;
 /// The most TI Correction may burn, for tests that schedule the migration.
@@ -433,7 +431,6 @@ parameter_types! {
 	];
 	pub const SweepBeneficiary: AccountId = SWEEP_BENEFICIARY;
 	pub static MaxManagerReapRetries: u32 = 1;
-	pub const DustBeneficiary: AccountId = DUST_BENEFICIARY;
 	/// The legacy asset traps the runtime lists. None unless a test lists some.
 	pub static LegacyAssetTraps: Vec<AssetTrap> = vec![];
 	pub TrapAccount: AccountId = trap_account();
@@ -455,7 +452,6 @@ impl pallet_rc2_migrator::Config for Test {
 	type SweptAccounts = MockPots;
 	type MaxManagerReapRetries = MaxManagerReapRetries;
 	type SweepBeneficiary = SweepBeneficiary;
-	type AssetTrapDustBeneficiary = DustBeneficiary;
 	type LegacyAssetTraps = LegacyAssetTraps;
 	type AssetTrapAccount = TrapAccount;
 }

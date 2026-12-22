@@ -31,7 +31,7 @@ type Ah = network::ah::Runtime;
 /// What the Relay Chain's pots held before the migration.
 #[derive(Clone, Debug)]
 pub struct RcSweepPre {
-	/// Every pot and what Sweep takes from it: its whole balance, less what the asset trap payout
+	/// Every pot and what Sweep takes from it: its whole balance, less what the asset trap stage
 	/// burns out of the trap account first.
 	pub pots: Vec<(AccountId32, u128)>,
 	/// Where the pots' balance goes on Asset Hub.
@@ -40,8 +40,6 @@ pub struct RcSweepPre {
 	pub ah_sovereign_share: u128,
 	/// The dust Sweep Dust sends to the same beneficiary.
 	pub dust: u128,
-	/// What the asset traps pay the same beneficiary.
-	pub trapped: u128,
 }
 
 fn total<T>(who: &AccountId32) -> u128
@@ -99,19 +97,17 @@ impl RcMigrationCheck for SweepChecker {
 				assert_only_free_balance(&pot);
 				let mut amount = total::<Rc>(&pot);
 				if pot == trap_account {
-					// The held asset traps are paid out of it before Sweep runs.
+					// The held asset traps move out of it before Sweep runs.
 					amount -= super::asset_traps::held_total();
 				}
 				(pot, amount)
 			})
 			.collect();
-		let beneficiary = <Rc as pallet_rc2_migrator::Config>::SweepBeneficiary::get();
 		RcSweepPre {
 			pots,
+			beneficiary: <Rc as pallet_rc2_migrator::Config>::SweepBeneficiary::get(),
 			ah_sovereign_share: ah_sovereign_share(),
 			dust: crate::checks::dust::expected_dust().to_beneficiary,
-			trapped: super::asset_traps::payouts().accounts.get(&beneficiary).copied().unwrap_or(0),
-			beneficiary,
 		}
 	}
 
@@ -176,16 +172,16 @@ impl ParaMigrationCheck<AssetHubPara> for SweepChecker {
 		swept: &Self::RcPostPayload,
 		ah_pre: Self::PrePayload,
 	) {
-		// The beneficiary gains the pots, dust, Asset Hub's sovereign share and asset trap payouts.
-		let trapped = rc_pre.trapped;
+		// The beneficiary gains exactly the pots, the dust sent to it, and Asset Hub's sovereign's
+		// share.
 		let arrived = total::<Ah>(&rc_pre.beneficiary)
 			.checked_sub(ah_pre)
 			.expect("the beneficiary did not shrink");
 		assert_eq!(
 			arrived,
-			swept + rc_pre.dust + rc_pre.ah_sovereign_share + trapped,
-			"the beneficiary got something other than the {swept} swept, {} of dust, the {} \
-			 from Asset Hub's sovereign, and {trapped} of asset traps",
+			swept + rc_pre.dust + rc_pre.ah_sovereign_share,
+			"the beneficiary got something other than the {swept} swept, {} of dust and the {} \
+			 from Asset Hub's sovereign",
 			rc_pre.dust,
 			rc_pre.ah_sovereign_share
 		);

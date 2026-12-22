@@ -17,7 +17,7 @@
 //! the 295 keys `XcmPallet::AssetTraps` held on 2026-12-21. Each holds only the native token.
 //!
 //! `pallet-xcm` keeps only the hash of each of these traps, so this list is what lets the
-//! migrator pay them on Asset Hub without anybody handing them over. The traps `pallet-xcm` made
+//! migrator move them to Asset Hub without anybody handing them over. The traps `pallet-xcm` made
 //! since it holds trapped assets in an account need no list: it keeps their claimer and amount.
 //!
 //! Each entry is what the `AssetsTrapped` event of a trap reported: the claimer and the assets
@@ -25,8 +25,8 @@
 //! <https://github.com/paritytech/polkadot-sdk/issues/13796#issuecomment-6836158310>.
 //!
 //! TODO(ahm-v2): bring it up to date once the upgrade to polkadot-sdk stable2612 is enacted.
-//! Until then `pallet-xcm` still adds to `AssetTraps`, and a trap made after this list was is
-//! not paid. From then on it adds nothing, so the list is complete for good. The snapshot tests
+//! Until then `pallet-xcm` still adds to `AssetTraps`, and a trap made after this list was does
+//! not move. From then on it adds nothing, so the list is complete for good. The snapshot tests
 //! log the traps a snapshot holds that are missing here.
 
 use alloc::vec::Vec;
@@ -450,10 +450,10 @@ mod tests {
 		);
 	}
 
-	/// The migrator pays every listed trap `pallet-xcm` holds, with nobody handing anything
-	/// over. A listed trap it could not pay, for want of a beneficiary on Asset Hub, fails this.
+	/// The migrator moves every listed trap `pallet-xcm` holds to Asset Hub, with nobody handing
+	/// anything over.
 	#[test]
-	fn the_migrator_pays_every_listed_trap_on_its_own() {
+	fn the_migrator_moves_every_listed_trap_on_its_own() {
 		sp_io::TestExternalities::default().execute_with(|| {
 			// GIVEN a relay chain that can send to Asset Hub.
 			assert_ok!(XcmPallet::force_default_xcm_version(
@@ -476,7 +476,7 @@ mod tests {
 			assert_eq!(AssetTraps::iter().count(), 0);
 			assert_eq!(RcMigrationStage::<Runtime>::get(), MigrationStage::Sweep);
 
-			// THEN what the traps held is booked as paid, and is what Asset Hub is sent.
+			// THEN what the traps held is booked as moved, and is what Asset Hub is sent.
 			assert_eq!(RcMigratedBalance::<Runtime>::get().ah_asset_traps, owed);
 			let sent: u128 = downward_messages::<Runtime>(AhParaId::get())
 				.iter()

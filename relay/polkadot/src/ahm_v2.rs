@@ -103,7 +103,6 @@ impl pallet_rc2_migrator::Config for Runtime {
 	type SweptAccounts = SweptAccounts;
 	type MaxManagerReapRetries = ConstU32<50>;
 	type SweepBeneficiary = SweepBeneficiary;
-	type AssetTrapDustBeneficiary = SweepBeneficiary;
 	type LegacyAssetTraps = LegacyAssetTraps;
 	type AssetTrapAccount = AssetTrapAccount;
 }

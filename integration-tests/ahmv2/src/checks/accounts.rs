@@ -91,8 +91,7 @@ pub struct RcAccountsPre {
 	/// The dust Sweep Dust sends to owners on Asset Hub. Two Relay Chain accounts can share a
 	/// destination there, so some of it can land on one of the accounts above.
 	pub dust: BTreeMap<AccountId32, u128>,
-	/// What the asset traps pay each account on Asset Hub, which can be one of the accounts above
-	/// too.
+	/// What the asset traps bring each account on Asset Hub: all of it to its trap account.
 	pub asset_trap_payouts: BTreeMap<AccountId32, u128>,
 	/// The account handled by the Reap Manager stage.
 	pub manager: Option<AccountId32>,
@@ -158,7 +157,7 @@ impl RcMigrationCheck for AccountsChecker {
 			ct_destinations,
 			ah_destinations,
 			dust,
-			asset_trap_payouts: asset_traps::payouts().accounts,
+			asset_trap_payouts: asset_traps::payouts(),
 			manager,
 		}
 	}

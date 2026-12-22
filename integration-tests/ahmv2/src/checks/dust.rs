@@ -41,9 +41,6 @@ pub struct RcDustPre {
 	pub to_beneficiary: u128,
 	/// The owners on Asset Hub that the accounts stage also sends balance to.
 	pub shared: BTreeSet<AccountId32>,
-	/// What the asset traps pay each account on Asset Hub, which can be an owner too. Empty
-	/// until [`SweepDustChecker`]'s pre-check fills it.
-	pub asset_trap_payouts: BTreeMap<AccountId32, u128>,
 }
 
 /// Where Sweep Dust sends each account's dust, worked out from the Relay Chain's state before the
@@ -60,7 +57,6 @@ pub fn expected_dust() -> RcDustPre {
 		to_owners: BTreeMap::new(),
 		to_beneficiary: 0,
 		shared: BTreeSet::new(),
-		asset_trap_payouts: BTreeMap::new(),
 	};
 	let mut accounts_stage = BTreeSet::new();
 	for (who, info) in frame_system::Account::<Rc>::iter() {
@@ -104,7 +100,7 @@ impl RcMigrationCheck for SweepDustChecker {
 	type RcPostPayload = ();
 
 	fn pre_check() -> Self::RcPrePayload {
-		RcDustPre { asset_trap_payouts: super::asset_traps::payouts().accounts, ..expected_dust() }
+		expected_dust()
 	}
 
 	fn post_check(rc_pre: &Self::RcPrePayload) -> Self::RcPostPayload {
@@ -173,18 +169,16 @@ impl ParaMigrationCheck<AssetHubPara> for SweepDustChecker {
 
 	fn post_check(rc_pre: &Self::RcPrePayload, _: &Self::RcPostPayload, ah_pre: Self::PrePayload) {
 		// `SweepChecker` checks what the beneficiary receives.
-		let traps = &rc_pre.asset_trap_payouts;
 		for (owner, dust) in &rc_pre.to_owners {
 			let arrived = frame_system::Account::<Ah>::get(owner)
 				.data
 				.total()
 				.checked_sub(ah_pre[owner])
 				.unwrap_or_else(|| panic!("{owner:?} shrank on Asset Hub"));
-			let expected = dust + traps.get(owner).copied().unwrap_or_default();
 			if rc_pre.shared.contains(owner) {
-				assert!(arrived >= expected, "{owner:?} got {arrived}, less than {expected}");
+				assert!(arrived >= *dust, "{owner:?} got {arrived}, less than its {dust} of dust");
 			} else {
-				assert_eq!(arrived, expected, "{owner:?} should receive its dust and asset traps");
+				assert_eq!(arrived, *dust, "{owner:?} should get exactly its dust");
 			}
 		}
 	}
