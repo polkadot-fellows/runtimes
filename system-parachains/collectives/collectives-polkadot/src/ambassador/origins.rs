@@ -63,11 +63,9 @@ pub mod pallet_origins {
 	{
 		type Success = ();
 		fn try_origin(o: O) -> Result<Self::Success, O> {
-			match o.caller().try_into() {
-				Ok(Origin::HeadAmbassadors) => return Ok(()),
-				_ => (),
+			if let Ok(Origin::HeadAmbassadors) = o.caller().try_into() {
+				return Ok(())
 			}
-
 			Err(o)
 		}
 
@@ -85,11 +83,9 @@ pub mod pallet_origins {
 	{
 		type Success = ();
 		fn try_origin(o: O) -> Result<Self::Success, O> {
-			match o.caller().try_into() {
-				Ok(Origin::SeniorAmbassadors) => return Ok(()),
-				_ => (),
+			if let Ok(Origin::SeniorAmbassadors) = o.caller().try_into() {
+				return Ok(())
 			}
-
 			Err(o)
 		}
 
@@ -108,7 +104,7 @@ pub mod pallet_origins {
 	{
 		type Success = Rank;
 		fn try_origin(o: O) -> Result<Self::Success, O> {
-			match o.caller().try_into().map(|o| Origin::as_voice(o)) {
+			match o.caller().try_into().map(Origin::as_voice) {
 				Ok(Some(r)) if r >= R::get() => return Ok(r),
 				_ => (),
 			}
