@@ -19,7 +19,7 @@
 //! THIS FILE WAS AUTO-GENERATED USING THE SUBSTRATE BENCHMARK CLI VERSION 66.0.0
 //! DATE: 2026-12-22, STEPS: `50`, REPEAT: `20`, LOW RANGE: `[]`, HIGH RANGE: `[]`
 //! WORST CASE MAP SIZE: `1000000`
-//! HOSTNAME: `49cb33cded5e`, CPU: `QEMU Virtual CPU version 2.5+`
+//! HOSTNAME: `6a88b60c6270`, CPU: `QEMU Virtual CPU version 2.5+`
 //! WASM-EXECUTION: `Compiled`, CHAIN: `None`, DB CACHE: 1024
 
 // Executed Command:
@@ -55,24 +55,24 @@ impl<T: frame_system::Config> frame_system::ExtensionsWeightInfo for WeightInfo<
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_240_000 picoseconds.
-		Weight::from_parts(1_420_000, 0)
+		// Minimum execution time: 1_200_000 picoseconds.
+		Weight::from_parts(1_390_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn check_mortality_mortal_transaction() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_680_000 picoseconds.
-		Weight::from_parts(2_920_000, 0)
+		// Minimum execution time: 2_590_000 picoseconds.
+		Weight::from_parts(2_850_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn check_mortality_immortal_transaction() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_670_000 picoseconds.
-		Weight::from_parts(2_920_000, 0)
+		// Minimum execution time: 2_570_000 picoseconds.
+		Weight::from_parts(2_831_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn check_non_zero_sender() -> Weight {
@@ -80,7 +80,7 @@ impl<T: frame_system::Config> frame_system::ExtensionsWeightInfo for WeightInfo<
 		//  Measured:  `0`
 		//  Estimated: `0`
 		// Minimum execution time: 409_000 picoseconds.
-		Weight::from_parts(490_000, 0)
+		Weight::from_parts(489_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	/// Storage: `System::Account` (r:1 w:1)
@@ -89,8 +89,8 @@ impl<T: frame_system::Config> frame_system::ExtensionsWeightInfo for WeightInfo<
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `3529`
-		// Minimum execution time: 4_680_000 picoseconds.
-		Weight::from_parts(4_960_000, 0)
+		// Minimum execution time: 4_560_000 picoseconds.
+		Weight::from_parts(4_870_000, 0)
 			.saturating_add(Weight::from_parts(0, 3529))
 			.saturating_add(T::DbWeight::get().reads(1))
 			.saturating_add(T::DbWeight::get().writes(1))
@@ -99,32 +99,32 @@ impl<T: frame_system::Config> frame_system::ExtensionsWeightInfo for WeightInfo<
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 280_000 picoseconds.
-		Weight::from_parts(369_000, 0)
+		// Minimum execution time: 289_000 picoseconds.
+		Weight::from_parts(360_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn check_tx_version() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 309_000 picoseconds.
-		Weight::from_parts(370_000, 0)
+		// Minimum execution time: 289_000 picoseconds.
+		Weight::from_parts(360_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn check_weight() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 2_501_000 picoseconds.
-		Weight::from_parts(2_739_000, 0)
+		// Minimum execution time: 2_459_000 picoseconds.
+		Weight::from_parts(2_710_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	fn weight_reclaim() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 1_400_000 picoseconds.
-		Weight::from_parts(1_560_000, 0)
+		// Minimum execution time: 1_320_000 picoseconds.
+		Weight::from_parts(1_520_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 	}
 	/// The range of component `l` is `[0, 100000]`.
@@ -132,10 +132,10 @@ impl<T: frame_system::Config> frame_system::ExtensionsWeightInfo for WeightInfo<
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
 		//  Estimated: `0`
-		// Minimum execution time: 480_000 picoseconds.
-		Weight::from_parts(510_000, 0)
+		// Minimum execution time: 500_000 picoseconds.
+		Weight::from_parts(511_000, 0)
 			.saturating_add(Weight::from_parts(0, 0))
 			// Standard Error: 21
-			.saturating_add(Weight::from_parts(9_752, 0).saturating_mul(l.into()))
+			.saturating_add(Weight::from_parts(9_758, 0).saturating_mul(l.into()))
 	}
 }
