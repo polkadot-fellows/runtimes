@@ -4,6 +4,12 @@ Changelog for the runtimes governed by the Polkadot Fellowship.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Bridge Hub Polkadot: schedule the Ethereum mainnet Gloas fork at epoch 505600 (slot 16179200, 2027-01-26 14:40:23 UTC). The runtime upgrade must take effect before the fork so the beacon light client can verify Gloas updates ([#1431](https://github.com/polkadot-fellows/runtimes/pull/1431)).
+
 ## [2.8.0] 21.12.2026
 
 ### Added
