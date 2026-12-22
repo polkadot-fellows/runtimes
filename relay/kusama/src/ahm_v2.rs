@@ -125,25 +125,19 @@ mod tests {
 	use super::{AhParaId, AssetTrapAccount, EXISTENTIAL_DEPOSIT, UNITS};
 	use crate::{
 		xcm_config::{ThisNetwork, XcmConfig},
-		AccountId, Balances, ProxyType, Rc2Migrator, Runtime, RuntimeCall, RuntimeOrigin,
-		TransparentProxyType, XcmPallet,
+		AccountId, Balances, ProxyType, Runtime, RuntimeCall, RuntimeOrigin, TransparentProxyType,
+		XcmPallet,
 	};
-	use codec::{Decode, Encode};
-	use frame_support::{
-		assert_ok,
-		traits::{fungible::Mutate, OnInitialize},
-		BoundedVec,
-	};
+	use codec::Encode;
+	use frame_support::{assert_ok, traits::fungible::Mutate, BoundedVec};
 	use migrator_types::PortableProxyType;
 	use pallet_ct_migrator::{Rc2MigratorCall, Rc2RuntimeCall};
 	use pallet_rc2_migrator::{
-		AssetTraps, HeldAssetTraps, MigratedBalances, MigrationStage, RcMigratedBalance,
-		RcMigrationStage,
+		test_utils::{downward_messages, open_downward_queue, run_asset_trap_stage},
+		AssetTraps, HeldAssetTraps, MigratedBalances, RcMigratedBalance,
 	};
-	use polkadot_primitives::Id as ParaId;
-	use runtime_parachains::{configuration, dmp};
 	use sp_core::H256;
-	use xcm::{latest::prelude::*, VersionedXcm};
+	use xcm::latest::prelude::*;
 	use xcm_executor::XcmExecutor;
 
 	/// Which proxy permissions travel to the Coretime chain, one assertion per variant so a new
@@ -202,10 +196,7 @@ mod tests {
 				RuntimeOrigin::root(),
 				Some(XCM_VERSION)
 			));
-			configuration::ActiveConfig::<Runtime>::mutate(|config| {
-				config.max_downward_message_size = 51_200;
-			});
-			dmp::Pallet::<Runtime>::make_parachain_reachable(AhParaId::get());
+			open_downward_queue::<Runtime>(AhParaId::get());
 			let trap_account = XcmPallet::trap_account().expect("the trap location converts");
 			assert_eq!(AssetTrapAccount::get(), trap_account);
 			assert_ok!(<Balances as Mutate<AccountId>>::mint_into(
@@ -243,13 +234,7 @@ mod tests {
 				kept: Balances::total_issuance(),
 				..Default::default()
 			});
-			RcMigrationStage::<Runtime>::put(MigrationStage::PayAssetTraps { next: 0 });
-			let mut block = 0;
-			while let MigrationStage::PayAssetTraps { .. } = RcMigrationStage::<Runtime>::get() {
-				block += 1;
-				assert!(block < 20, "the stage does not end");
-				Rc2Migrator::on_initialize(block);
-			}
+			run_asset_trap_stage::<Runtime>();
 
 			// THEN `pallet-xcm` has nothing on record, the trap account is back to the deposit it
 			// was set up with, and what left it is booked as burned here for Asset Hub.
@@ -261,12 +246,10 @@ mod tests {
 
 			// THEN Asset Hub is sent one message, which teleports them in for Alice's account
 			// there to claim and deposits them nowhere, so that Asset Hub traps them.
-			let messages = dmp::Pallet::<Runtime>::dmq_contents_do_not_call_in_consensus(
-				ParaId::from(AhParaId::get()),
-			);
-			assert_eq!(messages.len(), 1);
-			let message = VersionedXcm::<()>::decode(&mut &messages[0].msg[..]).expect("an XCM");
-			let Xcm(instructions) = message.try_into().expect("in a version this chain reads");
+			let messages = downward_messages::<Runtime>(AhParaId::get());
+			let [instructions] = messages.as_slice() else {
+				panic!("one message is sent: {messages:?}");
+			};
 			let moved: Asset = (Parent, 10 * UNITS).into();
 			assert!(instructions.contains(&SetHints {
 				hints: BoundedVec::truncate_from(vec![AssetClaimer { location: claimer }]),

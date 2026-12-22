@@ -160,18 +160,26 @@ pub struct MigratedBalances {
 	pub ah_free: u128,
 	/// Phantom issuance burned by the `TiCorrection` stage (issuance no account held).
 	pub ti_corrected: u128,
-	/// Legacy asset traps the `PayAssetTraps` stage paid out on Asset Hub. Nothing is burned here
-	/// for them, so they do not come out of `kept`. A held asset trap is burned out of the trap
-	/// account when it moves to Asset Hub, so it comes out of `kept` and is counted in `ah_free`.
+	/// Balance the `PayAssetTraps` stage teleported to Asset Hub as payouts of legacy asset traps:
+	/// the entries of `pallet-xcm`'s [`AssetTraps`], made before polkadot-sdk stable2612.
+	///
+	/// It is not part of `kept`, and no burn here matches it: the assets of a legacy trap are in
+	/// no account. Where they are still counted in the total issuance, the `TiCorrection` stage
+	/// burns them as issuance no account held, and `ti_corrected` counts them.
+	///
+	/// The traps made since, the entries of `pallet-xcm`'s [`HeldAssetTraps`], are not counted
+	/// here. Their assets are in [`Config::AssetTrapAccount`]. The stage burns them out of it and
+	/// teleports them to Asset Hub, so they leave `kept` and are counted in `ah_free`.
 	pub ah_asset_traps: u128,
 }
 
 /// The legacy asset traps of `pallet-xcm`, its `LegacyAssetTraps`: the number of times each was
 /// made, under the hash of its claimer and assets. Both relays have the pallet as `XcmPallet`.
 ///
-/// These are the traps made before polkadot-sdk stable2612. Their assets are in no account, and
-/// claiming one mints them. None is added anymore, so [`Config::LegacyAssetTraps`] can list them
-/// all.
+/// These are the traps made before polkadot-sdk stable2612. Their assets are in no account. A
+/// claim puts them in one and leaves the total issuance as it is: `pallet-xcm` issues the amount
+/// for the claimer and burns a copy of what it issued. None is added anymore, so
+/// [`Config::LegacyAssetTraps`] can list them all.
 #[frame_support::storage_alias(verbatim)]
 pub type AssetTraps = StorageMap<XcmPallet, Identity, H256, u32, ValueQuery>;
 
@@ -191,51 +199,33 @@ pub type HeldAssetTraps = StorageDoubleMap<
 	ValueQuery,
 >;
 
-/// A legacy XCM asset trap, as `pallet-xcm`'s `AssetsTrapped` event reported it.
-#[derive(
-	Encode, Decode, DecodeWithMemTracking, Clone, PartialEq, Eq, Debug, TypeInfo, MaxEncodedLen,
-)]
+/// A legacy XCM asset trap of this chain's native token, as `pallet-xcm`'s `AssetsTrapped` event
+/// reported it.
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, PartialEq, Eq, Debug, TypeInfo)]
 pub struct AssetTrap {
 	/// The location that may claim the assets.
-	pub claimer: VersionedLocation,
-	/// The assets, in the XCM version they were trapped in. For an XCM v1 trap, in any version.
-	pub assets: VersionedAssets,
-	/// Whether the trap was made under XCM v1, which the current XCM types can no longer write.
-	pub xcm_v1: bool,
+	pub claimer: Location,
+	/// The XCM version the assets were written in when they were trapped. A trap made while XCM
+	/// v2 was current is in v1, since v2 kept v1's assets.
+	pub version: u32,
+	/// How much of this chain's native token one such trap holds.
+	pub amount: u128,
 }
 
 impl AssetTrap {
-	/// The trap a failed message from `claimer` left behind when it held `amount` of this chain's
-	/// native token, written in XCM `version`. A trap made while XCM v2 was current is written in
-	/// v1, since v2 kept v1's assets.
-	///
-	/// `None` if the current XCM types cannot write the assets in that version.
-	pub fn native(claimer: Location, version: u32, amount: u128) -> Option<Self> {
-		let assets = VersionedAssets::from(Assets::from((Here, amount)));
-		Some(match version {
-			1 => Self { claimer: claimer.into(), assets, xcm_v1: true },
-			_ => Self {
-				claimer: claimer.into(),
-				assets: assets.into_version(version).ok()?,
-				xcm_v1: false,
-			},
-		})
-	}
-
 	/// The key `pallet-xcm` keeps this trap under: the hash of the claimer, in the current XCM
-	/// version, and the assets.
+	/// version, and the assets, in the version they were trapped in.
 	///
-	/// `None` if no key can be worked out: the claimer has no form in the current XCM version,
-	/// or an XCM v1 trap is not one [`Self::xcm_v1_preimage`] can write.
+	/// `None` if no key can be worked out: the current XCM types cannot write the assets in that
+	/// version, or an XCM v1 trap is not one [`Self::xcm_v1_preimage`] can write.
 	pub fn hash(&self) -> Option<H256> {
-		let claimer = Location::try_from(self.claimer.clone()).ok()?;
-		if self.xcm_v1 {
-			return Some(BlakeTwo256::hash(&Self::xcm_v1_preimage(
-				&claimer,
-				self.native_amount()?,
-			)?));
+		if self.version == 1 {
+			return Some(BlakeTwo256::hash(&Self::xcm_v1_preimage(&self.claimer, self.amount)?));
 		}
-		Some(BlakeTwo256::hash_of(&(claimer, &self.assets)))
+		let assets = VersionedAssets::from(Assets::from((Here, self.amount)))
+			.into_version(self.version)
+			.ok()?;
+		Some(BlakeTwo256::hash_of(&(&self.claimer, assets)))
 	}
 
 	/// The bytes an XCM v1 trap of `amount` of the native token, claimable by `claimer`, is hashed
@@ -269,70 +259,49 @@ impl AssetTrap {
 		preimage.extend(xcm::v3::MultiAssets::from(vec![asset]).encode());
 		Some(preimage)
 	}
-
-	/// How much of this chain's native token one such trap holds. `None` if it holds anything
-	/// else.
-	pub fn native_amount(&self) -> Option<u128> {
-		let assets = Assets::try_from(self.assets.clone()).ok()?;
-		match assets.inner().as_slice() {
-			[Asset { id: AssetId(id), fun: Fungibility::Fungible(amount) }]
-				if *id == Location::here() =>
-				Some(*amount),
-			_ => None,
-		}
-	}
-
-	/// The claimer's location from Asset Hub, see [`ah_beneficiary`].
-	pub fn ah_beneficiary(&self, ah_para_id: u32) -> Option<Location> {
-		ah_beneficiary(&self.claimer, ah_para_id)
-	}
 }
 
-/// The location a legacy asset trap is paid to on Asset Hub, if Asset Hub has an account for its
-/// `claimer`. A relay account and an account on Asset Hub are the account with the same ID
-/// there, and Asset Hub itself is `Here`. Another parachain's path goes through the relay and
-/// keeps the parachain ID.
-///
-/// `None` for every other claimer. A payout is a deposit to this location, and a deposit Asset
-/// Hub cannot resolve to an account fails the message it is in, with every other payout in it.
-/// So only the locations Asset Hub's `LocationToAccountId` is known to resolve are returned: a
-/// sibling parachain, and inside one a pallet, an account or a body.
-pub fn ah_beneficiary(claimer: &VersionedLocation, ah_para_id: u32) -> Option<Location> {
-	let claimer = Location::try_from(claimer.clone()).ok()?;
-	let account = |id: &[u8; 32]| Junction::AccountId32 { network: None, id: *id };
-	match claimer.unpack() {
-		(0, [Junction::AccountId32 { id, .. }]) => Some(Location::new(0, [account(id)])),
-		(0, [Parachain(para)]) if *para == ah_para_id => Some(Location::here()),
-		(0, [Parachain(para), Junction::AccountId32 { id, .. }]) if *para == ah_para_id =>
-			Some(Location::new(0, [account(id)])),
-		(0, [Parachain(para)]) => Some(Location::new(1, [Parachain(*para)])),
-		(
-			0,
-			[Parachain(para), inside @ (PalletInstance(_) |
-			Junction::AccountId32 { .. } |
-			AccountKey20 { .. } |
-			Plurality { .. })],
-		) if *para != ah_para_id => Some(Location::new(1, [Parachain(*para), *inside])),
-		_ => None,
-	}
-}
-
-/// The location that claims a held asset trap once it has moved to Asset Hub: the `claimer`, as
-/// Asset Hub names it. Any claimer has one, since nothing has to be resolved to an account.
+/// The claimer of an asset trap, as Asset Hub names it.
 ///
 /// An account here is the account with the same ID there, written the same way, which is how
 /// Asset Hub names an account that signs a claim. Asset Hub itself is `Here`, and what is inside
 /// it keeps only its local path. Everything else is seen through the relay: a parachain becomes
 /// a sibling, and this chain becomes the parent.
 ///
-/// `None` only if the current XCM version cannot write the location.
-pub fn ah_claimer(claimer: &VersionedLocation, ah_para_id: u32) -> Option<Location> {
-	let claimer = Location::try_from(claimer.clone()).ok()?;
+/// `None` only for a location with no room for one more parent.
+pub fn ah_claimer(claimer: &Location, ah_para_id: u32) -> Option<Location> {
 	Some(match claimer.unpack() {
-		(0, [Junction::AccountId32 { .. }]) => claimer,
-		(0, [Parachain(para), ..]) if *para == ah_para_id => claimer.split_first_interior().0,
+		(0, [Junction::AccountId32 { .. }]) => claimer.clone(),
+		(0, [Parachain(para), ..]) if *para == ah_para_id =>
+			claimer.clone().split_first_interior().0,
 		(parents, _) => Location::new(parents.checked_add(1)?, claimer.interior().clone()),
 	})
+}
+
+/// The location a legacy asset trap is paid to on Asset Hub: its `claimer` as Asset Hub names
+/// it, if Asset Hub has an account for it.
+///
+/// A payout is a deposit to this location, and a deposit Asset Hub cannot resolve to an account
+/// fails the message it is in, with every other payout in it. So only the locations Asset Hub's
+/// `LocationToAccountId` is known to resolve are returned: Asset Hub itself, an account on it,
+/// a sibling parachain, and inside one a pallet, an account or a body. `None` for every other.
+pub fn ah_beneficiary(claimer: &Location, ah_para_id: u32) -> Option<Location> {
+	let claimer = ah_claimer(claimer, ah_para_id)?;
+	match claimer.unpack() {
+		// Asset Hub takes an account of its own without a network.
+		(0, [Junction::AccountId32 { id, .. }]) =>
+			Some(Location::new(0, [Junction::AccountId32 { network: None, id: *id }])),
+		(0, []) |
+		(1, [Parachain(_)]) |
+		(
+			1,
+			[Parachain(_), PalletInstance(_) |
+			Junction::AccountId32 { .. } |
+			AccountKey20 { .. } |
+			Plurality { .. }],
+		) => Some(claimer),
+		_ => None,
+	}
 }
 
 /// The total issuance against the balances the accounts stage read, so the `TiCorrection` stage
@@ -1460,15 +1429,31 @@ pub mod pallet {
 			Ok(last_key)
 		}
 
-		/// One block of the asset trap stage: the legacy traps of [`Config::LegacyAssetTraps`] from
-		/// index `next` on, then the held traps, as many in all as the block's [`Limits`] allow.
-		/// Returns the index to continue from, or `None` once `pallet-xcm` holds no listed legacy
-		/// trap and no held trap.
+		/// One block of the asset trap stage. It pays the legacy traps of
+		/// [`Config::LegacyAssetTraps`] from index `next` on and, once it is past the last of
+		/// them, moves the held traps. Returns the index to continue from, or `None` once
+		/// `pallet-xcm` holds no listed legacy trap and no held trap.
 		///
 		/// The caller runs it in a storage transaction, so an `Err` rolls the whole block back.
 		fn pay_asset_traps_block(next: u32) -> Result<Option<u32>, DispatchError> {
-			let limits = Limits::<T>::get();
-			let budget = limits.items_per_block() as usize;
+			let legacy = T::LegacyAssetTraps::get();
+			let listed = legacy.len() as u32;
+			let next = if next < listed {
+				Self::pay_legacy_traps(legacy, next)?
+			} else {
+				Self::move_held_traps()?;
+				listed
+			};
+			let more = next < listed || HeldAssetTraps::iter_keys().next().is_some();
+			Ok(more.then_some(next))
+		}
+
+		/// Pay the traps of `legacy` from index `next` on that `pallet-xcm` still holds, to their
+		/// claimers on Asset Hub, as many as the block's [`Limits`] allow. Returns the index to
+		/// continue from.
+		///
+		/// Their assets are in no account, so nothing is burned here.
+		fn pay_legacy_traps(legacy: Vec<AssetTrap>, next: u32) -> Result<u32, DispatchError> {
 			let ah_para_id = T::AhParaId::get();
 			let ah_ed = T::AhExistentialDeposit::get();
 			let dust_beneficiary = Location::new(
@@ -1478,22 +1463,17 @@ pub mod pallet {
 					id: T::AssetTrapDustBeneficiary::get().into(),
 				}],
 			);
-
-			// The legacy traps: paid to their claimers. Their assets are in no account, so
-			// nothing is burned here.
-			let legacy = T::LegacyAssetTraps::get();
-			let listed = legacy.len();
-			let next = (next as usize).min(listed);
-			let end = next.saturating_add(budget).min(listed);
+			let end = next
+				.saturating_add(Limits::<T>::get().items_per_block())
+				.min(legacy.len() as u32);
 			let mut payouts = Vec::new();
 			let mut fallback_total = 0u128;
-			let mut legacy_paid = 0u128;
-			for trap in legacy.into_iter().take(end).skip(next) {
-				// the runtime lists only traps with all three, which its tests check
-				let (Some(hash), Some(claimer), Some(amount)) =
-					(trap.hash(), trap.ah_beneficiary(ah_para_id), trap.native_amount())
+			for trap in legacy.into_iter().take(end as usize).skip(next as usize) {
+				// the runtime lists only traps with both, which its tests check
+				let (Some(hash), Some(claimer)) =
+					(trap.hash(), ah_beneficiary(&trap.claimer, ah_para_id))
 				else {
-					defensive!("a listed asset trap has a key, a beneficiary and a native amount");
+					defensive!("a listed asset trap has a key and a beneficiary");
 					continue;
 				};
 				// zero if it was claimed since the list was made
@@ -1501,8 +1481,7 @@ pub mod pallet {
 				if count == 0 {
 					continue;
 				}
-				let amount = amount.saturating_mul(count.into());
-				legacy_paid = legacy_paid.saturating_add(amount);
+				let amount = trap.amount.saturating_mul(count.into());
 				// Asset Hub has no account for `Here`. A sub-ED payout cannot open an account.
 				let beneficiary = if claimer.is_here() || amount < ah_ed {
 					fallback_total = fallback_total.saturating_add(amount);
@@ -1513,39 +1492,30 @@ pub mod pallet {
 				};
 				Self::deposit_event(Event::AssetTrapPaid { trap, count, beneficiary, amount });
 			}
-			let mut messages = payouts.chunks(limits.items_per_xcm as usize).len();
-			for chunk in payouts.chunks(limits.items_per_xcm as usize) {
-				Self::teleport_to_ah(chunk.to_vec())?;
-			}
+
+			let paid = payouts
+				.iter()
+				.fold(fallback_total, |paid, (_, amount)| paid.saturating_add(*amount));
+			RcMigratedBalance::<T>::mutate(|migrated| {
+				migrated.ah_asset_traps = migrated.ah_asset_traps.saturating_add(paid);
+			});
+			Self::send_in_batches(&payouts, |batch| Self::teleport_to_ah(batch).map(|_| ()))?;
 			// in a message of its own, so it cannot fail any other payout
 			if fallback_total > 0 {
-				messages = messages.saturating_add(1);
 				Self::teleport_to_ah(vec![(dust_beneficiary, fallback_total)])?;
 			}
+			Ok(end)
+		}
 
-			// The held traps: moved to Asset Hub's `pallet-xcm`, one message each. Their assets
-			// are in the trap account, and are burned out of it.
-			let trap_account = T::AssetTrapAccount::get();
-			let held_budget = budget
-				.saturating_sub(end - next)
-				.min((limits.xcm_per_block as usize).saturating_sub(messages));
-			let mut held_moved = 0u128;
-			for (claimer, asset, amount) in HeldAssetTraps::drain().take(held_budget) {
-				// The existential deposit stays, so that an asset trapped later still finds the
-				// account. Sweep takes it.
+		/// Move held traps to Asset Hub's `pallet-xcm`, as many as the block may send messages,
+		/// since each takes one. Their assets are in the trap account, and are burned out of it.
+		fn move_held_traps() -> DispatchResult {
+			let mut moved = 0u128;
+			for (claimer, asset, amount) in
+				HeldAssetTraps::drain().take(Limits::<T>::get().xcm_per_block as usize)
+			{
 				let native = Self::is_native(&asset);
-				let ah_claimer = ah_claimer(&claimer, ah_para_id).filter(|_| {
-					native &&
-						<pallet_balances::Pallet<T> as Mutate<T::AccountId>>::burn_from(
-							&trap_account,
-							amount,
-							Preservation::Preserve,
-							Precision::Exact,
-							Fortitude::Force,
-						)
-						.is_ok()
-				});
-				let Some(ah_claimer) = ah_claimer else {
+				let Some(ah_claimer) = Self::burn_held_trap(&claimer, native, amount) else {
 					log::error!(
 						target: LOG_TARGET,
 						"Held asset trap of {claimer:?} not moved: {amount} of {asset:?}"
@@ -1553,20 +1523,44 @@ pub mod pallet {
 					Self::deposit_event(Event::HeldAssetTrapNotMoved { claimer, native, amount });
 					continue;
 				};
-				held_moved = held_moved.saturating_add(amount);
+				moved = moved.saturating_add(amount);
 				Self::trap_on_ah(ah_claimer.clone(), amount)?;
 				Self::deposit_event(Event::HeldAssetTrapMoved { claimer, ah_claimer, amount });
 			}
 
 			RcMigratedBalance::<T>::mutate(|migrated| {
-				defensive_assert!(migrated.kept >= held_moved, "burned more than is kept");
-				migrated.kept = migrated.kept.saturating_sub(held_moved);
-				migrated.ah_free = migrated.ah_free.saturating_add(held_moved);
-				migrated.ah_asset_traps = migrated.ah_asset_traps.saturating_add(legacy_paid);
+				defensive_assert!(migrated.kept >= moved, "burned more than is kept");
+				migrated.kept = migrated.kept.saturating_sub(moved);
+				migrated.ah_free = migrated.ah_free.saturating_add(moved);
 			});
+			Ok(())
+		}
 
-			let more = end < listed || HeldAssetTraps::iter_keys().next().is_some();
-			Ok(more.then_some(end as u32))
+		/// Burn the `amount` of a held trap out of the trap account, and return its `claimer` as
+		/// Asset Hub names it. `None`, with nothing burned, if the trap is not of the `native`
+		/// token or the account does not hold the amount.
+		///
+		/// The existential deposit stays, so that an asset trapped later still finds the account.
+		/// Sweep takes it.
+		fn burn_held_trap(
+			claimer: &VersionedLocation,
+			native: bool,
+			amount: u128,
+		) -> Option<Location> {
+			let claimer = Location::try_from(claimer.clone()).ok()?;
+			let ah_claimer = ah_claimer(&claimer, T::AhParaId::get())?;
+			if !native {
+				return None;
+			}
+			<pallet_balances::Pallet<T> as Mutate<T::AccountId>>::burn_from(
+				&T::AssetTrapAccount::get(),
+				amount,
+				Preservation::Preserve,
+				Precision::Exact,
+				Fortitude::Force,
+			)
+			.ok()?;
+			Some(ah_claimer)
 		}
 
 		/// Whether `asset` is this chain's native token, the only one an account here holds.
@@ -1810,29 +1804,18 @@ pub mod pallet {
 		/// must be one Asset Hub has an account for, and each amount at least Asset Hub's
 		/// existential deposit unless that account already exists.
 		fn teleport_to_ah(deposits: Vec<(Location, u128)>) -> Result<u128, Error<T>> {
-			// the native token, as Asset Hub names it
-			let native = |amount: u128| Asset {
-				id: AssetId(Location::parent()),
-				fun: Fungibility::Fungible(amount),
-			};
-
 			// teleport the total in, then split it
 			let total =
 				deposits.iter().fold(0u128, |total, (_, amount)| total.saturating_add(*amount));
 			let mut message = vec![
 				UnpaidExecution { weight_limit: WeightLimit::Unlimited, check_origin: None },
-				ReceiveTeleportedAsset(native(total).into()),
+				ReceiveTeleportedAsset(Self::native_on_ah(total).into()),
 			];
 			message.extend(deposits.into_iter().map(|(beneficiary, amount)| DepositAsset {
-				assets: AssetFilter::Definite(native(amount).into()),
+				assets: AssetFilter::Definite(Self::native_on_ah(amount).into()),
 				beneficiary,
 			}));
-
-			let dest = Location::new(0, [Parachain(T::AhParaId::get())]);
-			send_xcm::<T::SendXcm>(dest, Xcm(message)).map_err(|e| {
-				log::error!(target: LOG_TARGET, "Teleport to AH failed: {e:?}");
-				Error::<T>::XcmSendFailed
-			})?;
+			Self::send_to_ah(Xcm(message))?;
 			Ok(total)
 		}
 
@@ -1843,18 +1826,25 @@ pub mod pallet {
 		/// Unlike a deposit, this needs no account for the claimer on Asset Hub, and no minimum
 		/// amount. A message has one claimer, so each trap takes a message.
 		fn trap_on_ah(claimer: Location, amount: u128) -> Result<(), Error<T>> {
-			// the native token, as Asset Hub names it
-			let assets: Assets = (Location::parent(), amount).into();
-			let message = Xcm(vec![
+			Self::send_to_ah(Xcm(vec![
 				UnpaidExecution { weight_limit: WeightLimit::Unlimited, check_origin: None },
 				SetHints {
 					hints: BoundedVec::truncate_from(vec![AssetClaimer { location: claimer }]),
 				},
-				ReceiveTeleportedAsset(assets),
-			]);
+				ReceiveTeleportedAsset(Self::native_on_ah(amount).into()),
+			]))
+		}
+
+		/// `amount` of this chain's native token, as Asset Hub names it.
+		fn native_on_ah(amount: u128) -> Asset {
+			(Location::parent(), amount).into()
+		}
+
+		/// Send `message` to Asset Hub.
+		fn send_to_ah(message: Xcm<()>) -> Result<(), Error<T>> {
 			let dest = Location::new(0, [Parachain(T::AhParaId::get())]);
 			send_xcm::<T::SendXcm>(dest, message).map_err(|e| {
-				log::error!(target: LOG_TARGET, "Moving an asset trap to AH failed: {e:?}");
+				log::error!(target: LOG_TARGET, "Sending to AH failed: {e:?}");
 				Error::<T>::XcmSendFailed
 			})?;
 			Ok(())

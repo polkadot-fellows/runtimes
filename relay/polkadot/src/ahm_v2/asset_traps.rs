@@ -47,8 +47,7 @@ pub fn legacy() -> Vec<AssetTrap> {
 	parachains
 		.chain(accounts)
 		.chain(other_traps())
-		// every version in the tables is one this can write, which a test checks
-		.filter_map(|(claimer, version, amount)| AssetTrap::native(claimer, version, amount))
+		.map(|(claimer, version, amount)| AssetTrap { claimer, version, amount })
 		.collect()
 }
 
@@ -840,31 +839,13 @@ fn other_traps() -> Vec<(Location, u32, u128)> {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::{ahm_v2::AhParaId, Rc2Migrator, Runtime, RuntimeOrigin, XcmPallet};
-	use codec::Decode;
-	use frame_support::{assert_ok, traits::OnInitialize};
-	use pallet_rc2_migrator::{AssetTraps, MigrationStage, RcMigratedBalance, RcMigrationStage};
-	use polkadot_primitives::Id as ParaId;
-	use runtime_parachains::{configuration, dmp};
+	use crate::{ahm_v2::AhParaId, Runtime, RuntimeOrigin, XcmPallet};
+	use frame_support::assert_ok;
+	use pallet_rc2_migrator::{
+		test_utils::{downward_messages, open_downward_queue, run_asset_trap_stage},
+		AssetTraps, MigrationStage, RcMigratedBalance, RcMigrationStage,
+	};
 	use sp_io::hashing::blake2_256;
-	use xcm::VersionedXcm;
-
-	/// The migrator pays a trap only if it has a key, holds the native token alone, and its
-	/// claimer has a location on Asset Hub.
-	#[test]
-	fn every_listed_trap_can_be_paid() {
-		let listed = legacy();
-		assert_eq!(
-			listed.len(),
-			PARACHAIN_TRAPS.len() + ACCOUNT_TRAPS.len() + other_traps().len(),
-			"a trap is in a version that cannot be written"
-		);
-		for trap in listed {
-			assert!(trap.hash().is_some(), "{trap:?}");
-			assert!(trap.native_amount().is_some(), "{trap:?}");
-			assert!(trap.ah_beneficiary(AhParaId::get()).is_some(), "{trap:?}");
-		}
-	}
 
 	/// The keys worked out here are the ones the chain held the traps under.
 	#[test]
@@ -886,7 +867,7 @@ mod tests {
 	}
 
 	/// The migrator pays every listed trap `pallet-xcm` holds, with nobody handing anything
-	/// over.
+	/// over. A listed trap it could not pay, for want of a beneficiary on Asset Hub, fails this.
 	#[test]
 	fn the_migrator_pays_every_listed_trap_on_its_own() {
 		sp_io::TestExternalities::default().execute_with(|| {
@@ -895,27 +876,17 @@ mod tests {
 				RuntimeOrigin::root(),
 				Some(XCM_VERSION)
 			));
-			configuration::ActiveConfig::<Runtime>::mutate(|config| {
-				config.max_downward_message_size = 51_200;
-			});
-			dmp::Pallet::<Runtime>::make_parachain_reachable(AhParaId::get());
+			open_downward_queue::<Runtime>(AhParaId::get());
 
 			// GIVEN `pallet-xcm` holds every listed trap, once, and nothing else.
 			let listed = legacy();
-			let mut owed = 0u128;
+			let owed: u128 = listed.iter().map(|trap| trap.amount).sum();
 			for trap in &listed {
 				AssetTraps::insert(trap.hash().expect("every listed trap has a key"), 1);
-				owed += trap.native_amount().expect("every listed trap holds the native token");
 			}
 
-			// WHEN the payout stage runs to its end.
-			RcMigrationStage::<Runtime>::put(MigrationStage::PayAssetTraps { next: 0 });
-			let mut block = 0;
-			while let MigrationStage::PayAssetTraps { .. } = RcMigrationStage::<Runtime>::get() {
-				block += 1;
-				assert!(block < 20, "the stage does not end");
-				Rc2Migrator::on_initialize(block);
-			}
+			// WHEN the asset trap stage runs to its end.
+			run_asset_trap_stage::<Runtime>();
 
 			// THEN `pallet-xcm` holds none, and the machine went on without the manager.
 			assert_eq!(AssetTraps::iter().count(), 0);
@@ -923,23 +894,17 @@ mod tests {
 
 			// THEN what the traps held is booked as paid, and is what Asset Hub is sent.
 			assert_eq!(RcMigratedBalance::<Runtime>::get().ah_asset_traps, owed);
-			let mut sent = 0u128;
-			let messages = dmp::Pallet::<Runtime>::dmq_contents_do_not_call_in_consensus(
-				ParaId::from(AhParaId::get()),
-			);
-			for message in messages {
-				let message = VersionedXcm::<()>::decode(&mut &message.msg[..]).expect("an XCM");
-				let Xcm(instructions) = message.try_into().expect("in a version this chain reads");
-				for instruction in instructions {
-					if let ReceiveTeleportedAsset(assets) = instruction {
-						let [Asset { fun: Fungible(amount), .. }] = assets.inner().as_slice()
-						else {
-							panic!("a teleport of one fungible asset");
-						};
-						sent += amount;
-					}
-				}
-			}
+			let sent: u128 = downward_messages::<Runtime>(AhParaId::get())
+				.iter()
+				.flatten()
+				.filter_map(|instruction| match instruction {
+					ReceiveTeleportedAsset(assets) => match assets.inner().as_slice() {
+						[Asset { fun: Fungible(amount), .. }] => Some(*amount),
+						_ => panic!("a teleport of one fungible asset"),
+					},
+					_ => None,
+				})
+				.sum();
 			assert_eq!(sent, owed);
 		});
 	}

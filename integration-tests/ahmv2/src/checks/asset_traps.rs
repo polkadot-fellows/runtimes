@@ -31,7 +31,7 @@ use crate::{
 	mock::{network, AssetHubPara, CoretimePara, Para},
 };
 use frame_support::{assert_ok, traits::fungible::Mutate};
-use pallet_rc2_migrator::{ah_claimer, AssetTrap, AssetTraps, RcMigratedBalance};
+use pallet_rc2_migrator::{ah_beneficiary, ah_claimer, AssetTrap, AssetTraps, RcMigratedBalance};
 use sp_core::H256;
 use sp_runtime::AccountId32;
 use std::collections::{BTreeMap, BTreeSet};
@@ -87,30 +87,32 @@ fn trap_account() -> AccountId32 {
 	<Rc as pallet_rc2_migrator::Config>::AssetTrapAccount::get()
 }
 
-/// The native token of the relay chain, as the relay chain names it and as Asset Hub does.
+/// The native token of the relay chain, as the relay chain names it.
 fn native_here() -> VersionedAssetId {
 	AssetId(Location::here()).into()
 }
-fn native_on_ah() -> VersionedAssetId {
-	AssetId(Location::parent()).into()
-}
 
-/// Set the trap account up the way the `pallet-xcm` migration does, and trap the [`test_traps`]
-/// the way `pallet-xcm` does since then: in the trap account, on record for the claimer.
-pub fn make_test_traps() {
+/// Set the relay chain's trap account up the way the `pallet-xcm` migration does, and trap
+/// `traps` the way `pallet-xcm` does since then: in the trap account, on record for the claimer.
+pub fn make_held_traps(traps: &[(Location, u128)]) {
 	let trap_account = trap_account();
 	let ed = <Rc as pallet_balances::Config>::ExistentialDeposit::get();
 	let missing = ed.saturating_sub(rc_balance(&trap_account));
-	let trapped: u128 = test_traps().iter().map(|(_, amount)| amount).sum();
+	let trapped: u128 = traps.iter().map(|(_, amount)| amount).sum();
 	pallet_balances::Pallet::<Rc>::mint_into(&trap_account, missing + trapped)
 		.expect("the trap account can be funded");
-	for (claimer, amount) in test_traps() {
+	for (claimer, amount) in traps {
 		pallet_xcm::HeldAssetTraps::<Rc>::mutate(
-			VersionedLocation::from(claimer),
+			VersionedLocation::from(claimer.clone()),
 			native_here(),
 			|held| *held += amount,
 		);
 	}
+}
+
+/// Make the [`test_traps`] on the relay chain.
+pub fn make_test_traps() {
+	make_held_traps(&test_traps());
 }
 
 fn ah_existential_deposit() -> u128 {
@@ -151,10 +153,8 @@ pub struct Payouts {
 pub fn payouts() -> Payouts {
 	let mut payouts = Payouts::default();
 	for (trap, count) in listed_traps() {
-		let amount = trap.native_amount().expect("every listed trap holds only the native token") *
-			u128::from(count);
-		let beneficiary = trap
-			.ah_beneficiary(AssetHubPara::PARA_ID)
+		let amount = trap.amount * u128::from(count);
+		let beneficiary = ah_beneficiary(&trap.claimer, AssetHubPara::PARA_ID)
 			.unwrap_or_else(|| panic!("every listed claimer is payable: {trap:?}"));
 		let who = if beneficiary.is_here() || amount < ah_existential_deposit() {
 			<Rc as pallet_rc2_migrator::Config>::AssetTrapDustBeneficiary::get()
@@ -167,8 +167,10 @@ pub fn payouts() -> Payouts {
 	}
 	for (claimer, asset, amount) in pallet_xcm::HeldAssetTraps::<Rc>::iter() {
 		assert_eq!(asset, native_here(), "the relay chain traps only its native token");
-		let claimer = ah_claimer(&claimer, AssetHubPara::PARA_ID)
-			.unwrap_or_else(|| panic!("every claimer has a name on Asset Hub: {claimer:?}"));
+		let claimer = Location::try_from(claimer)
+			.ok()
+			.and_then(|claimer| ah_claimer(&claimer, AssetHubPara::PARA_ID))
+			.expect("every claimer has a name on Asset Hub");
 		*payouts.held.entry(claimer).or_default() += amount;
 		*payouts.accounts.entry(trap_account()).or_default() += amount;
 	}
@@ -202,7 +204,7 @@ fn ah_balance(who: &AccountId32) -> u128 {
 /// What Asset Hub's `pallet-xcm` has on record as trapped for `claimer`, of the relay chain's
 /// native token.
 fn ah_held_trap(claimer: &Location) -> u128 {
-	pallet_xcm::HeldAssetTraps::<Ah>::get(VersionedLocation::from(claimer.clone()), native_on_ah())
+	pallet_xcm::Pallet::<Ah>::held_asset_trap(claimer, &AssetId(Location::parent()))
 }
 
 impl RcMigrationCheck for AssetTrapsChecker {

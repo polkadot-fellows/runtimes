@@ -41,7 +41,8 @@ pub struct RcDustPre {
 	pub to_beneficiary: u128,
 	/// The owners on Asset Hub that the accounts stage also sends balance to.
 	pub shared: BTreeSet<AccountId32>,
-	/// What the asset traps pay each account on Asset Hub, which can be an owner too.
+	/// What the asset traps pay each account on Asset Hub, which can be an owner too. Empty
+	/// until [`SweepDustChecker`]'s pre-check fills it.
 	pub asset_trap_payouts: BTreeMap<AccountId32, u128>,
 }
 
@@ -59,7 +60,7 @@ pub fn expected_dust() -> RcDustPre {
 		to_owners: BTreeMap::new(),
 		to_beneficiary: 0,
 		shared: BTreeSet::new(),
-		asset_trap_payouts: super::asset_traps::payouts().accounts,
+		asset_trap_payouts: BTreeMap::new(),
 	};
 	let mut accounts_stage = BTreeSet::new();
 	for (who, info) in frame_system::Account::<Rc>::iter() {
@@ -103,7 +104,7 @@ impl RcMigrationCheck for SweepDustChecker {
 	type RcPostPayload = ();
 
 	fn pre_check() -> Self::RcPrePayload {
-		expected_dust()
+		RcDustPre { asset_trap_payouts: super::asset_traps::payouts().accounts, ..expected_dust() }
 	}
 
 	fn post_check(rc_pre: &Self::RcPrePayload) -> Self::RcPostPayload {

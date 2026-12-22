@@ -45,12 +45,12 @@ use frame_support::{
 use network::constants::{system_parachain, time::MINUTES};
 use pallet_message_queue::Event::{Processed, ProcessingFailed};
 use pallet_rc2_migrator::{
-	BlockLimits, MigratedBalances, MigrationStage as RcStage, RcMigratedBalance, RcMigrationStage,
+	test_utils::open_downward_queue, BlockLimits, MigratedBalances, MigrationStage as RcStage,
+	RcMigratedBalance, RcMigrationStage,
 };
-use runtime_parachains::configuration::ActiveConfig;
 use sp_io::TestExternalities;
 use sp_runtime::AccountId32;
-use xcm::{latest::prelude::*, VersionedAssetId, VersionedAssets, VersionedLocation, VersionedXcm};
+use xcm::{latest::prelude::*, VersionedAssets, VersionedXcm};
 use xcm_executor::{traits::ConvertLocation, XcmExecutor};
 
 /// An XCM program that executes `call` on the destination with the sender's sovereign-account
@@ -385,9 +385,8 @@ fn asset_hub_has_an_account_for_every_beneficiary_the_relay_chain_pays() {
 			Location::new(0, [para, Plurality { id: BodyId::Index(3), part: BodyPart::Voice }]),
 			Location::new(0, [para, Plurality { id: BodyId::Treasury, part: BodyPart::Voice }]),
 		] {
-			let beneficiary =
-				pallet_rc2_migrator::ah_beneficiary(&claimer.clone().into(), AssetHubPara::PARA_ID)
-					.unwrap_or_else(|| panic!("the relay chain pays {claimer:?}"));
+			let beneficiary = pallet_rc2_migrator::ah_beneficiary(&claimer, AssetHubPara::PARA_ID)
+				.unwrap_or_else(|| panic!("the relay chain pays {claimer:?}"));
 			assert!(
 				network::ah::xcm_config::LocationToAccountId::convert_location(&beneficiary)
 					.is_some(),
@@ -422,20 +421,11 @@ fn a_held_trap_moves_from_the_relay_chain_to_asset_hub_for_its_claimer() {
 			network::relay::RuntimeOrigin::root(),
 			Some(XCM_VERSION),
 		));
-		ActiveConfig::<Rc>::mutate(|config| config.max_downward_message_size = 51_200);
-		runtime_parachains::dmp::Pallet::<Rc>::make_parachain_reachable(AssetHubPara::PARA_ID);
-		let trap_account = <Rc as pallet_rc2_migrator::Config>::AssetTrapAccount::get();
-		let ed = <Rc as pallet_balances::Config>::ExistentialDeposit::get();
-		assert_ok!(pallet_balances::Pallet::<Rc>::mint_into(&trap_account, ed + 4 * units));
-		for (claimer, amount) in
-			[(account.clone(), 3 * units), (Location::new(0, inside_a_para), units)]
-		{
-			pallet_xcm::HeldAssetTraps::<Rc>::insert(
-				VersionedLocation::from(claimer),
-				VersionedAssetId::from(AssetId(Location::here())),
-				amount,
-			);
-		}
+		open_downward_queue::<Rc>(AssetHubPara::PARA_ID);
+		asset_traps::make_held_traps(&[
+			(account.clone(), 3 * units),
+			(Location::new(0, inside_a_para), units),
+		]);
 
 		// WHEN the asset trap stage runs, past the legacy traps the runtime lists.
 		RcMigratedBalance::<Rc>::put(MigratedBalances {
@@ -460,10 +450,7 @@ fn a_held_trap_moves_from_the_relay_chain_to_asset_hub_for_its_claimer() {
 		assert_ok!(pallet_balances::Pallet::<Ah>::mint_into(&checking, ed + 4 * units));
 		let balance = |who: &AccountId32| frame_system::Account::<Ah>::get(who).data.free;
 		let held = |claimer: &Location| {
-			pallet_xcm::HeldAssetTraps::<Ah>::get(
-				VersionedLocation::from(claimer.clone()),
-				VersionedAssetId::from(AssetId(Location::parent())),
-			)
+			pallet_xcm::Pallet::<Ah>::held_asset_trap(claimer, &AssetId(Location::parent()))
 		};
 
 		// WHEN Asset Hub executes what the relay chain sent it.

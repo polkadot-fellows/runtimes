@@ -570,10 +570,13 @@ pub fn teleport(deposits: &[(AccountId, u128)]) -> (Location, Xcm<()>) {
 }
 
 /// Trap `trap` `times` more times as a legacy trap, under the key `pallet-xcm` gave one: the hash
-/// of the claimer, in the current XCM version, and the assets as they are. Returns the key.
+/// of the claimer, in the current XCM version, and the assets, in the version they were trapped
+/// in. Returns the key.
 pub fn make_trap(trap: &AssetTrap, times: u32) -> H256 {
-	let claimer = Location::try_from(trap.claimer.clone()).expect("claimer converts");
-	let hash = BlakeTwo256::hash_of(&(&claimer, &trap.assets));
+	let assets = VersionedAssets::from(Assets::from((Here, trap.amount)))
+		.into_version(trap.version)
+		.expect("the version is written");
+	let hash = BlakeTwo256::hash_of(&(&trap.claimer, assets));
 	AssetTraps::mutate(hash, |n| *n += times);
 	hash
 }
@@ -615,12 +618,10 @@ pub fn held_trap(claimer: impl Into<Location>) -> u128 {
 	HeldAssetTraps::get(claimer, asset)
 }
 
-/// The trap a failed message from `claimer` leaves behind when it held `amount` of the native
-/// token.
+/// The legacy trap a failed message from `claimer` left behind when it held `amount` of the
+/// native token, in the current XCM version.
 pub fn native_trap(claimer: impl Into<Location>, amount: u128) -> AssetTrap {
-	let claimer: Location = claimer.into();
-	let assets: Assets = (Here, amount).into();
-	AssetTrap { claimer: claimer.into(), assets: assets.into(), xcm_v1: false }
+	AssetTrap { claimer: claimer.into(), version: XCM_VERSION, amount }
 }
 
 /// Give `who` exactly `amount` of free balance.

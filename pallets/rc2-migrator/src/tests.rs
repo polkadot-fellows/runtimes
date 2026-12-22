@@ -38,7 +38,7 @@ use sp_runtime::{
 	transaction_validity::{InvalidTransaction, TransactionSource, TransactionValidityError},
 	DispatchError::BadOrigin,
 };
-use xcm::{prelude::*, IdentifyVersion};
+use xcm::prelude::*;
 
 fn stage() -> Stage {
 	RcMigrationStage::<Test>::get()
@@ -1450,25 +1450,6 @@ fn trap_account_balance() -> u128 {
 }
 
 #[test]
-fn a_listed_trap_is_paid_for_every_time_it_was_made_and_leaves_pallet_xcm() {
-	new_test_ext().execute_with(|| {
-		// GIVEN the same assets trapped three times for one claimer, and listed once.
-		let trap = native_trap(Parachain(2000), 10);
-		let keys = at_payout(&[(trap.clone(), 3)]);
-
-		// WHEN the payout runs, with nobody handing anything over.
-		run_blocks(1);
-
-		// THEN `pallet-xcm` no longer holds the trap, and the claimer is paid all three.
-		let claimer = Location::new(1, [Parachain(2000)]);
-		assert!(!AssetTraps::contains_key(keys[0]));
-		assert_eq!(paid_events(), vec![(trap, 3, claimer.clone(), 30)]);
-		assert_eq!(ah_deposits(), vec![(claimer, 30)]);
-		assert_stage(Stage::Sweep);
-	});
-}
-
-#[test]
 fn only_the_listed_traps_pallet_xcm_still_holds_are_paid() {
 	new_test_ext().execute_with(|| {
 		// GIVEN a listed trap, a listed trap that was claimed since the list was made, and a trap
@@ -1498,7 +1479,7 @@ fn a_trap_is_found_only_with_the_assets_in_the_version_they_were_trapped_in() {
 	new_test_ext().execute_with(|| {
 		// GIVEN assets trapped while XCM v4 was current, listed in the current version.
 		let current = native_trap(Parachain(2000), 10);
-		let v4 = AssetTrap::native(Parachain(2000).into(), 4, 10).expect("v4 is written");
+		let v4 = AssetTrap { version: 4, ..current.clone() };
 		at_payout(&[]);
 		let key = make_trap(&v4, 1);
 		list_trap(&current);
@@ -1519,31 +1500,22 @@ fn a_trap_is_found_only_with_the_assets_in_the_version_they_were_trapped_in() {
 }
 
 #[test]
-fn a_native_trap_is_written_in_the_version_it_was_made_under() {
-	let claimer = Location::new(0, [Parachain(2000)]);
+fn a_trap_has_a_key_only_in_a_version_that_can_be_written() {
+	let trap = |version| AssetTrap { version, ..native_trap(Parachain(2000), 10) };
 
-	// The current version is the one a trap is written in by default.
-	assert_eq!(
-		AssetTrap::native(claimer.clone(), XCM_VERSION, 10),
-		Some(native_trap(Parachain(2000), 10))
-	);
+	// Each version the XCM types write has a key of its own, and so has v1, which is written
+	// by hand.
+	let mut keys: Vec<_> = [1, 3, 4, XCM_VERSION]
+		.into_iter()
+		.map(|version| trap(version).hash().expect("the version is written"))
+		.collect();
+	keys.sort();
+	keys.dedup();
+	assert_eq!(keys.len(), 4);
 
-	// The older versions the XCM types still write keep their own bytes.
-	for version in [3, 4] {
-		let trap = AssetTrap::native(claimer.clone(), version, 10).expect("the version is written");
-		assert_eq!(trap.assets.identify_version(), version);
-		assert!(!trap.xcm_v1);
-		assert_eq!(trap.native_amount(), Some(10));
-	}
-
-	// v1 is only marked, since the XCM types no longer write it.
-	let v1 = AssetTrap::native(claimer.clone(), 1, 10).expect("v1 is marked");
-	assert!(v1.xcm_v1);
-	assert_eq!(v1.native_amount(), Some(10));
-
-	// v2 kept v1's assets, so no trap is listed under it, and no other version exists.
+	// v2 kept v1's assets, so no trap is in it, and no other version exists.
 	for version in [0, 2, XCM_VERSION + 1] {
-		assert_eq!(AssetTrap::native(claimer.clone(), version, 10), None);
+		assert_eq!(trap(version).hash(), None);
 	}
 }
 
@@ -1566,33 +1538,14 @@ fn a_claimer_asset_hub_has_no_account_for_has_no_beneficiary_there() {
 		// An account here cannot have anything inside it.
 		Location::new(0, [account, account]),
 	] {
-		assert_eq!(
-			native_trap(claimer.clone(), 10).ah_beneficiary(AH_PARA_ID),
-			None,
-			"{claimer:?}"
-		);
+		assert_eq!(crate::ah_beneficiary(&claimer, AH_PARA_ID), None, "{claimer:?}");
 	}
 }
 
 #[test]
-fn a_trap_of_another_token_has_no_native_amount() {
-	let trap = |assets: Assets| AssetTrap {
-		claimer: Location::new(0, [Parachain(2000)]).into(),
-		assets: assets.into(),
-		xcm_v1: false,
-	};
-	// Another token, alone or beside this chain's.
-	assert_eq!(trap((Parent, 10).into()).native_amount(), None);
-	assert_eq!(
-		trap(Assets::from(vec![Asset::from((Here, 10)), Asset::from((Parent, 10))]))
-			.native_amount(),
-		None
-	);
-	assert_eq!(trap((Here, 10).into()).native_amount(), Some(10));
-}
-
-#[test]
 fn parachain_claimers_are_relative_to_the_payout_chain() {
+	let beneficiary = |claimer: Location| crate::ah_beneficiary(&claimer, AH_PARA_ID);
+
 	// A sibling parachain, and what Asset Hub derives an account for inside one, go through the
 	// relay.
 	let on_another_network = AccountId32 { network: Some(NetworkId::Kusama), id: [1; 32] };
@@ -1602,26 +1555,22 @@ fn parachain_claimers_are_relative_to_the_payout_chain() {
 		AccountKey20 { network: None, key: [2; 20] },
 		Plurality { id: BodyId::Index(3), part: BodyPart::Voice },
 	] {
-		let trap = native_trap(Location::new(0, [Parachain(2000), inside]), 10);
 		assert_eq!(
-			trap.ah_beneficiary(AH_PARA_ID),
+			beneficiary(Location::new(0, [Parachain(2000), inside])),
 			Some(Location::new(1, [Parachain(2000), inside]))
 		);
 	}
-	let para = native_trap(Parachain(2000), 10);
-	assert_eq!(para.ah_beneficiary(AH_PARA_ID), Some(Location::new(1, [Parachain(2000)])));
+	assert_eq!(beneficiary(Parachain(2000).into()), Some(Location::new(1, [Parachain(2000)])));
 
 	// Asset Hub itself is `Here`, and an account on it is that account, whatever network the
 	// claimer names.
-	let asset_hub = native_trap(Parachain(AH_PARA_ID), 10);
-	assert_eq!(asset_hub.ah_beneficiary(AH_PARA_ID), Some(Location::here()));
+	assert_eq!(beneficiary(Parachain(AH_PARA_ID).into()), Some(Location::here()));
 	let local = AccountId32 { network: None, id: [1; 32] };
 	for claimer in [
 		Location::new(0, [Parachain(AH_PARA_ID), on_another_network]),
 		Location::new(0, [on_another_network]),
 	] {
-		let trap = native_trap(claimer, 10);
-		assert_eq!(trap.ah_beneficiary(AH_PARA_ID), Some(Location::new(0, [local])));
+		assert_eq!(beneficiary(claimer), Some(Location::new(0, [local])));
 	}
 }
 
@@ -1872,7 +1821,7 @@ fn a_held_trap_moves_whatever_its_claimer_and_amount() {
 
 #[test]
 fn a_held_traps_claimer_is_named_as_asset_hub_names_it() {
-	let claimer = |location: Location| crate::ah_claimer(&location.into(), AH_PARA_ID);
+	let claimer = |location: Location| crate::ah_claimer(&location, AH_PARA_ID);
 	let account = AccountId32 { network: Some(NetworkId::Polkadot), id: [1; 32] };
 
 	// An account here is the same account there, written the way Asset Hub names an account
@@ -1943,7 +1892,7 @@ fn a_held_trap_the_trap_account_does_not_hold_is_removed_without_moving() {
 }
 
 #[test]
-fn legacy_and_held_traps_share_the_limits_of_a_block() {
+fn the_held_traps_move_once_the_legacy_traps_are_paid() {
 	new_test_ext().execute_with(|| {
 		// GIVEN three legacy traps and three held traps, with two payouts to a message and two
 		// messages to a block.
@@ -1958,8 +1907,8 @@ fn legacy_and_held_traps_share_the_limits_of_a_block() {
 			BlockLimits { items_per_xcm: 2, xcm_per_block: 2 }
 		));
 
-		// WHEN the first block runs. THEN it pays the legacy traps, in the two messages it may
-		// send, and the stage holds past the end of the list.
+		// WHEN the first block runs. THEN it pays the legacy traps and leaves the held traps,
+		// and the stage holds past the end of the list.
 		run_blocks(1);
 		assert_eq!(sent().len(), 2);
 		assert_eq!(paid_events().len(), 3);
@@ -2004,9 +1953,10 @@ fn a_failed_send_leaves_the_asset_traps_for_a_retry() {
 		assert!(paid_events().is_empty() && held_moved_events().is_empty());
 		assert_stage(Stage::PayAssetTraps { next: 0 });
 
-		// WHEN the router recovers. THEN the legacy trap is paid and the held trap moves.
+		// WHEN the router recovers. THEN the legacy trap is paid, and the held trap moves in the
+		// block after.
 		SendFails::set(false);
-		run_blocks(1);
+		run_blocks(2);
 		assert_eq!(ah_deposits(), vec![(Location::new(1, [Parachain(2000)]), 10)]);
 		assert_eq!(ah_traps(), vec![(Location::new(1, [Parachain(2001)]), 20)]);
 		assert_stage(Stage::Sweep);
@@ -2020,8 +1970,9 @@ fn a_rewind_does_not_send_a_trap_twice() {
 		set_up_trap_account();
 		make_held_trap(Parachain(2001), 20);
 		at_payout(&[(native_trap(Parachain(2000), 10), 1)]);
-		run_blocks(1);
+		run_blocks(2);
 		assert_eq!(sent().len(), 2);
+		assert_stage(Stage::Sweep);
 		let ledger = RcMigratedBalance::<Test>::get();
 		assert_eq!((ledger.ah_asset_traps, ledger.ah_free), (10, 20));
 
@@ -2128,18 +2079,21 @@ fn live_xcm_v1_traps() -> Vec<(Location, u128, u32, H256)> {
 #[test]
 fn an_xcm_v1_trap_is_paid_from_under_the_key_the_live_chain_keeps_it_under() {
 	// GIVEN traps made under XCM v1 on Polkadot and Kusama, under the keys those chains keep them
-	// under, and listed as v1 traps.
+	// under, and listed in v1.
 	new_test_ext().execute_with(|| {
 		at_payout(&[]);
 		let mut expected = vec![];
 		for (claimer, amount, count, key) in live_xcm_v1_traps() {
 			AssetTraps::insert(key, count);
-			let trap = AssetTrap::native(claimer, 1, amount).expect("v1 is marked");
-			// Only the marked trap has the live key.
+			let trap = AssetTrap { claimer, version: 1, amount };
+			// The trap has the live key in v1 only.
 			assert_eq!(trap.hash(), Some(key));
-			assert_ne!(AssetTrap { xcm_v1: false, ..trap.clone() }.hash(), Some(key));
+			assert_ne!(AssetTrap { version: XCM_VERSION, ..trap.clone() }.hash(), Some(key));
 			list_trap(&trap);
-			expected.push((trap.ah_beneficiary(AH_PARA_ID).unwrap(), amount * u128::from(count)));
+			expected.push((
+				crate::ah_beneficiary(&trap.claimer, AH_PARA_ID).unwrap(),
+				amount * u128::from(count),
+			));
 		}
 
 		// WHEN the payout runs. THEN they are paid like any other trap.
@@ -2162,8 +2116,7 @@ fn an_xcm_v1_trap_of_a_kind_v1_traps_do_not_have_has_no_key() {
 			[AccountId32 { network: Some(NetworkId::Ethereum { chain_id: 1 }), id: [1; 32] }],
 		),
 	] {
-		let trap = AssetTrap::native(claimer, 1, 10).expect("v1 is marked");
-		assert_eq!(trap.hash(), None);
+		assert_eq!(AssetTrap { claimer, version: 1, amount: 10 }.hash(), None);
 	}
 }
 
