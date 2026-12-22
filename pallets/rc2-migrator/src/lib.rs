@@ -385,6 +385,10 @@ pub enum MigrationStage<AccountId, BlockNumber, Moment> {
 	SweepDust {
 		last_key: Option<AccountId>,
 	},
+	/// Remove the empty `Balances::Holds` entries.
+	CleanupHolds {
+		last_key: Option<AccountId>,
+	},
 	/// Burn the issuance no account held when the accounts stage read every balance, from
 	/// [`RcIssuanceAudit`], up to [`MaxTiCorrection`].
 	TiCorrection,
@@ -449,6 +453,7 @@ impl<AccountId, BlockNumber, Moment> MigrationStage<AccountId, BlockNumber, Mome
 			Self::PayAssetTraps |
 			Self::Sweep |
 			Self::SweepDust { .. } |
+			Self::CleanupHolds { .. } |
 			Self::TiCorrection |
 			Self::CoolOff { .. } |
 			Self::ReapManager { .. } |
@@ -1328,6 +1333,15 @@ pub mod pallet {
 						.reads_writes(7, 6)
 						.saturating_mul(Limits::<T>::get().items_per_block().into())
 				},
+				MigrationStage::CleanupHolds { last_key } => {
+					match sweep::SweepMigrator::<T>::remove_empty_holds(last_key) {
+						None => Self::transition(MigrationStage::TiCorrection),
+						last_key => Self::transition(MigrationStage::CleanupHolds { last_key }),
+					}
+					T::DbWeight::get()
+						.reads_writes(2, 1)
+						.saturating_mul(Limits::<T>::get().items_per_block().into())
+				},
 				MigrationStage::TiCorrection => {
 					Self::correct_issuance();
 					Self::transition(MigrationStage::CoolOff {
@@ -1628,7 +1642,7 @@ pub mod pallet {
 
 			Self::send_in_batches(&to_ah, Self::send_teleport)?;
 			Ok(if finished {
-				MigrationStage::TiCorrection
+				MigrationStage::CleanupHolds { last_key: None }
 			} else {
 				MigrationStage::SweepDust { last_key }
 			})
