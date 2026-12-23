@@ -19,13 +19,14 @@ use super::{
 	PriceForParentDelivery, Runtime, RuntimeCall, RuntimeEvent, RuntimeHoldReason, RuntimeOrigin,
 	WeightToFee, XcmpQueue,
 };
+use crate::fellowship::{KillSwitchBots, KillSwitchConfirm, KillSwitchResponders};
 use cumulus_primitives_core::ParaId;
 use frame_support::{
 	pallet_prelude::PalletInfoAccess,
 	parameter_types,
 	traits::{
-		fungible::HoldConsideration, tokens::imbalance::ResolveTo, ConstU32, Contains,
-		EnsureOrigin, Equals, Everything, LinearStoragePrice, Nothing,
+		fungible::HoldConsideration, ConstU32, Contains, EnsureOrigin, Equals, Everything,
+		LinearStoragePrice, Nothing,
 	},
 };
 use frame_system::EnsureRoot;
@@ -37,10 +38,9 @@ use parachains_common::xcm_config::{
 use polkadot_parachain_primitives::primitives::Sibling;
 use polkadot_runtime_constants::{
 	fellowship::{ARCHITECTS_RANK, FELLOWS_RANK},
-	xcm::body::FELLOWSHIP_ADMIN_INDEX,
+	xcm::body::{FELLOWSHIP_ADMIN_INDEX, KILL_SWITCH_INDEX},
 };
-use sp_runtime::traits::{AccountIdConversion, TryConvert};
-use system_parachains_constants::TREASURY_PALLET_ID;
+use sp_runtime::traits::TryConvert;
 use xcm::latest::prelude::*;
 use xcm_builder::{
 	AccountId32Aliases, AliasChildLocation, AliasOriginRootUsingFilter,
@@ -54,7 +54,7 @@ use xcm_builder::{
 	UsingComponents, WeightInfoBounds, WithComputedOrigin, WithUniqueTopic,
 	XcmFeeManagerFromComponents,
 };
-use xcm_executor::{traits::ConvertLocation, XcmExecutor};
+use xcm_executor::XcmExecutor;
 
 pub use system_parachains_constants::polkadot::locations::{
 	AssetHubLocation, AssetHubPlurality, RelayChainLocation,
@@ -68,22 +68,12 @@ parameter_types! {
 	pub UniversalLocation: InteriorLocation =
 		[GlobalConsensus(RelayNetwork::get().unwrap()), Parachain(ParachainInfo::parachain_id().into())].into();
 	pub CheckingAccount: AccountId = PolkadotXcm::check_account();
-	pub RelayTreasuryLocation: Location = (Parent, PalletInstance(polkadot_runtime_constants::TREASURY_PALLET_ID)).into();
-	// TODO: replace this with DAP account (for collecting fees) #1137
-	pub TreasuryAccount: AccountId = TREASURY_PALLET_ID.into_account_truncating();
 	pub const TreasurerBodyId: BodyId = BodyId::Treasury;
-	// TODO: replace this with DAP account (for collecting fees) #1137
-	// Test [`treasury_pallet_account_not_none`] ensures that the result of location conversion is
-	// not `None`.
-	pub RelayTreasuryPalletAccount: AccountId =
-		LocationToAccountId::convert_location(&RelayTreasuryLocation::get())
-			.unwrap_or(TreasuryAccount::get());
 	pub const FellowshipAdminBodyId: BodyId = BodyId::Index(FELLOWSHIP_ADMIN_INDEX);
 	pub AssetHubUsdt: LocatableAssetId = LocatableAssetId {
 		location: AssetHubLocation::get(),
 		asset_id: (PalletInstance(50), GeneralIndex(1984)).into(),
 	};
-	// TODO: replace this with DAP account (for collecting fees) #1137
 	pub StakingPot: AccountId = CollatorSelection::account_id();
 	pub SelfParaId: ParaId = ParachainInfo::parachain_id();
 }
@@ -179,15 +169,9 @@ pub type Barrier = TrailingSetTopicAsId<
 					// If the message is one that immediately attempts to pay for execution, then
 					// allow it.
 					AllowTopLevelPaidExecutionFrom<Everything>,
-					// Parent and its pluralities (i.e. governance bodies) and relay treasury get
-					// free execution.
+					// Parent and its pluralities (i.e. governance bodies) get free execution.
 					AllowExplicitUnpaidExecutionFrom<
-						(
-							ParentOrParentsPlurality,
-							Equals<RelayTreasuryLocation>,
-							Equals<AssetHubLocation>,
-							AssetHubPlurality,
-						),
+						(ParentOrParentsPlurality, Equals<AssetHubLocation>, AssetHubPlurality),
 						// Barriers run before any fee is taken: this must stay computation-only.
 						// Do not pass `TrustedAliasers` here.
 						CheapTrustedAliasers,
@@ -213,6 +197,9 @@ parameter_types! {
 		PalletInstance(<crate::AmbassadorSalary as PalletInfoAccess>::index() as u8).into();
 	pub AmbassadorTreasuryLocation: Location =
 		PalletInstance(<crate::AmbassadorTreasury as PalletInfoAccess>::index() as u8).into();
+	/// The `pallet-accumulate-and-forward` account, which forwards to the DAP on Asset Hub.
+	pub AccumulateForwardAccount: AccountId = AccumulateForward::accumulation_account();
+	/// The same account, as a location.
 	pub AccumulateForwardLocation: Location =
 		AccountId32 { network: None, id: AccumulateForward::accumulation_account().into() }.into();
 }
@@ -223,7 +210,6 @@ parameter_types! {
 pub type WaivedLocations = (
 	Equals<RootLocation>,
 	RelayOrOtherSystemParachains<AllSiblingSystemParachains, Runtime>,
-	Equals<RelayTreasuryLocation>,
 	Equals<FellowshipTreasuryLocation>,
 	Equals<FellowshipSalaryLocation>,
 	Equals<SecretarySalaryLocation>,
@@ -282,7 +268,7 @@ impl xcm_executor::Config for XcmConfig {
 		DotLocation,
 		AccountId,
 		Balances,
-		ResolveTo<StakingPot, Balances>,
+		crate::AccumulateForward,
 	>;
 	type ResponseHandler = PolkadotXcm;
 	type AssetTrap = PolkadotXcm;
@@ -293,7 +279,7 @@ impl xcm_executor::Config for XcmConfig {
 	type AssetExchanger = ();
 	type FeeManager = XcmFeeManagerFromComponents<
 		WaivedLocations,
-		SendXcmFeeToAccount<Self::AssetTransactor, RelayTreasuryPalletAccount>,
+		SendXcmFeeToAccount<Self::AssetTransactor, AccumulateForwardAccount>,
 	>;
 	type MessageExporter = ();
 	type UniversalAliases = Nothing;
@@ -363,10 +349,33 @@ impl TryConvert<RuntimeOrigin, Location> for ArchitectsToLocation {
 	}
 }
 
+/// Converts the kill switch track origins to the `Location` they pause from on Asset Hub:
+/// `[Plurality { id: Index(KILL_SWITCH_INDEX), part: Voice }, GeneralIndex(level)]`, with the
+/// track's level.
+pub struct KillSwitchTracksToLocation;
+impl TryConvert<RuntimeOrigin, Location> for KillSwitchTracksToLocation {
+	fn try_convert(o: RuntimeOrigin) -> Result<Location, RuntimeOrigin> {
+		let level = KillSwitchBots::try_origin(o)
+			.or_else(KillSwitchResponders::try_origin)
+			.or_else(KillSwitchConfirm::try_origin)?;
+		Ok(Location {
+			parents: 0,
+			interior: [
+				Plurality { id: BodyId::Index(KILL_SWITCH_INDEX), part: BodyPart::Voice },
+				GeneralIndex(level.into()),
+			]
+			.into(),
+		})
+	}
+}
+
 impl pallet_xcm::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
-	// We allow the Fellows and Architects to send messages.
-	type SendXcmOrigin = EnsureXcmOrigin<RuntimeOrigin, (FellowsToLocation, ArchitectsToLocation)>;
+	// We allow the Fellows, the Architects and the kill switch tracks to send messages.
+	type SendXcmOrigin = EnsureXcmOrigin<
+		RuntimeOrigin,
+		(FellowsToLocation, ArchitectsToLocation, KillSwitchTracksToLocation),
+	>;
 	type XcmRouter = XcmRouter;
 	// Any local signed origin can execute XCM messages.
 	type ExecuteXcmOrigin = EnsureXcmOrigin<RuntimeOrigin, LocalSignedOriginToLocation>;
@@ -400,17 +409,10 @@ impl pallet_xcm::Config for Runtime {
 		AuthorizeAliasHoldReason,
 		LinearStoragePrice<DepositPerItem, DepositPerByte, Balance>,
 	>;
+	type TrapAccountLocation = pallet_xcm::AccountId32TrapLocation;
 }
 
 impl cumulus_pallet_xcm::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
 	type XcmExecutor = XcmExecutor<XcmConfig>;
-}
-
-#[test]
-fn treasury_pallet_account_not_none() {
-	assert_eq!(
-		RelayTreasuryPalletAccount::get(),
-		LocationToAccountId::convert_location(&RelayTreasuryLocation::get()).unwrap()
-	)
 }

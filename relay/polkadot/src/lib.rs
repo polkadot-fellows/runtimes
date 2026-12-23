@@ -41,11 +41,10 @@ use frame_support::{
 	genesis_builder_helper::{build_state, get_preset},
 	parameter_types,
 	traits::{
-		fungible::HoldConsideration,
-		tokens::{imbalance::ResolveTo, UnityOrOuterConversion},
-		ConstU32, ConstU8, ConstUint, Contains, EitherOf, EitherOfDiverse, EnsureOrigin,
-		EnsureOriginWithArg, FromContains, Get, InstanceFilter, KeyOwnerProofSystem,
-		LinearStoragePrice, PrivilegeCmp, ProcessMessage, ProcessMessageError, WithdrawReasons,
+		fungible::HoldConsideration, tokens::UnityOrOuterConversion, ConstU32, ConstU8, ConstUint,
+		Contains, EitherOf, EitherOfDiverse, EnsureOrigin, EnsureOriginWithArg, FromContains, Get,
+		InstanceFilter, KeyOwnerProofSystem, LinearStoragePrice, PrivilegeCmp, ProcessMessage,
+		ProcessMessageError, WithdrawReasons,
 	},
 	weights::{
 		constants::{WEIGHT_PROOF_SIZE_PER_KB, WEIGHT_REF_TIME_PER_MICROS},
@@ -61,7 +60,6 @@ use pallet_session::historical as session_historical;
 use pallet_staking::UseValidatorsMap;
 pub use pallet_timestamp::Call as TimestampCall;
 use pallet_transaction_payment::{FeeDetails, FungibleAdapter, RuntimeDispatchInfo};
-use pallet_treasury::TreasuryAccountId;
 use pallet_xcm::{EnsureXcm, IsVoiceOfBody};
 use polkadot_primitives::{
 	async_backing::Constraints, slashing, AccountId, AccountIndex, ApprovalVotingParams, Balance,
@@ -75,7 +73,7 @@ use polkadot_primitives::{
 use polkadot_runtime_common::{
 	auctions, claims, crowdloan, impl_runtime_weights,
 	impls::{
-		ContainsParts as ContainsLocationParts, DealWithFees, LocatableAssetConverter,
+		ContainsParts as ContainsLocationParts, LocatableAssetConverter, ToAuthor,
 		VersionedLocatableAsset, VersionedLocationConverter,
 	},
 	paras_registrar, prod_or_fast, slots,
@@ -166,7 +164,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 	spec_name: alloc::borrow::Cow::Borrowed("polkadot"),
 	impl_name: alloc::borrow::Cow::Borrowed("parity-polkadot"),
 	authoring_version: 0,
-	spec_version: 2_007_002,
+	spec_version: 2_008_000,
 	impl_version: 0,
 	apis: RUNTIME_API_VERSIONS,
 	transaction_version: 26,
@@ -436,6 +434,17 @@ impl pallet_accumulate_and_forward::Config for Runtime {
 	type MinTransferAmount = MinForwardAmount;
 	type BlockNumberProvider = System;
 	type WeightInfo = weights::pallet_accumulate_and_forward::WeightInfo<Runtime>;
+	#[cfg(feature = "runtime-benchmarks")]
+	type BenchmarkHelper = xcm_builder::TeleportForwarderBenchmarkHelper<
+		polkadot_runtime_common::xcm_sender::ToParachainDeliveryHelper<
+			xcm_config::XcmConfig,
+			(),
+			xcm_config::PriceForChildParachainDelivery,
+			polkadot_runtime_constants::system_parachain::AssetHubParaId,
+			Dmp,
+		>,
+		AssetHubLocation,
+	>;
 }
 
 parameter_types! {
@@ -537,11 +546,20 @@ parameter_types! {
 	/// This value increases the priority of `Operational` transactions by adding
 	/// a "virtual tip" that's equal to the `OperationalFeeMultiplier * final_fee`.
 	pub const OperationalFeeMultiplier: u8 = 5;
+	/// Share of fees for the DAP; the rest and all tips go to the block author.
+	pub const AccumulateForwardFeePercent: Percent = Percent::from_percent(80);
 }
+
+/// Splits fees between the DAP, via the accumulation account, and the block author.
+type DealWithFeesAccumulate = pallet_accumulate_and_forward::DealWithFeesSplit<
+	Runtime,
+	AccumulateForwardFeePercent,
+	ToAuthor<Runtime>,
+>;
 
 impl pallet_transaction_payment::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
-	type OnChargeTransaction = FungibleAdapter<Balances, DealWithFees<Runtime>>;
+	type OnChargeTransaction = FungibleAdapter<Balances, DealWithFeesAccumulate>;
 	type OperationalFeeMultiplier = OperationalFeeMultiplier;
 	type WeightToFee = WeightToFee;
 	type LengthToFee = ConstantMultiplier<Balance, TransactionByteFee>;
@@ -678,7 +696,6 @@ parameter_types! {
 	pub const MaxNominators: u32 = 512;
 	pub const OffendingValidatorsThreshold: Perbill = Perbill::from_percent(17);
 	pub const MaxNominations: u32 = 16;
-	pub TreasuryAccount: AccountId = Treasury::account_id();
 }
 
 impl pallet_staking::Config for Runtime {
@@ -688,9 +705,9 @@ impl pallet_staking::Config for Runtime {
 	type RuntimeHoldReason = RuntimeHoldReason;
 	type UnixTime = Timestamp;
 	type CurrencyToVote = CurrencyToVote;
-	type RewardRemainder = ResolveTo<TreasuryAccount, Balances>;
+	type RewardRemainder = AccumulateForward;
 	type RuntimeEvent = RuntimeEvent;
-	type Slash = ResolveTo<TreasuryAccount, Balances>;
+	type Slash = AccumulateForward;
 	type Reward = ();
 	type SessionsPerEra = SessionsPerEra;
 	type BondingDuration = BondingDuration;
@@ -845,7 +862,7 @@ impl pallet_bounties::Config for Runtime {
 	type ChildBountyManager = ChildBounties;
 	type DataDepositPerByte = DataDepositPerByte;
 	type MaximumReasonLength = MaximumReasonLength;
-	type OnSlash = Treasury;
+	type OnSlash = pallet_accumulate_and_forward::LegacyAdapter<Runtime, Balances>;
 	type TransferAllAssets = (); // not used on the relay
 	type WeightInfo = weights::pallet_bounties::WeightInfo<Runtime>;
 }
@@ -1106,10 +1123,7 @@ impl InstanceFilter<RuntimeCall> for TransparentProxyType<ProxyType> {
 				RuntimeCall::Utility(..) |
 				RuntimeCall::Proxy(..) |
 				RuntimeCall::Multisig(..) |
-				RuntimeCall::Registrar(paras_registrar::Call::register {..}) |
-				RuntimeCall::Registrar(paras_registrar::Call::deregister {..}) |
-				// Specifically omitting Registrar `swap`
-				RuntimeCall::Registrar(paras_registrar::Call::reserve {..}) |
+				// Specifically omitting the entire Registrar pallet
 				RuntimeCall::Crowdloan(..) |
 				RuntimeCall::Slots(..) |
 				RuntimeCall::Auctions(..) | // Specifically omitting the entire XCM Pallet
@@ -1171,8 +1185,8 @@ impl InstanceFilter<RuntimeCall> for TransparentProxyType<ProxyType> {
 			(x, y) if x == y => true,
 			(ProxyType::Any, _) => true,
 			(_, ProxyType::Any) => false,
-			// `Auction` admits `Registrar::swap`; `NonTransfer` omits it on purpose.
-			(ProxyType::NonTransfer, ProxyType::Auction) => false,
+			// `Auction` and `ParaRegistration` admit `Registrar` calls, which `NonTransfer` omits.
+			(ProxyType::NonTransfer, ProxyType::Auction | ProxyType::ParaRegistration) => false,
 			(ProxyType::NonTransfer, _) => true,
 			_ => false,
 		}
@@ -1527,8 +1541,7 @@ impl pallet_delegated_staking::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
 	type PalletId = DelegatedStakingPalletId;
 	type Currency = Balances;
-	// slashes are sent to the treasury.
-	type OnSlash = ResolveTo<TreasuryAccountId<Self>, Balances>;
+	type OnSlash = AccumulateForward;
 	type SlashRewardFraction = SlashRewardFraction;
 	type RuntimeHoldReason = RuntimeHoldReason;
 	type CoreStaking = Staking;
@@ -1926,9 +1939,102 @@ pub mod migrations {
 		<Runtime as frame_system::Config>::DbWeight,
 	>;
 
+	/// Moves the legacy `py/trsry` balance into the accumulation account, which forwards it to the
+	/// DAP on Asset Hub. Keeps the ED so the account is not reaped. Idempotent.
+	pub struct DrainLegacyTreasuryToAccumulationAccount;
+
+	impl frame_support::traits::OnRuntimeUpgrade for DrainLegacyTreasuryToAccumulationAccount {
+		fn on_runtime_upgrade() -> Weight {
+			use frame_support::traits::{
+				fungible::{Balanced, Inspect},
+				tokens::{Fortitude, Precision, Preservation},
+				OnUnbalanced,
+			};
+
+			let source = Treasury::account_id();
+			let amount = <Balances as Inspect<AccountId>>::reducible_balance(
+				&source,
+				Preservation::Preserve,
+				Fortitude::Polite,
+			);
+			if amount == 0 {
+				return <Runtime as frame_system::Config>::DbWeight::get().reads(1);
+			}
+
+			match <Balances as Balanced<AccountId>>::withdraw(
+				&source,
+				amount,
+				Precision::Exact,
+				Preservation::Preserve,
+				Fortitude::Polite,
+			) {
+				Ok(credit) => {
+					<AccumulateForward as OnUnbalanced<_>>::on_unbalanced(credit);
+					log::info!(target: "runtime::drain-legacy-treasury", "drained {amount:?}");
+				},
+				Err(_) => {
+					frame_support::defensive!("failed to withdraw from the legacy treasury");
+				},
+			}
+
+			// The source and accumulation accounts, in `System` and `Balances`.
+			<Runtime as frame_system::Config>::DbWeight::get().reads_writes(4, 4)
+		}
+
+		#[cfg(feature = "try-runtime")]
+		fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
+			use frame_support::traits::fungible::Inspect;
+			// `on_initialize` still pays approvals from the pot, so none may be pending. Treasury
+			// and bounty calls are filtered since AHM.
+			frame_support::ensure!(
+				pallet_treasury::Approvals::<Runtime>::get().is_empty(),
+				"the legacy treasury has approved proposals waiting to be paid"
+			);
+			frame_support::ensure!(
+				pallet_bounties::BountyApprovals::<Runtime>::get().is_empty(),
+				"the legacy treasury has approved bounties waiting to be funded"
+			);
+			let accumulated = <Balances as Inspect<AccountId>>::balance(
+				&AccumulateForward::accumulation_account(),
+			);
+			let drainable = <Balances as Inspect<AccountId>>::reducible_balance(
+				&Treasury::account_id(),
+				frame_support::traits::tokens::Preservation::Preserve,
+				frame_support::traits::tokens::Fortitude::Polite,
+			);
+			Ok((accumulated, drainable).encode())
+		}
+
+		#[cfg(feature = "try-runtime")]
+		fn post_upgrade(state: Vec<u8>) -> Result<(), sp_runtime::TryRuntimeError> {
+			use frame_support::traits::fungible::Inspect;
+			let (accumulated, drainable): (Balance, Balance) = Decode::decode(&mut &state[..])
+				.map_err(|_| "failed to decode pre-upgrade state")?;
+			frame_support::ensure!(
+				<Balances as Inspect<AccountId>>::reducible_balance(
+					&Treasury::account_id(),
+					frame_support::traits::tokens::Preservation::Preserve,
+					frame_support::traits::tokens::Fortitude::Polite,
+				) == 0,
+				"the legacy treasury was not drained"
+			);
+			frame_support::ensure!(
+				<Balances as Inspect<AccountId>>::balance(
+					&AccumulateForward::accumulation_account()
+				) == accumulated + drainable,
+				"the accumulation account did not receive the drained amount"
+			);
+			Ok(())
+		}
+	}
+
 	/// Unreleased migrations. Add new ones here:
-	pub type Unreleased =
-		(RemoveElectionProviderMultiPhasePallet, stale_dmp_queues::RemoveStaleDmpQueues);
+	pub type Unreleased = (
+		RemoveElectionProviderMultiPhasePallet,
+		stale_dmp_queues::RemoveStaleDmpQueues,
+		DrainLegacyTreasuryToAccumulationAccount,
+		pallet_xcm::migration::v2::MigrateToV2<Runtime>,
+	);
 
 	/// All migrations that will run on the next runtime upgrade.
 	pub type SingleBlockMigrations = Unreleased;
@@ -2045,7 +2151,9 @@ mod benches {
 	impl pallet_offences_benchmarking::Config for Runtime {}
 	impl frame_system_benchmarking::Config for Runtime {
 		fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-			Some(RuntimeCall::Utility(pallet_utility::Call::batch { calls }))
+			Some(RuntimeCall::Utility(pallet_utility::Call::batch {
+				calls: calls.into_iter().map(Into::into).collect(),
+			}))
 		}
 	}
 	impl frame_benchmarking::baseline::Config for Runtime {}
@@ -2112,14 +2220,16 @@ mod benches {
 
 		/// `Utility::batch`, so weighing a `Transact` recurses over every nested call.
 		fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-			Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch { calls }))
+			Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch {
+				calls: calls.into_iter().map(Into::into).collect(),
+			}))
 		}
 
 		/// `Multisig::as_multi_threshold_1`, a single-call dispatcher to nest calls with.
 		fn wrap_call(call: RuntimeCall) -> Option<RuntimeCall> {
 			Some(RuntimeCall::Multisig(pallet_multisig::Call::<Runtime>::as_multi_threshold_1 {
 				other_signatories: Vec::new(),
-				call: alloc::boxed::Box::new(call),
+				call: alloc::boxed::Box::new(call.into()),
 			}))
 		}
 	}
@@ -3698,6 +3808,222 @@ mod accumulate_forward_tests {
 			assert_eq!(accumulated(), accumulated_before + burn);
 			assert_eq!(<Balances as Inspect<_>>::balance(&treasury), 1_000 * UNITS - burn);
 			assert_eq!(Balances::total_issuance(), issuance_before);
+		});
+	}
+
+	/// Makes `author` the current block author, who receives the `ToAuthor` share of fees.
+	fn set_block_author(author: &AccountId) {
+		frame_support::storage::unhashed::put(
+			&frame_support::storage::storage_prefix(b"Authorship", b"Author"),
+			author,
+		);
+		assert_eq!(pallet_authorship::Pallet::<Runtime>::author().as_ref(), Some(author));
+	}
+
+	#[test]
+	fn tx_fees_split_between_the_dap_and_the_author() {
+		// GIVEN a block author holding the ED, as authors always do
+		let (author, ed) = (AccountId::from(ALICE), ExistentialDeposit::get());
+		new_test_ext(vec![(author.clone(), ed)]).execute_with(|| {
+			use frame_support::traits::{fungible::Balanced, OnUnbalanced};
+			set_block_author(&author);
+			let issuance_before = Balances::total_issuance();
+			let accumulated_before = accumulated();
+			let (fee, tip) = (100 * UNITS, 10 * UNITS);
+
+			DealWithFeesAccumulate::on_unbalanceds(
+				[<Balances as Balanced<_>>::issue(fee), <Balances as Balanced<_>>::issue(tip)]
+					.into_iter(),
+			);
+
+			// 80% of the fee goes to the DAP; the rest and the tip go to the author.
+			assert_eq!(accumulated(), accumulated_before + fee * 80 / 100);
+			assert_eq!(<Balances as Inspect<_>>::balance(&author), ed + fee * 20 / 100 + tip);
+			assert_eq!(
+				Balances::total_issuance(),
+				issuance_before + fee + tip,
+				"nothing is burned"
+			);
+		});
+	}
+
+	#[test]
+	fn xcm_execution_fees_split_between_the_dap_and_the_author() {
+		// GIVEN a block author holding the ED, as authors always do
+		let (author, ed) = (AccountId::from(ALICE), ExistentialDeposit::get());
+		new_test_ext(vec![(author.clone(), ed)]).execute_with(|| {
+			use frame_support::traits::fungible::Balanced;
+			use xcm::latest::{AssetId, Fungibility, Location, XcmContext};
+			use xcm_executor::{traits::WeightTrader, AssetsInHolding};
+			set_block_author(&author);
+			let issuance_before = Balances::total_issuance();
+			let accumulated_before = accumulated();
+
+			// AND the fee the XCM trader charges for some weight
+			let weight = Weight::from_parts(1_000_000_000, 64 * 1024);
+			let context = XcmContext::with_message_id([0; 32]);
+			let mut trader = <xcm_config::XcmConfig as xcm_executor::Config>::Trader::new();
+			let quote = trader
+				.quote_weight(weight, AssetId(Location::here()), &context)
+				.expect("the trader prices weight in DOT");
+			let Fungibility::Fungible(fee) = quote.fun else { panic!("the fee is fungible") };
+			assert!(fee > 0, "weight is not free");
+
+			// WHEN the weight is bought with exactly that fee and the trader is dropped
+			let payment = AssetsInHolding::new_from_fungible_credit(
+				AssetId(Location::here()),
+				Box::new(<Balances as Balanced<_>>::issue(fee)),
+			);
+			let unused = trader.buy_weight(weight, payment, &context).expect("the fee covers it");
+			assert!(unused.is_empty(), "the whole fee is spent");
+			drop(trader);
+
+			// THEN it is split like a transaction fee, and nothing is burned
+			let to_dap = AccumulateForwardFeePercent::get() * fee;
+			assert_eq!(accumulated(), accumulated_before + to_dap);
+			assert_eq!(<Balances as Inspect<_>>::balance(&author), ed + fee - to_dap);
+			assert_eq!(Balances::total_issuance(), issuance_before + fee, "nothing is burned");
+		});
+	}
+
+	#[test]
+	fn slashes_and_reward_remainders_accumulate() {
+		new_test_ext(vec![]).execute_with(|| {
+			use frame_support::traits::{fungible::Balanced, Currency, OnUnbalanced};
+			let accumulated_before = accumulated();
+			let credit = || <Balances as Balanced<_>>::issue(UNITS);
+			let legacy = || <Balances as Currency<_>>::issue(UNITS);
+
+			<Runtime as pallet_staking::Config>::Slash::on_unbalanced(credit());
+			<Runtime as pallet_staking::Config>::RewardRemainder::on_unbalanced(credit());
+			<Runtime as pallet_delegated_staking::Config>::OnSlash::on_unbalanced(credit());
+			<Runtime as pallet_bounties::Config>::OnSlash::on_unbalanced(legacy());
+			<Runtime as pallet_referenda::Config>::Slash::on_unbalanced(legacy());
+
+			assert_eq!(accumulated(), accumulated_before + 5 * UNITS);
+		});
+	}
+
+	#[test]
+	fn legacy_treasury_drains_to_the_accumulation_account() {
+		use crate::migrations::DrainLegacyTreasuryToAccumulationAccount as Drain;
+		use frame_support::traits::OnRuntimeUpgrade;
+		let (treasury, ed) = (Treasury::account_id(), ExistentialDeposit::get());
+
+		new_test_ext(vec![(treasury.clone(), ed + 1_000 * UNITS)]).execute_with(|| {
+			let issuance_before = Balances::total_issuance();
+			let accumulated_before = accumulated();
+
+			Drain::on_runtime_upgrade();
+
+			// Everything but the ED moves, and nothing is burned.
+			assert_eq!(<Balances as Inspect<_>>::balance(&treasury), ed);
+			assert_eq!(accumulated(), accumulated_before + 1_000 * UNITS);
+			assert_eq!(Balances::total_issuance(), issuance_before);
+
+			// A second run is a no-op.
+			Drain::on_runtime_upgrade();
+			assert_eq!(accumulated(), accumulated_before + 1_000 * UNITS);
+		});
+	}
+
+	#[test]
+	fn legacy_treasury_drain_is_a_no_op_at_the_ed() {
+		use crate::migrations::DrainLegacyTreasuryToAccumulationAccount as Drain;
+		use frame_support::traits::OnRuntimeUpgrade;
+		let (treasury, ed) = (Treasury::account_id(), ExistentialDeposit::get());
+
+		new_test_ext(vec![(treasury.clone(), ed)]).execute_with(|| {
+			let accumulated_before = accumulated();
+			Drain::on_runtime_upgrade();
+			assert_eq!(<Balances as Inspect<_>>::balance(&treasury), ed);
+			assert_eq!(accumulated(), accumulated_before);
+		});
+	}
+}
+
+#[cfg(test)]
+mod xcm_trap_account_tests {
+	use super::*;
+
+	/// `pallet_xcm`'s trap account migration funds the trap account and keeps old traps claimable.
+	#[test]
+	// Covers the deprecated legacy asset traps on purpose.
+	#[allow(deprecated)]
+	fn pallet_xcm_trap_account_migration_works() {
+		use frame_support::{
+			assert_ok,
+			traits::{fungible::Inspect, Currency, OnRuntimeUpgrade, StorageVersion},
+		};
+		use sp_runtime::traits::{BlakeTwo256, Hash};
+		use xcm::prelude::*;
+		use xcm_executor::traits::{ClaimAssets, TransactAsset};
+
+		let storage = frame_system::GenesisConfig::<Runtime>::default().build_storage().unwrap();
+		sp_io::TestExternalities::from(storage).execute_with(|| {
+			let balance = |who: &AccountId| <Balances as Inspect<AccountId>>::balance(who);
+			let issuance = || <Balances as Inspect<AccountId>>::total_issuance();
+			let trap_account = XcmPallet::trap_account().expect("the trap location converts");
+			let ed = ExistentialDeposit::get();
+			let amount = 10 * ed;
+			let origin = Location::new(0, [Parachain(2000)]);
+			let assets: Assets = (Here, amount).into();
+
+			// GIVEN a chain from before the trap account: no trap account, storage version 1, and a
+			// trap made under XCM v4, counted in total issuance but held by nobody
+			assert_eq!(balance(&trap_account), 0);
+			StorageVersion::new(1).put::<XcmPallet>();
+			let versioned_assets = VersionedAssets::from(assets.clone()).into_version(4).unwrap();
+			let VersionedLocation::V4(origin_v4) =
+				VersionedLocation::from(origin.clone()).into_version(4).unwrap()
+			else {
+				panic!("converted to v4")
+			};
+			let hash = BlakeTwo256::hash_of(&(origin_v4, versioned_assets));
+			pallet_xcm::LegacyAssetTraps::<Runtime>::insert(hash, 1);
+			core::mem::forget(<Balances as Currency<AccountId>>::issue(amount));
+			let issuance_before = issuance();
+			assert!(XcmPallet::try_state_trap_account().is_err());
+
+			// WHEN the migration runs
+			pallet_xcm::migration::v2::MigrateToV2::<Runtime>::on_runtime_upgrade();
+
+			// THEN the trap account holds the ED, the only new issuance
+			assert_eq!(StorageVersion::get::<XcmPallet>(), 2);
+			assert_ok!(XcmPallet::try_state_trap_account());
+			assert_eq!(balance(&trap_account), ed);
+			assert_eq!(issuance(), issuance_before + ed);
+			// AND the old trap stays, as a legacy trap
+			assert!(pallet_xcm::HeldAssetTraps::<Runtime>::iter().next().is_none());
+			assert_eq!(pallet_xcm::LegacyAssetTraps::<Runtime>::get(hash), 1);
+
+			// WHEN the old trap is claimed with its v4 ticket
+			let context =
+				XcmContext { origin: Some(origin.clone()), message_id: [0; 32], topic: None };
+			let ticket: Location = GeneralIndex(4).into();
+			let claimed =
+				<XcmPallet as ClaimAssets>::claim_assets(&origin, &ticket, &assets, &context)
+					.expect("legacy traps are claimable");
+
+			// THEN it is minted back, with total issuance unchanged
+			assert!(claimed.ensure_contains(&assets).is_ok());
+			assert_eq!(pallet_xcm::LegacyAssetTraps::<Runtime>::get(hash), 0);
+			assert_eq!(issuance(), issuance_before + ed);
+			// AND it can be deposited, like a `DepositAsset` after `ClaimAsset`
+			let beneficiary_account = AccountId::from([7u8; 32]);
+			let beneficiary: Location =
+				AccountId32 { network: None, id: beneficiary_account.clone().into() }.into();
+			<xcm_config::XcmConfig as xcm_executor::Config>::AssetTransactor::deposit_asset(
+				claimed,
+				&beneficiary,
+				Some(&context),
+			)
+			.map_err(|(_, error)| error)
+			.expect("claimed assets can be deposited");
+			assert_eq!(balance(&beneficiary_account), amount);
+			assert_eq!(balance(&trap_account), ed);
+			assert_eq!(issuance(), issuance_before + ed);
+			assert_ok!(XcmPallet::try_state_trap_account());
 		});
 	}
 }

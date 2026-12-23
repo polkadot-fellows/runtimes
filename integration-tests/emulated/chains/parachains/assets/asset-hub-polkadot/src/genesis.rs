@@ -76,6 +76,11 @@ pub fn genesis() -> sp_core::storage::Storage {
 				// pre-fund checking account to avoid pre-funding for every test scenario
 				// teleporting funds to asset hub
 				.chain(std::iter::once((CheckingAccount::get(), ED * 4096 * 4096 * 4096)))
+				.chain([(
+					asset_hub_polkadot_runtime::PolkadotXcm::trap_account()
+						.expect("the trap location converts to an account"),
+					ED,
+				)])
 				.collect(),
 			dev_accounts: None,
 		},

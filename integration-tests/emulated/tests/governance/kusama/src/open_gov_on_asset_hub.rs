@@ -27,7 +27,8 @@ fn assethub_can_authorize_upgrade_for_itself() {
 		AssetHubRuntimeCall::Utility(pallet_utility::Call::<AssetHubRuntime>::force_batch {
 			calls: vec![AssetHubRuntimeCall::System(frame_system::Call::authorize_upgrade {
 				code_hash,
-			})],
+			})
+			.into()],
 		});
 
 	// bad origin
@@ -106,7 +107,8 @@ fn assethub_can_authorize_upgrade_for_relay_chain() {
 				AssetHubKusama::parent_location(),
 				&code_hash,
 				None,
-			)],
+			)
+			.into()],
 		});
 
 	// bad origin
@@ -184,17 +186,20 @@ fn assethub_can_authorize_upgrade_for_system_chains() {
 					AssetHubKusama::sibling_location_of(BridgeHubKusama::para_id()),
 					&code_hash_bridge_hub,
 					None,
-				),
+				)
+				.into(),
 				build_xcm_send_authorize_upgrade_call::<AssetHubKusama, CoretimeKusama>(
 					AssetHubKusama::sibling_location_of(CoretimeKusama::para_id()),
 					&code_hash_coretime,
 					None,
-				),
+				)
+				.into(),
 				build_xcm_send_authorize_upgrade_call::<AssetHubKusama, PeopleKusama>(
 					AssetHubKusama::sibling_location_of(PeopleKusama::para_id()),
 					&code_hash_people,
 					None,
-				),
+				)
+				.into(),
 			],
 		});
 

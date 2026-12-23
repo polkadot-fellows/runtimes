@@ -74,7 +74,7 @@ use sp_core::{crypto::KeyTypeId, OpaqueMetadata};
 pub use sp_runtime::BuildStorage;
 use sp_runtime::{
 	generic, impl_opaque_keys,
-	traits::{BlakeTwo256, Block as BlockT, PipelineAtVers},
+	traits::{BlakeTwo256, Block as BlockT, MultiVersion, PipelineAtVers},
 	transaction_validity::{TransactionSource, TransactionValidity},
 	ApplyExtrinsicResult, Debug,
 };
@@ -142,7 +142,8 @@ pub type TxExtensionV0 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 	),
 >;
 
-/// The TransactionExtension pipeline version. Latest.
+/// The TransactionExtension pipeline version 1, carrying the Individuality origin modifiers.
+/// **Frozen** — it shipped in 2.5.0, so signers already build against it.
 pub type TxExtensionV1 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 	Runtime,
 	(
@@ -171,8 +172,42 @@ pub type TxExtensionV1 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
 	),
 >;
 
+/// The TransactionExtension pipeline version 2. Latest.
+///
+/// Version 1 plus the Score and Honour origin modifiers. New pipelines are added as a new version
+/// rather than by amending a released one, which would invalidate live signers.
+pub type TxExtensionV2 = cumulus_pallet_weight_reclaim::StorageWeightReclaim<
+	Runtime,
+	(
+		// Origin modifiers.
+		(
+			pallet_verify_signature::VerifySignature<Runtime>,
+			indiv_pallet_people::extension::AsPerson<Runtime>,
+			indiv_pallet_score::ScoreAsParticipant<Runtime>,
+			indiv_pallet_people_lite::extension::PeopleLiteAuth<Runtime>,
+			indiv_pallet_members::extension::AsMember<Runtime>,
+			indiv_pallet_coinage::extension::AsCoinage<Runtime>,
+			indiv_pallet_resources::extension::AsResources<Runtime>,
+			indiv_pallet_honour::extension::VoterAuth<Runtime>,
+			frame_system::AuthorizeCall<Runtime>,
+		),
+		// General checks and operations.
+		indiv_pallet_origin_restriction::RestrictOrigin<Runtime>,
+		frame_system::CheckNonZeroSender<Runtime>,
+		frame_system::CheckSpecVersion<Runtime>,
+		frame_system::CheckTxVersion<Runtime>,
+		frame_system::CheckGenesis<Runtime>,
+		frame_system::CheckEra<Runtime>,
+		frame_system::CheckNonce<Runtime>,
+		frame_system::CheckWeight<Runtime>,
+		pallet_asset_tx_payment::ChargeAssetTxPayment<Runtime>,
+		frame_metadata_hash_extension::CheckMetadataHash<Runtime>,
+	),
+>;
+
 /// The transaction extension pipelines with versions other than 0.
-pub type TxExtensionOtherVersions = PipelineAtVers<1, TxExtensionV1>;
+pub type TxExtensionOtherVersions =
+	MultiVersion<PipelineAtVers<1, TxExtensionV1>, PipelineAtVers<2, TxExtensionV2>>;
 
 /// Unchecked extrinsic type as expected by this runtime.
 pub type UncheckedExtrinsic = generic::UncheckedExtrinsic<
@@ -187,8 +222,31 @@ pub type UncheckedExtrinsic = generic::UncheckedExtrinsic<
 pub mod migrations {
 	use super::*;
 
+	parameter_types! {
+		/// The local `py/trsry` account.
+		pub LegacyTreasuryAccount: AccountId =
+			sp_runtime::traits::AccountIdConversion::into_account_truncating(&parachains_common::TREASURY_PALLET_ID);
+		/// The Relay Chain treasury's account here, which collected XCM delivery fees before the
+		/// DAP.
+		pub LegacyRelayTreasuryAccount: AccountId =
+			<xcm_config::LocationToAccountId as xcm_executor::traits::ConvertLocation<_>>::convert_location(
+				&Location::new(1, xcm::latest::Junction::PalletInstance(polkadot_runtime_constants::TREASURY_PALLET_ID)),
+			)
+			.unwrap_or(LegacyTreasuryAccount::get());
+	}
+
+	/// Drains a legacy treasury account to the DAP, via the accumulation account.
+	pub type DrainLegacyTreasury<Source> = system_parachains_common::migrations::DrainAccount<
+		Runtime,
+		Balances,
+		Source,
+		AccumulateForward,
+	>;
+
 	/// Unreleased migrations. Add new ones here:
 	pub type Unreleased = (
+		DrainLegacyTreasury<LegacyTreasuryAccount>,
+		DrainLegacyTreasury<LegacyRelayTreasuryAccount>,
 		// polkadot-sdk#12876: `LastProcessedHrmpMessage` gains the HRMP sender.
 		cumulus_pallet_parachain_system::migration::MigrateV3ToV4<crate::Runtime>,
 		// polkadot-sdk#12489: Appends a placeholder authority-discovery key to every collator's
@@ -198,20 +256,16 @@ pub mod migrations {
 			crate::AdMigrationVersion,
 			crate::ad_migration::KeysTranslator,
 		>,
+		pallet_xcm::migration::v2::MigrateToV2<crate::Runtime>,
+		// Validator collation stays off: `SetMaxCollators` is deliberately not listed.
 	);
 
 	/// All migrations that will run on the next runtime upgrade.
 	pub type SingleBlockMigrations = Unreleased;
 
 	/// MBM migrations to apply on runtime upgrade.
-	pub type MbmMigrations = (
-		// Single use! Remove once the upgrade carrying it is live.
-		indiv_pallet_people_lite::migration::v1::LazyMigrationV0ToV1<Runtime>,
-		// Single use! Remove once the upgrade carrying it is live.
-		indiv_pallet_people::migration::MigrateV0ToV1<Runtime>,
-		// Single use! Remove once the upgrade carrying it is live.
-		indiv_pallet_resources::migration::v1::RecordGrantedAllowances<Runtime>,
-	);
+	pub type MbmMigrations =
+		(indiv_pallet_resources::migration::v2::RecordConsumerAllowances<Runtime>,);
 }
 
 /// Executive: handles dispatch to the various modules.
@@ -244,7 +298,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 	spec_name: Cow::Borrowed("people-polkadot"),
 	impl_name: Cow::Borrowed("people-polkadot"),
 	authoring_version: 1,
-	spec_version: 2_007_002,
+	spec_version: 2_008_000,
 	impl_version: 0,
 	apis: RUNTIME_API_VERSIONS,
 	transaction_version: 0,
@@ -256,6 +310,11 @@ pub const SLOT_DURATION: u64 = 24_000;
 
 parameter_types! {
 	pub const Version: RuntimeVersion = VERSION;
+	/// The one-off migrations that turn validator collation on run below this `spec_version`.
+	// TODO: set this to the `spec_version` of the release that puts the validator collation
+	// migrations back in `Unreleased`. They are not there now, and once a release at or above
+	// this value is enacted they do nothing.
+	pub const ValidatorCollationMigrationVersion: u32 = 2_008_000;
 	pub const AdMigrationVersion: codec::Compact<u32> = codec::Compact::<u32>(2_007_001);
 	pub RuntimeBlockLength: BlockLength =
 		BlockLength::builder()
@@ -344,6 +403,17 @@ impl pallet_accumulate_and_forward::Config for Runtime {
 	type MinTransferAmount = MinForwardAmount;
 	type BlockNumberProvider = cumulus_pallet_parachain_system::RelaychainDataProvider<Runtime>;
 	type WeightInfo = weights::pallet_accumulate_and_forward::WeightInfo<Runtime>;
+	#[cfg(feature = "runtime-benchmarks")]
+	type BenchmarkHelper = xcm_builder::TeleportForwarderBenchmarkHelper<
+		polkadot_runtime_common::xcm_sender::ToParachainDeliveryHelper<
+			xcm_config::XcmConfig,
+			(),
+			PriceForSiblingParachainDelivery,
+			polkadot_runtime_constants::system_parachain::AssetHubParaId,
+			ParachainSystem,
+		>,
+		AssetHubLocation,
+	>;
 }
 
 impl pallet_balances::Config for Runtime {
@@ -364,12 +434,21 @@ impl pallet_balances::Config for Runtime {
 parameter_types! {
 	/// Relay Chain `TransactionByteFee` / 10.
 	pub const TransactionByteFee: Balance = system_parachains_constants::polkadot::fee::TRANSACTION_BYTE_FEE;
+	/// Share of tx and XCM execution fees for the DAP; tips go to the collators.
+	pub const AccumulateForwardFeePercent: sp_runtime::Percent = sp_runtime::Percent::from_percent(100);
 }
+
+/// Sends fees to the DAP, via the accumulation account, and tips to the collators.
+pub type DealWithFeesAccumulate = pallet_accumulate_and_forward::DealWithFeesSplit<
+	Runtime,
+	AccumulateForwardFeePercent,
+	ResolveTo<StakingPot, Balances>,
+>;
 
 impl pallet_transaction_payment::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
 	type OnChargeTransaction =
-		pallet_transaction_payment::FungibleAdapter<Balances, ResolveTo<StakingPot, Balances>>;
+		pallet_transaction_payment::FungibleAdapter<Balances, DealWithFeesAccumulate>;
 	type OperationalFeeMultiplier = ConstU8<5>;
 	type WeightToFee = DotWeightToFee<Self>;
 	type LengthToFee = ConstantMultiplier<Balance, TransactionByteFee>;
@@ -400,6 +479,7 @@ impl cumulus_pallet_parachain_system::Config for Runtime {
 	type ConsensusHook = ConsensusHook;
 	type WeightInfo = weights::cumulus_pallet_parachain_system::WeightInfo<Runtime>;
 	type RelayParentOffset = ConstU32<RELAY_PARENT_OFFSET>;
+	type ConsumptionRecordSource = ();
 }
 
 type ConsensusHook = cumulus_pallet_aura_ext::FixedVelocityConsensusHook<
@@ -497,7 +577,7 @@ impl pallet_session::Config for Runtime {
 	type ShouldEndSession = ValidatorCollators;
 	type NextSessionRotation = pallet_session::PeriodicSessions<ConstU32<PERIOD>, ConstU32<OFFSET>>;
 	type SessionManager =
-		pallet_session::UnionSessionManager<CollatorSelection, ValidatorCollators>;
+		system_parachains_common::validator_collators::InterleavedSessionManager<Runtime>;
 	// Essentially just Aura, but let's be pedantic.
 	type SessionHandler = <SessionKeys as sp_runtime::traits::OpaqueKeys>::KeyTypeIdProviders;
 	type Keys = SessionKeys;
@@ -565,7 +645,7 @@ parameter_types! {
 		+ <<Runtime as pallet_collator_selection::Config>::MaxInvulnerables as frame_support::traits::Get<u32>>::get()
 		+ <<Runtime as pallet_collator_selection::Config>::MaxCandidates as frame_support::traits::Get<u32>>::get()
 		+ LEFT_AUTHORS_BUFFER;
-	// Validators contribute no collators until governance raises the cap.
+	// No validators collate while no cap is stored.
 	pub const DefaultMaxCollators: pallet_validator_collators::CollatorDraw =
 		pallet_validator_collators::CollatorDraw::None;
 }
@@ -644,6 +724,12 @@ pub enum ProxyType {
 	IdentityJudgement,
 	/// Collator selection proxy. Can execute calls related to collator selection mechanism.
 	Collator,
+	/// Validator stash proxy. Can do what `StakingOperator` does, and add or remove
+	/// `StakingOperator` proxies.
+	Staking,
+	/// Operator proxy for validators collating here. Can set and purge session keys, also in
+	/// `Utility` batches (batch, batch_all, force_batch).
+	StakingOperator,
 }
 
 impl InstanceFilter<RuntimeCall> for ProxyType {
@@ -710,6 +796,26 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::Utility { .. } |
 					RuntimeCall::Multisig { .. }
 			),
+			ProxyType::Staking =>
+				ProxyType::StakingOperator.filter(c) ||
+					matches!(
+						c,
+						RuntimeCall::Proxy(pallet_proxy::Call::add_proxy {
+							proxy_type: ProxyType::StakingOperator,
+							..
+						}) | RuntimeCall::Proxy(pallet_proxy::Call::remove_proxy {
+							proxy_type: ProxyType::StakingOperator,
+							..
+						})
+					),
+			ProxyType::StakingOperator => matches!(
+				c,
+				RuntimeCall::Session(pallet_session::Call::set_keys { .. }) |
+					RuntimeCall::Session(pallet_session::Call::purge_keys { .. }) |
+					RuntimeCall::Utility(pallet_utility::Call::batch { .. }) |
+					RuntimeCall::Utility(pallet_utility::Call::batch_all { .. }) |
+					RuntimeCall::Utility(pallet_utility::Call::force_batch { .. })
+			),
 		}
 	}
 
@@ -721,6 +827,8 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			(ProxyType::Identity, ProxyType::IdentityJudgement) => true,
 			(ProxyType::NonTransfer, ProxyType::IdentityJudgement) => true,
 			(ProxyType::NonTransfer, ProxyType::Collator) => true,
+			(ProxyType::NonTransfer, ProxyType::Staking | ProxyType::StakingOperator) => true,
+			(ProxyType::Staking, ProxyType::StakingOperator) => true,
 			_ => false,
 		}
 	}
@@ -959,13 +1067,13 @@ construct_runtime!(
 		Identity: pallet_identity = 50,
 
 		// Individuality: personhood and everything built on it.
+		// Indices follow the individuality-community reference runtime (`next-people-paseo`);
+		// gaps are pallets it has or had that are not deployed here. Exception: `NetworkSuffix`
+		// is 74 there but 75 here, which is already live.
 		People: indiv_pallet_people = 51,
-		// 52: never used.
-		// 53: never used.
-		// 54: never used.
-		// 55: never used.
-		// 56: never used.
-		// 57: never used.
+		Game: indiv_pallet_game = 55,
+		Score: indiv_pallet_score = 56,
+		NftCredits: indiv_pallet_nft_credits = 57,
 		DummyDim: indiv_pallet_dummy_dim = 59,
 		PeopleLite: indiv_pallet_people_lite = 62,
 		Resources: indiv_pallet_resources = 63,
@@ -973,10 +1081,10 @@ construct_runtime!(
 		Members: indiv_pallet_members = 67,
 		Coinage: indiv_pallet_coinage = 68,
 		MembersNotifier: indiv_pallet_members_notifier = 69,
-		// 70: never used.
-		// 71: never used.
+		Airdrop: indiv_pallet_airdrop = 70,
+		Honour: indiv_pallet_honour = 71,
+		PeopleAirdrops: indiv_pallet_people_airdrops = 72,
 		Parameters: pallet_parameters = 73,
-		// 74: never used.
 		NetworkSuffix: indiv_pallet_network_suffix = 75,
 	}
 );
@@ -1029,16 +1137,22 @@ mod benches {
 		[pallet_xcm_benchmarks::fungible, XcmBalances]
 		[pallet_xcm_benchmarks::generic, XcmGeneric]
 		// Individuality
+		[indiv_pallet_airdrop, Airdrop]
 		[indiv_pallet_chunks_manager, ChunksManager]
 		[indiv_pallet_coinage, Coinage]
 		[indiv_pallet_dummy_dim, DummyDim]
+		[indiv_pallet_game, Game]
+		[indiv_pallet_honour, Honour]
 		[indiv_pallet_members, Members]
 		[indiv_pallet_members_notifier, MembersNotifier]
+		[indiv_pallet_nft_credits, NftCredits]
 		[indiv_pallet_origin_restriction, OriginRestriction]
 		[indiv_pallet_people, People]
 		[indiv_pallet_people_lite, PeopleLite]
 		[indiv_pallet_relay_randomness, RelayRandomness]
 		[indiv_pallet_resources, Resources]
+		[indiv_pallet_score, Score]
+		[indiv_pallet_people_airdrops, PeopleAirdrops]
 	);
 
 	impl frame_system_benchmarking::Config for Runtime {
@@ -1054,7 +1168,9 @@ mod benches {
 		}
 
 		fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-			Some(RuntimeCall::Utility(pallet_utility::Call::batch { calls }))
+			Some(RuntimeCall::Utility(pallet_utility::Call::batch {
+				calls: calls.into_iter().map(Into::into).collect(),
+			}))
 		}
 	}
 
@@ -1135,14 +1251,16 @@ mod benches {
 
 		/// `Utility::batch`, so weighing a `Transact` recurses over every nested call.
 		fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-			Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch { calls }))
+			Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch {
+				calls: calls.into_iter().map(Into::into).collect(),
+			}))
 		}
 
 		/// `Multisig::as_multi_threshold_1`, a single-call dispatcher to nest calls with.
 		fn wrap_call(call: RuntimeCall) -> Option<RuntimeCall> {
 			Some(RuntimeCall::Multisig(pallet_multisig::Call::<Runtime>::as_multi_threshold_1 {
 				other_signatories: Vec::new(),
-				call: alloc::boxed::Box::new(call),
+				call: alloc::boxed::Box::new(call.into()),
 			}))
 		}
 	}
@@ -1595,6 +1713,44 @@ impl_runtime_apis! {
 			xcm_runtime_apis::authorized_aliases::Error
 		> {
 			PolkadotXcm::is_authorized_alias(origin, target)
+		}
+	}
+
+	impl indiv_pallet_game::runtime_api::PalletGameApi<Block, AccountId> for Runtime {
+		fn tenure_credits(
+			player: indiv_support::identity::AccountOrPerson<AccountId>,
+		) -> Result<u32, sp_runtime::DispatchError> {
+			Game::tenure_credits(player)
+		}
+	}
+
+	#[api_version(2)]
+	impl indiv_pallet_nft_credits::runtime_api::NftCreditsApi<Block, AccountId, BlockNumber> for Runtime {
+		fn nft_claim_credit_roots(
+			claimant: indiv_support::identity::AccountOrPerson<AccountId>,
+		) -> Vec<(BlockNumber, indiv_support::credit_trees::NftClaimCreditTree)> {
+			NftCredits::nft_claim_credit_roots(&claimant)
+		}
+
+		fn nft_claim_credit_proofs(
+			tree_block: BlockNumber,
+			claimant: indiv_support::identity::AccountOrPerson<AccountId>,
+		) -> Result<Vec<indiv_pallet_nft_credits::NftClaimCreditProof>, indiv_pallet_nft_credits::NftClaimCreditProofError> {
+			NftCredits::nft_claim_credit_proofs(tree_block, &claimant)
+		}
+
+		fn nft_claim_credit_proof_from_awards(
+			tree_block: BlockNumber,
+			awards: Vec<indiv_pallet_nft_credits::NftClaimCreditAward<AccountId>>,
+			leaf_index: u32,
+		) -> Result<indiv_pallet_nft_credits::NftClaimCreditProof, indiv_pallet_nft_credits::NftClaimCreditProofError> {
+			NftCredits::nft_claim_credit_proof_from_awards(tree_block, awards, leaf_index)
+		}
+
+		fn nft_claim_credit_blocks(
+			claimant: indiv_support::identity::AccountOrPerson<AccountId>,
+		) -> Vec<(BlockNumber, indiv_pallet_nft_credits::NftClaimCreditBlockState)> {
+			NftCredits::nft_claim_credit_blocks(&claimant)
 		}
 	}
 

@@ -791,8 +791,8 @@ fn invalid_xcm_traps_funds_on_ah() {
 			assets,
 			payload: XcmPayload::Raw(instructions.to_vec()),
 			claimer: Some(claimer_bytes),
-			value: EXECUTION_IN_ETHER,
-			execution_fee: EXECUTION_IN_ETHER,
+			value: MIN_ETHER_BALANCE * 2,
+			execution_fee: MIN_ETHER_BALANCE * 2,
 			relayer_fee: RELAYER_REWARD_IN_ETHER,
 		};
 
@@ -820,6 +820,9 @@ fn invalid_xcm_traps_funds_on_ah() {
 			AssetHubPolkadot,
 			vec![RuntimeEvent::PolkadotXcm(pallet_xcm::Event::AssetsTrapped { .. }) => {},]
 		);
+		let trap_account = asset_hub_polkadot_runtime::PolkadotXcm::trap_account()
+			.expect("the trap location converts to an account");
+		assert!(ForeignAssets::balance(eth_location(), trap_account) > 0);
 	});
 }
 

@@ -36,7 +36,7 @@ fn schedule_on_next_block(
 		when: current_block + 1,
 		maybe_periodic: None,
 		priority: 0,
-		call: Box::new(inner_call),
+		call: Box::new(inner_call.into()),
 	})
 }
 

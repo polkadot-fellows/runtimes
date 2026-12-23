@@ -28,9 +28,11 @@
       "pallet_xcm_benchmarks::fungible": "templates/xcm-bench-template.hbs"
     },
     "benchmarks_exclude_pallets": [
-      "pallet_staking",
-      "polkadot_runtime_common::paras_registrar"
-    ]
+      "pallet_staking"
+    ],
+    "benchmarks_exclude_extrinsics": {
+      "polkadot_runtime_common::paras_registrar": ["schedule_code_upgrade"]
+    }
   },
   {
     "name": "kusama",
@@ -59,9 +61,11 @@
       "pallet_xcm_benchmarks::fungible": "templates/xcm-bench-template.hbs"
     },
     "benchmarks_exclude_pallets": [
-      "pallet_staking",
-      "polkadot_runtime_common::paras_registrar"
-    ]
+      "pallet_staking"
+    ],
+    "benchmarks_exclude_extrinsics": {
+      "polkadot_runtime_common::paras_registrar": ["schedule_code_upgrade"]
+    }
   },
   {
     "name": "glutton-kusama",

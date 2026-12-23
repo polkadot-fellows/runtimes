@@ -134,7 +134,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 	spec_name: Cow::Borrowed("collectives"),
 	impl_name: Cow::Borrowed("collectives"),
 	authoring_version: 1,
-	spec_version: 2_007_002,
+	spec_version: 2_008_000,
 	impl_version: 0,
 	apis: RUNTIME_API_VERSIONS,
 	transaction_version: 7,
@@ -264,17 +264,37 @@ impl pallet_accumulate_and_forward::Config for Runtime {
 	type MinTransferAmount = MinForwardAmount;
 	type BlockNumberProvider = cumulus_pallet_parachain_system::RelaychainDataProvider<Runtime>;
 	type WeightInfo = weights::pallet_accumulate_and_forward::WeightInfo<Runtime>;
+	#[cfg(feature = "runtime-benchmarks")]
+	type BenchmarkHelper = xcm_builder::TeleportForwarderBenchmarkHelper<
+		polkadot_runtime_common::xcm_sender::ToParachainDeliveryHelper<
+			xcm_config::XcmConfig,
+			(),
+			PriceForSiblingParachainDelivery,
+			polkadot_runtime_constants::system_parachain::AssetHubParaId,
+			ParachainSystem,
+		>,
+		AssetHubLocation,
+	>;
 }
 
 parameter_types! {
 	/// Relay Chain `TransactionByteFee` / 10
 	pub const TransactionByteFee: Balance = system_parachains_constants::polkadot::fee::TRANSACTION_BYTE_FEE;
+	/// Share of tx and XCM execution fees for the DAP; tips go to the collators.
+	pub const AccumulateForwardFeePercent: sp_runtime::Percent = sp_runtime::Percent::from_percent(100);
 }
+
+/// Sends fees to the DAP, via the accumulation account, and tips to the collators.
+pub type DealWithFeesAccumulate = pallet_accumulate_and_forward::DealWithFeesSplit<
+	Runtime,
+	AccumulateForwardFeePercent,
+	ResolveTo<StakingPot, Balances>,
+>;
 
 impl pallet_transaction_payment::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
 	type OnChargeTransaction =
-		pallet_transaction_payment::FungibleAdapter<Balances, ResolveTo<StakingPot, Balances>>;
+		pallet_transaction_payment::FungibleAdapter<Balances, DealWithFeesAccumulate>;
 	type WeightToFee = WeightToFee<Self>;
 	type LengthToFee = ConstantMultiplier<Balance, TransactionByteFee>;
 	type FeeMultiplierUpdate = SlowAdjustingFeeUpdate<Self>;
@@ -354,6 +374,23 @@ pub enum ProxyType {
 	Ambassador,
 	/// Secretary proxy. Allows calls related to the Secretary collective
 	Secretary,
+	/// Can only vote on, open and place the decision deposit for Fellowship referenda of one
+	/// track. Meant for the kill switch bots: a Fellow points one at their bot, so a leaked bot
+	/// key can only act on that track, with that Fellow's vote and deposits.
+	#[codec(index = 8)]
+	Track(fellowship::tracks::TrackId),
+}
+
+/// The track of an ongoing Fellowship referendum.
+///
+/// Reads the referendum from storage. Proxy filters aren't metered, but it's one read and only
+/// `ProxyType::Track` proxies do it.
+fn fellowship_track_of(index: u32) -> Option<fellowship::tracks::TrackId> {
+	use pallet_referenda::{ReferendumInfo, ReferendumInfoFor};
+	match ReferendumInfoFor::<Runtime, fellowship::FellowshipReferendaInstance>::get(index) {
+		Some(ReferendumInfo::Ongoing(status)) => Some(status.track),
+		_ => None,
+	}
 }
 
 /// `pallet_salary` calls that only pay the claimant itself.
@@ -417,6 +454,23 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::Utility { .. } |
 					RuntimeCall::Multisig { .. }
 			),
+			ProxyType::Track(track) => match c {
+				RuntimeCall::FellowshipCollective(pallet_ranked_collective::Call::vote {
+					poll,
+					..
+				}) |
+				RuntimeCall::FellowshipReferenda(
+					pallet_referenda::Call::place_decision_deposit { index: poll },
+				) => fellowship_track_of(*poll) == Some(*track),
+				RuntimeCall::FellowshipReferenda(pallet_referenda::Call::submit {
+					proposal_origin,
+					..
+				}) => {
+					use pallet_referenda::TracksInfo as _;
+					fellowship::tracks::TracksInfo::track_for(proposal_origin) == Ok(*track)
+				},
+				_ => false,
+			},
 			ProxyType::Fellowship => matches!(
 				c,
 				RuntimeCall::FellowshipCollective { .. } |
@@ -456,8 +510,11 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				ProxyType::Collator |
 				ProxyType::Alliance |
 				ProxyType::Fellowship |
-				ProxyType::Ambassador,
+				ProxyType::Ambassador |
+				ProxyType::Track(_),
 			) => true,
+			// It allows every Fellowship referenda and voting call.
+			(ProxyType::Fellowship, ProxyType::Track(_)) => true,
 			_ => false,
 		}
 	}
@@ -499,6 +556,7 @@ impl cumulus_pallet_parachain_system::Config for Runtime {
 	type ConsensusHook = ConsensusHook;
 	type WeightInfo = weights::cumulus_pallet_parachain_system::WeightInfo<Runtime>;
 	type RelayParentOffset = ConstU32<0>;
+	type ConsumptionRecordSource = ();
 }
 
 type ConsensusHook = cumulus_pallet_aura_ext::FixedVelocityConsensusHook<
@@ -944,12 +1002,36 @@ pub mod migrations {
 			CoreFellowshipToRelayBlockNumber,
 			ambassador::AmbassadorCoreInstance,
 		>,
+		DrainLegacyTreasury<LegacyTreasuryAccount>,
+		DrainLegacyTreasury<LegacyRelayTreasuryAccount>,
 		// polkadot-sdk#12876: `LastProcessedHrmpMessage` gains the HRMP sender.
 		cumulus_pallet_parachain_system::migration::MigrateV3ToV4<crate::Runtime>,
 		// polkadot-sdk#13259: Proposals are rekeyed by `hash((call, threshold))`.
 		pallet_collective::migrations::v5::MigrateToV5<Runtime, AllianceCollective>,
+		pallet_xcm::migration::v2::MigrateToV2<crate::Runtime>,
 		stale_scheduler_lookups::RemoveStaleSchedulerLookups,
 	);
+
+	parameter_types! {
+		/// The local `py/trsry` account.
+		pub LegacyTreasuryAccount: AccountId =
+			sp_runtime::traits::AccountIdConversion::into_account_truncating(&system_parachains_constants::TREASURY_PALLET_ID);
+		/// The Relay Chain treasury's account here, which collected XCM delivery fees before the
+		/// DAP.
+		pub LegacyRelayTreasuryAccount: AccountId =
+			<xcm_config::LocationToAccountId as xcm_executor::traits::ConvertLocation<_>>::convert_location(
+				&Location::new(1, PalletInstance(polkadot_runtime_constants::TREASURY_PALLET_ID)),
+			)
+			.unwrap_or(LegacyTreasuryAccount::get());
+	}
+
+	/// Drains a legacy treasury account to the DAP, via the accumulation account.
+	pub type DrainLegacyTreasury<Source> = system_parachains_common::migrations::DrainAccount<
+		Runtime,
+		Balances,
+		Source,
+		AccumulateForward,
+	>;
 
 	/// Relay Chain blocks per local block: this chain builds at most one block per slot, and its
 	/// slots are twice as long as the Relay Chain's.
@@ -1082,7 +1164,9 @@ mod benches {
 		}
 
 		fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-			Some(RuntimeCall::Utility(pallet_utility::Call::batch { calls }))
+			Some(RuntimeCall::Utility(pallet_utility::Call::batch {
+				calls: calls.into_iter().map(Into::into).collect(),
+			}))
 		}
 	}
 
@@ -1150,14 +1234,16 @@ mod benches {
 
 		/// `Utility::batch`, so weighing a `Transact` recurses over every nested call.
 		fn batch_call(calls: Vec<RuntimeCall>) -> Option<RuntimeCall> {
-			Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch { calls }))
+			Some(RuntimeCall::Utility(pallet_utility::Call::<Runtime>::batch {
+				calls: calls.into_iter().map(Into::into).collect(),
+			}))
 		}
 
 		/// `Multisig::as_multi_threshold_1`, a single-call dispatcher to nest calls with.
 		fn wrap_call(call: RuntimeCall) -> Option<RuntimeCall> {
 			Some(RuntimeCall::Multisig(pallet_multisig::Call::<Runtime>::as_multi_threshold_1 {
 				other_signatories: Vec::new(),
-				call: alloc::boxed::Box::new(call),
+				call: alloc::boxed::Box::new(call.into()),
 			}))
 		}
 	}

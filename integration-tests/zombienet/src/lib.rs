@@ -73,6 +73,7 @@ pub fn small_network() -> Result<NetworkConfig, Error> {
 				.with_chain_spec_command(CMD_TPL)
 				.chain_spec_command_is_local(true)
 				.with_chain("bulletin-polkadot-local")
+				.with_default_args(vec![("--authoring", "slot-based").into()])
 				.with_collator(|n| n.with_name(COLLATOR_1010_1))
 				.with_collator(|n| n.with_name(COLLATOR_1010_2))
 		});
