@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Fixed
 
 - Polkadot Relay: recount four HRMP pending request counters that still include requests to offboarded recipients.
+- Asset Hub Polkadot: fix the weight for `NftClaims::claim` ([#1450](https://github.com/polkadot-fellows/runtimes/pull/1450)).
 
 ## [2.8.0] 21.12.2026
 
