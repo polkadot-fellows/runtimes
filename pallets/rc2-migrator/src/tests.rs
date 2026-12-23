@@ -1336,25 +1336,10 @@ fn held_moved_events() -> Vec<(Location, Location, u128)> {
 				claimer,
 				ah_claimer,
 				amount,
-			}) => Some((claimer.try_into().expect("claimer converts"), ah_claimer, amount)),
+			}) => Some((claimer, ah_claimer, amount)),
 			_ => None,
 		})
 		.collect()
-}
-
-/// The held asset traps removed without moving so far, sorted: the claimer, whether the trap
-/// holds the native token, and the amount.
-fn held_not_moved_events() -> Vec<(Location, bool, u128)> {
-	let mut events: Vec<(Location, bool, u128)> = System::events()
-		.into_iter()
-		.filter_map(|record| match record.event {
-			RuntimeEvent::Rc2Migrator(Event::HeldAssetTrapNotMoved { claimer, native, amount }) =>
-				Some((claimer.try_into().expect("claimer converts"), native, amount)),
-			_ => None,
-		})
-		.collect();
-	events.sort_by_key(|event| event.encode());
-	events
 }
 
 /// The claimer and amount of a message that has Asset Hub trap what it teleports in, `None` for
@@ -1461,8 +1446,9 @@ fn only_the_listed_traps_pallet_xcm_still_holds_are_moved() {
 		list_trap(&claimed);
 		let unlisted_key = make_trap(&unlisted, 1);
 
-		// WHEN the stage runs, with nobody handing anything over.
-		run_blocks(1);
+		// WHEN the stage runs, with nobody handing anything over: a block for the legacy traps,
+		// and one that finds no held trap.
+		run_blocks(2);
 
 		// THEN only the first moves. The unlisted trap stays in `pallet-xcm`, and the machine
 		// moves on all the same.
@@ -1485,7 +1471,7 @@ fn a_trap_is_found_only_with_the_assets_in_the_version_they_were_trapped_in() {
 		list_trap(&current);
 
 		// WHEN the stage runs. THEN no trap matches, and nothing moves.
-		run_blocks(1);
+		run_blocks(2);
 		assert_eq!(AssetTraps::get(key), 1);
 		assert!(moved_events().is_empty());
 		assert_stage(Stage::Sweep);
@@ -1540,8 +1526,8 @@ fn the_listed_traps_move_to_asset_hubs_asset_traps() {
 		]);
 		let issuance = total_issuance();
 
-		// WHEN the stage runs.
-		run_blocks(1);
+		// WHEN the stage runs: a block for the legacy traps, and one that finds no held trap.
+		run_blocks(2);
 
 		// THEN Asset Hub is sent one message per trap, to trap what it held times how many times
 		// it was made, for the claimer as Asset Hub names it. Nothing is deposited into any
@@ -1594,9 +1580,15 @@ fn the_legacy_traps_take_a_message_each_and_as_many_blocks_as_the_limits_need() 
 		assert_eq!(sent().len(), 4);
 		assert_stage(Stage::MoveAssetTraps { next: 4 });
 
-		// WHEN the next block runs. THEN it moves the last one and the machine moves on.
+		// WHEN the next block runs. THEN it moves the last one, and the stage holds past the end
+		// of the list.
 		run_blocks(1);
 		assert_eq!(ah_traps().len(), 5);
+		assert_stage(Stage::MoveAssetTraps { next: 5 });
+
+		// WHEN the next block runs. THEN it finds no held trap, and the machine moves on.
+		run_blocks(1);
+		assert_eq!(sent().len(), 5);
 		assert_stage(Stage::Sweep);
 		assert_eq!(RcMigratedBalance::<Test>::get().ah_asset_traps, 50);
 	});
@@ -1688,7 +1680,6 @@ fn a_held_trap_moves_whatever_its_claimer_and_amount() {
 		expected.sort_by_key(|trap| trap.encode());
 		assert_eq!(ah_traps(), expected);
 		assert!(ah_deposits().is_empty());
-		assert!(held_not_moved_events().is_empty());
 		assert_eq!(trap_account_balance(), ED);
 		assert_eq!(RcMigratedBalance::<Test>::get().ah_free, AH_ED - 1 + 140);
 		assert_stage(Stage::Sweep);
@@ -1734,36 +1725,42 @@ fn a_held_traps_claimer_is_named_as_asset_hub_names_it() {
 }
 
 #[test]
-fn a_held_trap_the_trap_account_does_not_hold_is_removed_without_moving() {
+fn a_held_trap_whose_claimer_has_no_location_on_asset_hub_is_left_for_sweep() {
 	new_test_ext().execute_with(|| {
-		// GIVEN a held trap, a record of assets the trap account never received, and a record of
-		// a token other than this chain's.
+		// GIVEN a held trap whose claimer cannot be written from Asset Hub: there is no room for
+		// one more parent.
 		set_up_trap_account();
-		make_held_trap(Parachain(2000), 30);
-		let (not_received, native) = held_trap_key(Parachain(2001));
-		HeldAssetTraps::insert(&not_received, &native, 40);
-		let (other_token, _) = held_trap_key(Parachain(2002));
-		let parent = VersionedAssetId::from(AssetId(Location::parent()));
-		HeldAssetTraps::insert(&other_token, &parent, 5);
+		let claimer = Location::new(255, Here);
+		make_held_trap(claimer.clone(), 30);
 		at_asset_traps(&[]);
-		let issuance = total_issuance();
+		let ledger = RcMigratedBalance::<Test>::get();
 
 		// WHEN the stage runs.
 		run_blocks(1);
 
-		// THEN only the first moves, and only it is burned.
-		assert_eq!(ah_traps(), vec![(Location::new(1, [Parachain(2000)]), 30)]);
-		assert_eq!(total_issuance(), issuance - 30);
-		assert_eq!(RcMigratedBalance::<Test>::get().ah_free, 30);
-		assert_eq!(trap_account_balance(), ED, "the existential deposit does not move");
-
-		// THEN the other two are reported, and no record is left to hold the stage.
-		let mut not_moved =
-			vec![(Parachain(2001).into(), true, 40), (Parachain(2002).into(), false, 5)];
-		not_moved.sort_by_key(|event: &(Location, bool, u128)| event.encode());
-		assert_eq!(held_not_moved_events(), not_moved);
-		assert_eq!(HeldAssetTraps::iter().count(), 0);
+		// THEN `pallet-xcm` no longer has it on record, and nothing is sent or booked. What was
+		// trapped stays in the trap account, for Sweep to take.
+		assert_eq!(held_trap(claimer), 0);
+		assert!(sent().is_empty());
+		assert_eq!(trap_account_balance(), ED + 30);
+		assert_eq!(RcMigratedBalance::<Test>::get(), ledger);
 		assert_stage(Stage::Sweep);
+	});
+}
+
+#[test]
+#[should_panic(expected = "the trap account holds what a held asset trap has on record")]
+fn a_held_trap_the_trap_account_does_not_hold_is_a_defensive_failure() {
+	new_test_ext().execute_with(|| {
+		// GIVEN a record of assets the trap account never received, which `pallet-xcm` cannot
+		// leave behind on this chain.
+		set_up_trap_account();
+		let (claimer, native) = held_trap_key(Parachain(2000));
+		HeldAssetTraps::insert(&claimer, &native, 40);
+		at_asset_traps(&[]);
+
+		// WHEN the stage runs. THEN the migrator reports a defensive failure.
+		run_blocks(1);
 	});
 }
 
@@ -1860,7 +1857,7 @@ fn a_rewind_does_not_send_a_trap_twice() {
 			Stage::MoveAssetTraps { next: 0 }
 		));
 		assert_ok!(Rc2Migrator::resume_migration(RuntimeOrigin::root()));
-		run_blocks(1);
+		run_blocks(2);
 
 		// THEN nothing more is sent or booked, and the machine moves on.
 		assert_eq!(sent().len(), 2);
@@ -1974,7 +1971,7 @@ fn an_xcm_v1_trap_moves_from_under_the_key_the_live_chain_keeps_it_under() {
 		}
 
 		// WHEN the stage runs. THEN they move like any other trap.
-		run_blocks(1);
+		run_blocks(2);
 		expected.sort_by_key(|trap| trap.encode());
 		assert_eq!(ah_traps(), expected);
 		assert_eq!(AssetTraps::iter().count(), 0);

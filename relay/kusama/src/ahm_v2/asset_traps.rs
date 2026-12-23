@@ -14,7 +14,8 @@
 // You should have received a copy of the GNU General Public License
 // along with Polkadot. If not, see <http://www.gnu.org/licenses/>.
 //! The legacy XCM asset traps of this chain, for `pallet_rc2_migrator::Config::LegacyAssetTraps`:
-//! the 295 keys `XcmPallet::AssetTraps` held on 2026-12-21. Each holds only the native token.
+//! the 295 keys `XcmPallet::AssetTraps` held on 2026-12-21, at block 36616377. Each holds only the
+//! native token.
 //!
 //! `pallet-xcm` keeps only the hash of each of these traps, so this list is what lets the
 //! migrator move them to Asset Hub without anybody handing them over. The traps `pallet-xcm` made
@@ -432,6 +433,17 @@ mod tests {
 	use sp_io::hashing::blake2_256;
 
 	/// The keys worked out here are the ones the chain held the traps under.
+	///
+	/// To check the expected hash against a chain, at a block:
+	/// 1. Read every storage key under the prefix of `XcmPallet::AssetTraps`,
+	///    `0x1405f2411d0af5a7ff397e7c9dc68d19d499693d59a5a8e17fe4824942a77f46`, for example with
+	///    the `state_getKeysPaged` RPC. The map hashes its key with `Identity`, so the last 32
+	///    bytes of a storage key are the key of a trap.
+	/// 2. Sort those 32-byte keys as bytes, and concatenate them.
+	/// 3. Take the blake2-256 of the result.
+	///
+	/// It is the hash below if the chain holds exactly the listed traps at that block, as it did
+	/// at the block named at the top of this file.
 	#[test]
 	fn the_listed_traps_have_the_keys_the_chain_holds_them_under() {
 		let mut keys: Vec<_> = legacy()
