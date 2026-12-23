@@ -1482,6 +1482,10 @@ fn honour_calls_need_a_proof_of_personhood() {
 		.execute_with(|| {
 			let _person = seed_people_ring_with_one_person();
 			pallet_timestamp::Now::<Runtime>::put(NOW * 1_000);
+			// GIVEN the accumulation account holds its ED, so that it can receive the fee.
+			let ed: crate::Balance = ExistentialDeposit::get();
+			let accumulation_account = AccumulateForward::accumulation_account();
+			assert_ok!(<Balances as Mutate<_>>::mint_into(&accumulation_account, ed));
 			let alice = AccountId::from(ALICE);
 			assert_ok!(<Balances as Mutate<_>>::mint_into(&alice, UNITS));
 
@@ -1550,6 +1554,43 @@ fn dust_accumulates_instead_of_being_burned() {
 }
 
 #[test]
+fn legacy_treasuries_drain_to_the_accumulation_account() {
+	use crate::migrations::{LegacyRelayTreasuryAccount, LegacyTreasuryAccount, Unreleased};
+	parachains_runtimes_test_utils::ExtBuilder::<Runtime>::default()
+		.build()
+		.execute_with(|| {
+			system_parachains_test_utils::legacy_treasuries_drain_to_the_accumulation_account::<
+				Runtime,
+				Unreleased,
+			>(vec![LegacyTreasuryAccount::get(), LegacyRelayTreasuryAccount::get()])
+		});
+}
+
+#[test]
+fn fees_accumulate_and_tips_go_to_collators() {
+	parachains_runtimes_test_utils::ExtBuilder::<Runtime>::default()
+		.build()
+		.execute_with(|| {
+			system_parachains_test_utils::fees_accumulate_and_tips_go_to_collators::<
+				Runtime,
+				crate::DealWithFeesAccumulate,
+			>(crate::xcm_config::StakingPot::get())
+		});
+}
+
+#[test]
+fn xcm_execution_fees_go_to_the_accumulation_account() {
+	parachains_runtimes_test_utils::ExtBuilder::<Runtime>::default()
+		.build()
+		.execute_with(|| {
+			system_parachains_test_utils::xcm_execution_fees_go_to_the_accumulation_account::<
+				Runtime,
+				crate::xcm_config::XcmConfig,
+			>(crate::xcm_config::RelayLocation::get())
+		});
+}
+
+#[test]
 fn forward_period_counts_relay_blocks() {
 	use parachains_runtimes_test_utils::ExtBuilder;
 
@@ -1589,6 +1630,68 @@ mod validator_collators {
 					era,
 					validators.into_iter().collect::<std::collections::BTreeSet<_>>().try_into().unwrap(),
 				));
+			},
+		);
+	}
+
+	#[test]
+	fn drawn_validators_sit_between_the_invulnerables() {
+		system_parachains_test_utils::validator_collators::drawn_validators_sit_between_the_invulnerables::<
+			Runtime,
+			AllPalletsWithoutSystem,
+		>(
+			|owner| {
+				let generated = SessionKeys::generate(&owner.encode(), None);
+				(generated.keys, generated.proof.encode())
+			},
+			|era, validators| {
+				assert_ok!(ValidatorCollators::set_validators(
+					asset_hub_origin(),
+					era,
+					validators.into_iter().collect::<std::collections::BTreeSet<_>>().try_into().unwrap(),
+				));
+			},
+		);
+	}
+
+	#[test]
+	fn governance_stops_validator_collation() {
+		system_parachains_test_utils::validator_collators::governance_stops_validator_collation::<
+			Runtime,
+			AllPalletsWithoutSystem,
+		>(
+			|owner| {
+				let generated = SessionKeys::generate(&owner.encode(), None);
+				(generated.keys, generated.proof.encode())
+			},
+			|era, validators| {
+				assert_ok!(ValidatorCollators::set_validators(
+					asset_hub_origin(),
+					era,
+					validators
+						.into_iter()
+						.collect::<std::collections::BTreeSet<_>>()
+						.try_into()
+						.unwrap(),
+				));
+			},
+			|| {
+				cumulus_pallet_parachain_system::Pallet::<Runtime>::open_outbound_hrmp_channel_for_benchmarks_or_tests(
+					ASSET_HUB_ID.into(),
+				);
+				frame_system::Pallet::<Runtime>::reset_events();
+				<ValidatorCollators as frame_support::traits::Hooks<_>>::on_poll(
+					pallet_validator_collators::ReportPeriod::<Runtime>::get(),
+					&mut frame_support::weights::WeightMeter::new(),
+				);
+				frame_system::Pallet::<Runtime>::events().iter().any(|record| {
+					matches!(
+						record.event,
+						crate::RuntimeEvent::XcmpQueue(
+							cumulus_pallet_xcmp_queue::Event::XcmpMessageSent { .. }
+						)
+					)
+				})
 			},
 		);
 	}
@@ -1636,6 +1739,67 @@ mod validator_collators {
 	}
 
 	#[test]
+	fn only_drawn_collators_earn_points() {
+		system_parachains_test_utils::validator_collators::only_drawn_collators_earn_points::<
+			Runtime,
+			XcmpQueue,
+		>(AssetHubLocation::get(), ReportBlocksToAssetHub::encoded_call);
+	}
+
+	#[test]
+	fn blocks_count_for_the_draw_they_were_authored_under() {
+		system_parachains_test_utils::validator_collators::blocks_count_for_the_draw_they_were_authored_under::<
+			Runtime,
+			XcmpQueue,
+		>(AssetHubLocation::get(), ReportBlocksToAssetHub::encoded_call);
+	}
+
+	#[test]
+	fn failed_report_keeps_the_counts() {
+		system_parachains_test_utils::validator_collators::failed_report_keeps_the_counts::<Runtime>(
+			AssetHubLocation::get(),
+		);
+	}
+
+	#[test]
+	fn migrations_run_at_the_release_that_ships_them() {
+		// GIVEN the gate of the one-off migrations
+		// THEN this runtime's spec is not above it, else they never run on chain
+		assert!(
+			crate::VERSION.spec_version <= crate::ValidatorCollationMigrationVersion::get(),
+			"set `ValidatorCollationMigrationVersion` to the released `spec_version`, or remove these \
+			 migrations if a release already shipped them"
+		);
+	}
+
+	#[test]
+	fn shipped_upgrade_leaves_validator_collation_off() {
+		system_parachains_test_utils::validator_collators::upgrade_stores_no_cap::<
+			Runtime,
+			crate::migrations::SingleBlockMigrations,
+		>(crate::ValidatorCollationMigrationVersion::get());
+	}
+
+	#[test]
+	fn set_max_collators_replaces_governance_cap() {
+		// Not part of `SingleBlockMigrations`, so tested on its own.
+		system_parachains_test_utils::validator_collators::set_max_collators_replaces_governance_cap::<
+			Runtime,
+			system_parachains_common::validator_collators::SetMaxCollators<
+				Runtime,
+				frame_support::traits::ConstU32<
+					{ system_parachains_common::validator_collators::INITIAL_MAX_COLLATORS },
+				>,
+				crate::ValidatorCollationMigrationVersion,
+			>,
+		>(
+			pallet_validator_collators::CollatorDraw::UpTo(20),
+			crate::ValidatorCollationMigrationVersion::get(),
+			AssetHubLocation::get(),
+		);
+	}
+
+	#[test]
 	fn full_validator_set_fits_the_message_queue() {
 		system_parachains_test_utils::validator_collators::full_validator_set_fits_the_message_queue::<Runtime>(
 			MessageQueueServiceWeight::get(),
@@ -1672,4 +1836,389 @@ mod validator_collators {
 			Block,
 		>();
 	}
+}
+
+/// Calls that `MembersSubscriber` on Asset Hub sends to `MembersNotifier` over XCM.
+///
+/// `MembersSubscriber` sends them in a `Transact` with `OriginKind::SovereignAccount`, so they
+/// arrive as the signed sovereign account of Asset Hub.
+mod members_notifier_subscriber_xcm {
+	use super::*;
+	use crate::{
+		individuality::{
+			asset_hub_subscription_whitelist, EnsureSiblingParachain, MembersReplayRemoteWeight,
+		},
+		xcm_config::XcmConfig,
+		MembersNotifier, PolkadotXcm, RuntimeEvent, RuntimeGenesisConfig, System,
+	};
+	use asset_hub_polkadot_runtime::individuality::RingRootsNotifierEndpoint;
+	use cumulus_pallet_parachain_system::{
+		relay_state_snapshot::MessagingStateSnapshot, RelevantMessagingState,
+	};
+	use cumulus_primitives_core::{relay_chain::AbridgedHrmpChannel, ParaId};
+	use frame_support::traits::{EnsureOrigin, Get};
+	use indiv_pallet_members_notifier::{
+		Error as NotifierError, Event as NotifierEvent, LastReplayTime, Subscribers,
+	};
+	use indiv_support::{
+		crypto::{BandersnatchVrfVerifiable, GenerateVerifiable},
+		traits::{Identifier, RingIndex, PEOPLE_IDENTIFIER},
+	};
+	use polkadot_runtime_constants::system_parachain::ASSET_HUB_ID;
+	use sp_runtime::{BuildStorage, DispatchError};
+	use verifiable::ring::RingDomainSize;
+	use xcm_executor::{
+		traits::{ConvertLocation, WeightBounds},
+		XcmExecutor,
+	};
+
+	type Weigher = <XcmConfig as xcm_executor::Config>::Weigher;
+
+	/// A sibling parachain that is not a subscriber.
+	const OTHER_SIBLING_ID: u32 = 4242;
+
+	fn asset_hub() -> ParaId {
+		ParaId::from(ASSET_HUB_ID)
+	}
+
+	fn sibling_location(para_id: u32) -> Location {
+		Location::new(1, [Parachain(para_id)])
+	}
+
+	/// Returns the account that a `Transact` with `OriginKind::SovereignAccount` from the sibling
+	/// parachain is dispatched as.
+	fn sovereign_account(para_id: u32) -> AccountId {
+		LocationToAccountId::convert_location(&sibling_location(para_id))
+			.expect("a sibling parachain has a sovereign account")
+	}
+
+	fn third_party_origin() -> RuntimeOrigin {
+		RuntimeOrigin::signed(AccountId::from(ALICE))
+	}
+
+	/// The call is feeless and authorized, so it carries no signature.
+	fn authorized_origin() -> RuntimeOrigin {
+		RuntimeOrigin::from(frame_system::RawOrigin::Authorized)
+	}
+
+	/// Storage that holds the subscription whitelist entry of Asset Hub.
+	fn new_test_ext() -> sp_io::TestExternalities {
+		let mut ext = sp_io::TestExternalities::new(
+			RuntimeGenesisConfig {
+				members_notifier: indiv_pallet_members_notifier::GenesisConfig {
+					subscription_whitelist: asset_hub_subscription_whitelist(),
+					_phantom: Default::default(),
+				},
+				..Default::default()
+			}
+			.build_storage()
+			.expect("runtime genesis builds"),
+		);
+		// Block 0 records no events.
+		ext.execute_with(|| System::set_block_number(1));
+		ext
+	}
+
+	fn set_time(secs: u64) {
+		pallet_timestamp::Now::<Runtime>::put(secs * 1000);
+	}
+
+	/// Pallet index of `MembersNotifier` that `MembersSubscriber` on Asset Hub sends its calls to.
+	fn notifier_pallet_index() -> u8 {
+		RingRootsNotifierEndpoint::get().pallet_index
+	}
+
+	/// Encodes `unsubscribe` as `MembersSubscriber` does, with no parachain specified.
+	fn subscriber_unsubscribe_call() -> Vec<u8> {
+		(notifier_pallet_index(), 1u8, Option::<u32>::None).encode()
+	}
+
+	/// Encodes `request_replay` as `MembersSubscriber` does, for its own parachain.
+	fn subscriber_request_replay_call(identifier: Identifier, indices: Vec<RingIndex>) -> Vec<u8> {
+		(notifier_pallet_index(), 2u8, ASSET_HUB_ID, identifier, indices).encode()
+	}
+
+	/// Builds the message that `MembersSubscriber` sends for `call`.
+	fn subscriber_message(call: Vec<u8>, origin_kind: OriginKind) -> Xcm<RuntimeCall> {
+		Xcm(vec![
+			UnpaidExecution { weight_limit: Unlimited, check_origin: None },
+			Transact { origin_kind, call: call.into(), fallback_max_weight: None },
+		])
+	}
+
+	/// Executes the message that `MembersSubscriber` sends for `call`, as Asset Hub.
+	///
+	/// The outcome is `Complete` also when the call fails, so a test must check the state.
+	fn execute_from_asset_hub(call: Vec<u8>, origin_kind: OriginKind) -> Outcome {
+		XcmExecutor::<XcmConfig>::prepare_and_execute(
+			sibling_location(ASSET_HUB_ID),
+			subscriber_message(call, origin_kind),
+			&mut [0; 32],
+			Weight::MAX,
+			Weight::zero(),
+		)
+	}
+
+	/// Stores a ring root at `ring_index`, which makes the index valid for a replay request.
+	fn insert_ring_root(identifier: Identifier, ring_index: RingIndex) {
+		let intermediate = BandersnatchVrfVerifiable::start_members(RingDomainSize::Domain11);
+		let root = BandersnatchVrfVerifiable::finish_members(intermediate.clone());
+		indiv_pallet_members::Root::<Runtime>::insert(
+			identifier,
+			ring_index,
+			indiv_pallet_members::RingRoot::<Runtime> { root, revision: 0, intermediate },
+		);
+	}
+
+	/// Opens an HRMP channel to Asset Hub, so that `MembersNotifier` can send it a replay.
+	fn open_channel_to_asset_hub() {
+		let channel = AbridgedHrmpChannel {
+			max_capacity: 1000,
+			max_total_size: 1_000_000,
+			max_message_size: 100_000,
+			msg_count: 0,
+			total_size: 0,
+			mqc_head: None,
+		};
+		RelevantMessagingState::<Runtime>::put(MessagingStateSnapshot {
+			dmq_mqc_head: Default::default(),
+			relay_dispatch_queue_remaining_capacity: Default::default(),
+			ingress_channels: Vec::new(),
+			egress_channels: vec![(asset_hub(), channel)],
+		});
+		assert_ok!(PolkadotXcm::force_default_xcm_version(
+			RuntimeOrigin::root(),
+			Some(xcm::latest::VERSION)
+		));
+	}
+
+	/// Returns the number of replays that `MembersNotifier` sent.
+	fn replay_count() -> usize {
+		System::events()
+			.iter()
+			.filter(|record| {
+				matches!(
+					record.event,
+					RuntimeEvent::MembersNotifier(NotifierEvent::ReplayRequested { .. })
+				)
+			})
+			.count()
+	}
+
+	#[test]
+	fn subscriber_origin_accepts_only_sibling_origins() {
+		let resolve = |origin: RuntimeOrigin| EnsureSiblingParachain::try_origin(origin).ok();
+
+		assert_eq!(
+			resolve(cumulus_pallet_xcm::Origin::SiblingParachain(asset_hub()).into()),
+			Some(asset_hub())
+		);
+		assert_eq!(
+			resolve(RuntimeOrigin::signed(sovereign_account(ASSET_HUB_ID))),
+			Some(asset_hub())
+		);
+		assert_eq!(
+			resolve(RuntimeOrigin::signed(sovereign_account(OTHER_SIBLING_ID))),
+			Some(ParaId::from(OTHER_SIBLING_ID))
+		);
+
+		// A sovereign account ends in zeroes after the parachain ID.
+		let mut near_miss: [u8; 32] = sovereign_account(ASSET_HUB_ID).into();
+		near_miss[31] = 1;
+
+		assert_eq!(resolve(third_party_origin()), None);
+		assert_eq!(resolve(RuntimeOrigin::signed(near_miss.into())), None);
+		assert_eq!(resolve(RuntimeOrigin::root()), None);
+		assert_eq!(resolve(cumulus_pallet_xcm::Origin::Relay.into()), None);
+	}
+
+	#[test]
+	fn subscriber_unsubscribe_message_removes_asset_hub() {
+		for origin_kind in [OriginKind::SovereignAccount, OriginKind::Native] {
+			new_test_ext().execute_with(|| {
+				assert_ok!(MembersNotifier::subscribe_whitelisted(
+					authorized_origin(),
+					asset_hub()
+				));
+
+				let outcome = execute_from_asset_hub(subscriber_unsubscribe_call(), origin_kind);
+
+				assert!(
+					matches!(outcome, Outcome::Complete { .. }),
+					"{origin_kind:?}: {outcome:?}"
+				);
+				assert!(!Subscribers::<Runtime>::contains_key(asset_hub()), "{origin_kind:?}");
+			});
+		}
+	}
+
+	#[test]
+	fn third_party_and_other_sibling_cannot_unsubscribe_asset_hub() {
+		new_test_ext().execute_with(|| {
+			assert_ok!(MembersNotifier::subscribe_whitelisted(authorized_origin(), asset_hub()));
+
+			assert_noop!(
+				MembersNotifier::unsubscribe(third_party_origin(), Some(asset_hub())),
+				DispatchError::BadOrigin
+			);
+			// A sibling unsubscribes only itself, whatever parachain the call specifies.
+			assert_noop!(
+				MembersNotifier::unsubscribe(
+					RuntimeOrigin::signed(sovereign_account(OTHER_SIBLING_ID)),
+					Some(asset_hub())
+				),
+				NotifierError::<Runtime>::SubscriberNotFound
+			);
+		});
+	}
+
+	#[test]
+	fn subscriber_replay_message_is_served_during_third_party_cooldown() {
+		new_test_ext().execute_with(|| {
+			let identifier = *PEOPLE_IDENTIFIER;
+			let cooldown: u64 =
+				<Runtime as indiv_pallet_members_notifier::Config>::ReplayCooldownSeconds::get();
+			assert_ok!(MembersNotifier::subscribe_whitelisted(authorized_origin(), asset_hub()));
+			insert_ring_root(identifier, 0);
+			open_channel_to_asset_hub();
+
+			// A third party starts the cooldown before the subscriber's request arrives.
+			let now = 10_000;
+			set_time(now);
+			assert_ok!(MembersNotifier::request_replay(
+				third_party_origin(),
+				asset_hub(),
+				identifier,
+				vec![0].try_into().expect("one index is within the bound")
+			));
+
+			set_time(now + cooldown / 2);
+			let call = subscriber_request_replay_call(identifier, vec![0]);
+			let declared_weight = Weigher::weight(
+				&mut subscriber_message(call.clone(), OriginKind::SovereignAccount),
+				Weight::MAX,
+			)
+			.expect("the message has a weight");
+			let outcome = execute_from_asset_hub(call, OriginKind::SovereignAccount);
+
+			// The message does not use the weight of the remote surcharge.
+			let surcharge = MembersReplayRemoteWeight::get();
+			assert_eq!(outcome, Outcome::Complete { used: declared_weight - surcharge });
+			assert_eq!(replay_count(), 2);
+			// The subscriber's request leaves the third party's cooldown unchanged.
+			assert_eq!(LastReplayTime::<Runtime>::get(asset_hub(), identifier), Some(now));
+		});
+	}
+}
+mod proxies {
+	//! `Staking` and `StakingOperator` let validators hand their People session keys to their
+	//! operator, and nothing else.
+
+	use super::*;
+	use crate::ProxyType;
+	use system_parachains_test_utils::staking_proxies;
+
+	fn set_keys() -> RuntimeCall {
+		RuntimeCall::Session(pallet_session::Call::set_keys {
+			keys: codec::Decode::decode(&mut sp_runtime::traits::TrailingZeroInput::zeroes())
+				.unwrap(),
+			proof: vec![],
+		})
+	}
+
+	#[test]
+	fn staking_proxies_stay_narrow() {
+		staking_proxies::staking_proxies_stay_narrow::<Runtime>(
+			ProxyType::Staking,
+			ProxyType::StakingOperator,
+			&[
+				RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
+					other_signatories: vec![],
+					call: Box::new(set_keys().into()),
+				}),
+				RuntimeCall::Identity(pallet_identity::Call::clear_identity {}),
+				RuntimeCall::Identity(pallet_identity::Call::quit_sub {}),
+			],
+		);
+	}
+
+	#[test]
+	fn proxy_type_superset_relation_matches_call_filters() {
+		let who = MultiAddress::Id(AccountId::from([0u8; 32]));
+		let remark = RuntimeCall::System(frame_system::Call::remark { remark: vec![] });
+		let calls = vec![
+			remark.clone(),
+			RuntimeCall::Balances(pallet_balances::Call::transfer_keep_alive {
+				dest: who.clone(),
+				value: 1,
+			}),
+			set_keys(),
+			RuntimeCall::Session(pallet_session::Call::purge_keys {}),
+			RuntimeCall::CollatorSelection(pallet_collator_selection::Call::leave_intent {}),
+			RuntimeCall::Identity(pallet_identity::Call::clear_identity {}),
+			RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![] }),
+			RuntimeCall::Utility(pallet_utility::Call::batch_all { calls: vec![] }),
+			RuntimeCall::Utility(pallet_utility::Call::force_batch { calls: vec![] }),
+			RuntimeCall::Utility(pallet_utility::Call::as_derivative {
+				index: 0,
+				call: Box::new(remark.clone().into()),
+			}),
+			RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
+				other_signatories: vec![],
+				call: Box::new(remark.into()),
+			}),
+			RuntimeCall::Proxy(pallet_proxy::Call::reject_announcement {
+				delegate: who.clone(),
+				call_hash: Default::default(),
+			}),
+			RuntimeCall::Proxy(pallet_proxy::Call::add_proxy {
+				delegate: who.clone(),
+				proxy_type: ProxyType::StakingOperator,
+				delay: 0,
+			}),
+			RuntimeCall::Proxy(pallet_proxy::Call::add_proxy {
+				delegate: who.clone(),
+				proxy_type: ProxyType::Staking,
+				delay: 0,
+			}),
+			RuntimeCall::Proxy(pallet_proxy::Call::remove_proxy {
+				delegate: who,
+				proxy_type: ProxyType::StakingOperator,
+				delay: 0,
+			}),
+		];
+		let proxy_types = [
+			ProxyType::Any,
+			ProxyType::NonTransfer,
+			ProxyType::CancelProxy,
+			ProxyType::Identity,
+			ProxyType::IdentityJudgement,
+			ProxyType::Collator,
+			ProxyType::Staking,
+			ProxyType::StakingOperator,
+		];
+
+		staking_proxies::proxy_superset_relation_matches_call_filters(&proxy_types, &calls);
+	}
+
+	#[test]
+	fn staking_operator_manages_session_keys() {
+		staking_proxies::staking_operator_manages_session_keys::<Runtime>(
+			ProxyType::Staking,
+			ProxyType::StakingOperator,
+			|owner| {
+				let generated = SessionKeys::generate(&owner.encode(), None);
+				(generated.keys, generated.proof.encode())
+			},
+		);
+	}
+}
+
+/// `pallet_xcm`'s trap account migration funds the trap account and keeps old traps claimable.
+#[test]
+fn pallet_xcm_trap_account_migration_works() {
+	parachains_runtimes_test_utils::test_cases::pallet_xcm_trap_account_migration_works::<Runtime>(
+		Default::default(),
+		polkadot_runtime_constants::system_parachain::PEOPLE_ID,
+	)
 }

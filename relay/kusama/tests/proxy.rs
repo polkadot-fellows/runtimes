@@ -141,9 +141,9 @@ fn representative_calls() -> Vec<RuntimeCall> {
 /// For every declared `is_superset` edge, the superset filter must admit every call that
 /// the subset filter admits.
 ///
-/// Cost: 10 proxy types give 100 ordered pairs, of which 26 are declared edges (10
-/// reflexive, 9 more under `Any`, 7 more under `NonTransfer`). With 32 calls, the inner
-/// loop runs 832 times and makes at most 1664 filter probes. Each probe is one `matches!`
+/// Cost: 10 proxy types give 100 ordered pairs, of which 25 are declared edges (10
+/// reflexive, 9 more under `Any`, 6 more under `NonTransfer`). With 32 calls, the inner
+/// loop runs 800 times and makes at most 1600 filter probes. Each probe is one `matches!`
 /// on an enum. The test completes in under 10 ms.
 #[test]
 fn proxy_type_superset_relation_matches_call_filters() {

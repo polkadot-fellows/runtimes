@@ -33,6 +33,11 @@ pub fn genesis() -> Storage {
 				.into_iter()
 				.chain([RelayTreasuryPalletAccount::get(), StakingPot::get()])
 				.map(|k| (k, ENDOWMENT))
+				.chain([(
+					people_kusama_runtime::PolkadotXcm::trap_account()
+						.expect("the trap location converts to an account"),
+					ED,
+				)])
 				.collect(),
 			dev_accounts: None,
 		},

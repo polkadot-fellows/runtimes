@@ -142,6 +142,18 @@ pub mod xcm {
 	}
 }
 
+/// The kill switch on Asset Hub. Its tracks on the Collectives chain send from
+/// `[Plurality { id: BodyId::Index(xcm::body::KILL_SWITCH_INDEX), part: Voice },
+/// GeneralIndex(level)]`, with one of these levels.
+pub mod kill_switch {
+	/// The Fellowship's bots.
+	pub const BOT_LEVEL: u8 = 1;
+	/// The Fellowship's responders: the first humans, about 15% of rank 3+.
+	pub const RESPONDERS_LEVEL: u8 = 2;
+	/// The Fellowship's confirm track, about 45% of rank 3+.
+	pub const CONFIRM_LEVEL: u8 = 3;
+}
+
 /// Fellowship-related constants.
 pub mod fellowship {
 	use core::marker::PhantomData;

@@ -347,4 +347,5 @@ impl pallet_xcm::Config for Runtime {
 	type AdminOrigin = EnsureRoot<AccountId>;
 	// Custom aliasing is disabled: xcm_executor::Config::Aliasers allows only `AliasChildLocation`.
 	type AuthorizedAliasConsideration = Disabled;
+	type TrapAccountLocation = pallet_xcm::AccountId32TrapLocation;
 }

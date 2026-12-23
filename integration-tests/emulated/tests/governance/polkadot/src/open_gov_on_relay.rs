@@ -25,7 +25,8 @@ fn relaychain_can_authorize_upgrade_for_itself() {
 		PolkadotRuntimeCall::Utility(pallet_utility::Call::<PolkadotRuntime>::force_batch {
 			calls: vec![
 				// upgrade the relaychain
-				PolkadotRuntimeCall::System(frame_system::Call::authorize_upgrade { code_hash }),
+				PolkadotRuntimeCall::System(frame_system::Call::authorize_upgrade { code_hash })
+					.into(),
 			],
 		});
 
@@ -111,32 +112,38 @@ fn relaychain_can_authorize_upgrade_for_system_chains() {
 					Polkadot::child_location_of(AssetHubPolkadot::para_id()),
 					&code_hash_asset_hub,
 					None,
-				),
+				)
+				.into(),
 				build_xcm_send_authorize_upgrade_call::<Polkadot, BridgeHubPolkadot>(
 					Polkadot::child_location_of(BridgeHubPolkadot::para_id()),
 					&code_hash_bridge_hub,
 					None,
-				),
+				)
+				.into(),
 				build_xcm_send_authorize_upgrade_call::<Polkadot, CollectivesPolkadot>(
 					Polkadot::child_location_of(CollectivesPolkadot::para_id()),
 					&code_hash_collectives,
 					None,
-				),
+				)
+				.into(),
 				build_xcm_send_authorize_upgrade_call::<Polkadot, CoretimePolkadot>(
 					Polkadot::child_location_of(CoretimePolkadot::para_id()),
 					&code_hash_coretime,
 					None,
-				),
+				)
+				.into(),
 				build_xcm_send_authorize_upgrade_call::<Polkadot, PeoplePolkadot>(
 					Polkadot::child_location_of(PeoplePolkadot::para_id()),
 					&code_hash_people,
 					None,
-				),
+				)
+				.into(),
 				build_xcm_send_authorize_upgrade_call::<Polkadot, BulletinPolkadot>(
 					Polkadot::child_location_of(BulletinPolkadot::para_id()),
 					&code_hash_bulletin,
 					None,
-				),
+				)
+				.into(),
 			],
 		});
 

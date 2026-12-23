@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- People Polkadot: a migration sets the statement allowance parameters to the values that People Paseo Next uses and gives every registered consumer the new limit of its credibility ([individuality-community#235](https://github.com/paritytech/individuality-community/pull/235)). It runs after the migration that records the consumer allowances and writes the values to `pallet-parameters`, so the code defaults keep the previous values.
+  - `AccountsApiAllowance`: 500 KiB and 2 statements to 50 KiB and 2.
+  - `NotificationAllowance`: 10 KiB and 1 statement to 2560 bytes and 1.
+  - `StmtStoreSlotsPerPeriod` and `LiteStmtStoreSlotsPerPeriod`: 20 and 10 (the code defaults) to 70 and 50.
+  - `NotificationSlotsPerPeriod` and `LiteNotificationSlotsPerPeriod`: 16 and 8 (the code defaults) to 70 and 50.
+  - `LitePersonStatementLimit`: 50 KiB and 15 statements to 100 KiB and 50.
+  - `PersonStatementLimit`: 100 KiB and 30 statements to 1 MiB and 200.
+
+### Fixed
+
+- Polkadot Relay: recount four HRMP pending request counters that still include requests to offboarded recipients.
+
+## [2.8.0] 21.12.2026
+
 ### Added
 
 - People Polkadot: add the Individuality game pallets: `indiv-pallet-game` (index 55), `indiv-pallet-score` (index 56) and `indiv-pallet-airdrop` (index 70), which `indiv-pallet-game` needs as its airdrop backend ([#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)). Score payouts are denominated in DOT; the score pot is not funded, so Root cannot schedule payouts and they stay disabled. A new **transaction extension pipeline version 2** carries the `ScoreAsParticipant` origin modifier. `ScoreAsParticipant` transactions pay no fee, so their origin is rate limited by `indiv-pallet-origin-restriction` with no allowance of its own, and only the Score and Game calls that take it may go into debt, at a recovery rate set by the new `origin_restriction::AccountParticipantAllowanceRecovery` dynamic parameter. Game airdrops are funded from the keyless `pop/gads` pallet account. Players also earn NFT claim credits for their tenure: `claim_tenure_credits` grants one credit per game for each tenure threshold reached, at 0, 1, 2, 4, 8 and 13 games attended by default, which Root can change with `set_tenure_thresholds`. The new `PalletGameApi` runtime API exposes `tenure_credits`, so a wallet can check a tenure claim before it submits one.
@@ -15,19 +31,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - People Polkadot: add `indiv-pallet-people-airdrops` (index 72), airdrop draws for proven people ([#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)). Root schedules draws funded from the keyless `pop/pads` pallet account; people register for open draws and claim prizes to an account of their choice.
 - People Polkadot: add `indiv-pallet-honour` (index 71), a baseline reputation system ([#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)). A proven person directs up to 256 points at arbitrary subjects, each honourable (+1) or dishonourable (-1), and can redirect or clear a point later. A vote is a general transaction of the transaction extension pipeline version 2, which now also carries the `HonourAuth` origin modifier: it turns a ring proof of personhood into the voter origin. Honour transactions pay no fee. Each use of a point freezes it for 48 hours instead, and a transaction stays valid for 5 minutes after the time it specifies.
 - People Polkadot: the game's per-player statement allowance defaults to 24 KiB and 24 statements. Root or the Technical Maintenance voice can change it through `statement_storage::PlayerStatementLimit`; existing grants are updated during player processing ([#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)).
+- Asset Hub, People and Bulletin Polkadot: a validator's operator can manage its collator session keys through a `StakingOperator` proxy. On Asset Hub the existing `StakingOperator` proxy type can now also call `session.set_keys` and `session.purge_keys`, next to validate, chill, kick and the relay chain keys. People gets new `Staking` and `StakingOperator` proxy types. `StakingOperator` can call `session.set_keys` and `session.purge_keys`, also in `utility.batch`, `batch_all` and `force_batch`. `Staking` can do the same and add or remove `StakingOperator` proxies. Bulletin gets `pallet-proxy` with the proxy types `Any`, `Staking` and `StakingOperator`, with the same filters as People ([#1415](https://github.com/polkadot-fellows/runtimes/pull/1415)).
+- Asset Hub Polkadot and Kusama: `AhOps::remove_empty_holds` lets anyone remove empty `Balances::Holds` entries ([polkadot-fellows/runtimes#1424](https://github.com/polkadot-fellows/runtimes/pull/1424)).
+- Collectives Polkadot: add the Fellowship's kill switch tracks (41 bots, 42 responders, 43 confirm, rank 3+), which pause on Asset Hub Polkadot for an hour, 12 hours and 2 days, and `ProxyType::Track`, a proxy that can only vote, place the decision deposit and open referenda on one track, for the bots ([#1411](https://github.com/polkadot-fellows/runtimes/pull/1411)).
+- Kusama Relay: add the `PrevalidateAttests` transaction extension to reject invalid calls early, adds no bytes to the extrinsic or to the signed payload ([#1440](https://github.com/polkadot-fellows/runtimes/pull/1440)).
 
 ### Changed
 
-- People Polkadot: the accounts API and notification statement allowances are dynamic parameters that Root or the Technical Maintenance voice can change. A migration records the allowance that existing entries were granted ([#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)).
-- People Polkadot: a migration sets the statement allowance parameters to the values that People Paseo Next uses and gives every registered consumer the new limit of its credibility ([individuality-community#235](https://github.com/paritytech/individuality-community/pull/235), [#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)). It runs after the migration that records the consumer allowances and writes the values to `pallet-parameters`, so the code defaults keep the previous values.
-  - `AccountsApiAllowance`: 500 KiB and 2 statements to 50 KiB and 2.
-  - `NotificationAllowance`: 10 KiB and 1 statement to 2560 bytes and 1.
-  - `StmtStoreSlotsPerPeriod` and `LiteStmtStoreSlotsPerPeriod`: 20 and 10 to 70 and 50.
-  - `NotificationSlotsPerPeriod` and `LiteNotificationSlotsPerPeriod`: 16 and 8 to 70 and 50.
-  - `LitePersonStatementLimit`: 50 KiB and 15 statements to 100 KiB and 50.
-  - `PersonStatementLimit`: 100 KiB and 30 statements to 1 MiB and 200.
-- People Polkadot: a multi-block migration records in every `indiv-pallet-resources` consumer the personhood statement allowance it was granted, so a later change of the person statement limits revokes the right amount ([individuality-community#207](https://github.com/paritytech/individuality-community/pull/207), [#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)). The `transaction_version` goes from 0 to 1.
+- Update all runtimes to `polkadot-sdk` `stable2612` ([#1439](https://github.com/polkadot-fellows/runtimes/pull/1439)).
+- All runtimes with `pallet-xcm`: trapped assets go to a trap account, and a migration mints the existential deposit into it. An asset the trap account cannot receive, e.g., an amount below the asset's minimum balance, is burned and reported by `AssetsTrapFailed`. It stays recorded for the claimer and can be claimed once the same amount is minted into the trap account. Issuers of non-sufficient assets should `touch_other` the trap account. Old trapped assets must be claimed by December 2027 ([SDK #13716](https://github.com/paritytech/polkadot-sdk/pull/13716), [#1439](https://github.com/polkadot-fellows/runtimes/pull/1439)).
+- All runtimes with `pallet-xcm`: `TransferReserveAsset`, `DepositReserveAsset`, `InitiateReserveWithdraw`, `InitiateTeleport`, and `InitiateTransfer` are charged their own weight once plus the weight of `TransferAsset` for each asset ([SDK #14283](https://github.com/paritytech/polkadot-sdk/pull/14283), [#1439](https://github.com/polkadot-fellows/runtimes/pull/1439)).
+- Asset Hubs: validators unbond over the full `BondingDuration` ([SDK #14338](https://github.com/paritytech/polkadot-sdk/pull/14338), [#1439](https://github.com/polkadot-fellows/runtimes/pull/1439)).
+- Bridge Hubs: `MAX_UNCONFIRMED_MESSAGES_IN_CONFIRMATION_TX` lowered to 1900 ([#1439](https://github.com/polkadot-fellows/runtimes/pull/1439)).
+- Bridge Hubs: raise the base fees to match the regenerated weights. On Kusama, `BridgeHubKusamaBaseDeliveryFeeInKsms` is 767,778,745 and `BridgeHubKusamaBaseConfirmationFeeInKsms` is 236,614,899. On Polkadot, `BridgeHubPolkadotBaseDeliveryFeeInDots` is 114,887,972 and `BridgeHubPolkadotBaseConfirmationFeeInDots` is 35,346,878 ([#1439](https://github.com/polkadot-fellows/runtimes/pull/1439)).
+- Asset Hub, People and Bulletin Polkadot: validator collation stays off. The migrations that set the collator cap, the era points per authored block, the DAP split and the `ValidatorCollation` switch ship but do not run, so the cap stays `None`, the points stay 0, the DAP split is unchanged and the switch stays off. Once governance turns it on, only validators drawn as collators when they author the block earn collation points, and drawn validators are placed between the invulnerables in the Aura author order ([#1410](https://github.com/polkadot-fellows/runtimes/pull/1410)).
+- People Polkadot: the accounts API and notification statement allowances are dynamic parameters that Root or the Technical Maintenance voice can change. Both keep their current values, so the migration records the allowance existing entries were granted ([#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)).
+- People Polkadot: a multi-block migration records in every `indiv-pallet-resources` consumer the personhood statement allowance it was granted, so a later change of the person statement limits revokes the right amount ([individuality-community#207](https://github.com/paritytech/individuality-community/pull/207), [#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)).
 - Asset Hub Polkadot: the dotNS gateway keeps its limits on contract call weight, signature validity and future clock skew in its own storage, where `DotnsGateway::set_limits` moves them between fixed bounds ([individuality-community#253](https://github.com/paritytech/individuality-community/pull/253), [#1306](https://github.com/polkadot-fellows/runtimes/pull/1306)). They start at the values of the `DotnsMaxContractCallWeight`, `DotnsMaxValiditySeconds` and `DotnsMaxFutureSkewSeconds` dynamic parameters, which are removed. The pallet also gains a maintainer account, which calls allow-listed dotNS contract functions through `DotnsGateway::call_as_maintainer`. `Root`, `WhitelistedCaller` and `TechnicalMaintenance` set the limits and call as the maintainer, as they set the removed parameters before. Only `Root` manages the allow-list.
+- Bulletin Polkadot: switch to slot-based authoring. **Every Bulletin collator must run with `--authoring slot-based` before this upgrade is enacted**: the default lookahead collator stops producing blocks after the upgrade. The runtime sets `RelayParentOffset` to 1, and `UNINCLUDED_SEGMENT_CAPACITY` changes from 3 to 4 for the extra unincluded block ([#1408](https://github.com/polkadot-fellows/runtimes/pull/1408)).
+- Polkadot Relay: XCM delivery fees, slashes and staking reward remainders go to the DAP on Asset Hub. 80% of transaction and XCM execution fees go to the DAP and the rest to the block author; XCM execution fees used to go 100% to the block author ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+- Polkadot Bridge Hub, Bulletin, Collectives, Coretime and People: transaction, XCM and Snowbridge fees go to the DAP; tips stay with the collators ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+- Polkadot Relay and system chains: migrations drain the legacy treasury accounts to the DAP ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
+- Encointer Kusama: update the hard-coded remote execution fee for treasury payouts on Asset Hub Kusama ([#1439](https://github.com/polkadot-fellows/runtimes/pull/1439)).
+
+### Removed
+
+- Polkadot system chains: remove the unused treasury accounts and `RelayTreasuryLocation` matchers ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
 
 ## [2.7.2] 10.12.2026
 

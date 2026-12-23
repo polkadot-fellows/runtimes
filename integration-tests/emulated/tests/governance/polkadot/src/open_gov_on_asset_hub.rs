@@ -27,7 +27,8 @@ fn assethub_can_authorize_upgrade_for_itself() {
 		AssetHubRuntimeCall::Utility(pallet_utility::Call::<AssetHubRuntime>::force_batch {
 			calls: vec![AssetHubRuntimeCall::System(frame_system::Call::authorize_upgrade {
 				code_hash,
-			})],
+			})
+			.into()],
 		});
 
 	// bad origin
@@ -105,7 +106,8 @@ fn assethub_can_authorize_upgrade_for_relay_chain() {
 				AssetHubPolkadot::parent_location(),
 				&code_hash,
 				None,
-			)],
+			)
+			.into()],
 		});
 
 	// bad origin
@@ -186,27 +188,32 @@ fn assethub_can_authorize_upgrade_for_system_chains() {
 					AssetHubPolkadot::sibling_location_of(BridgeHubPolkadot::para_id()),
 					&code_hash_bridge_hub,
 					None,
-				),
+				)
+				.into(),
 				build_xcm_send_authorize_upgrade_call::<AssetHubPolkadot, CollectivesPolkadot>(
 					AssetHubPolkadot::sibling_location_of(CollectivesPolkadot::para_id()),
 					&code_hash_collectives,
 					None,
-				),
+				)
+				.into(),
 				build_xcm_send_authorize_upgrade_call::<AssetHubPolkadot, CoretimePolkadot>(
 					AssetHubPolkadot::sibling_location_of(CoretimePolkadot::para_id()),
 					&code_hash_coretime,
 					None,
-				),
+				)
+				.into(),
 				build_xcm_send_authorize_upgrade_call::<AssetHubPolkadot, PeoplePolkadot>(
 					AssetHubPolkadot::sibling_location_of(PeoplePolkadot::para_id()),
 					&code_hash_people,
 					None,
-				),
+				)
+				.into(),
 				build_xcm_send_authorize_upgrade_call::<AssetHubPolkadot, BulletinPolkadot>(
 					AssetHubPolkadot::sibling_location_of(BulletinPolkadot::para_id()),
 					&code_hash_bulletin,
 					None,
-				),
+				)
+				.into(),
 			],
 		});
 
