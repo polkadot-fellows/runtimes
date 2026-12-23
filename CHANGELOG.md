@@ -43,6 +43,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Polkadot Bridge Hub, Bulletin, Collectives, Coretime and People: transaction, XCM and Snowbridge fees go to the DAP; tips stay with the collators ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
 - Polkadot Relay and system chains: migrations drain the legacy treasury accounts to the DAP ([#1380](https://github.com/polkadot-fellows/runtimes/pull/1380)).
 - Encointer Kusama: update the hard-coded remote execution fee for treasury payouts on Asset Hub Kusama ([#1439](https://github.com/polkadot-fellows/runtimes/pull/1439)).
+- Asset Hub, Collectives, Coretime and People Polkadot: the XCM barrier applies `DenyReserveTransferToRelayChain` recursively, as on Bridge Hub and Bulletin, and admits HRMP channel notifications from the relay chain.
+- Asset Hub, People and Bulletin Polkadot: a block report has room for the validator set and a buffer, since only blocks of drawn validators are counted.
+- Asset Hub Polkadot: nomination pools use their benchmarked weights. People Polkadot: `pallet-verify-signature` uses its benchmarked weights.
+- Collectives Polkadot: the Fellowship and Ambassador origin checks borrow the origin instead of converting it.
 
 ### Removed
 
