@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Asset Hub Polkadot and Kusama: the initial base deposit of signed election submissions, its multiplier per queued submission and the bailout grace ratio are dynamic parameters under `StakingElection`, which Root or `StakingAdmin` can change. The default values are the same as before.
+
 ### Fixed
 
 - Polkadot Relay: recount four HRMP pending request counters that still include requests to offboarded recipients.
