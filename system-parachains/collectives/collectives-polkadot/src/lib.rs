@@ -986,6 +986,8 @@ pub type UncheckedExtrinsic =
 pub mod migrations {
 	use super::*;
 
+	mod stale_scheduler_lookups;
+
 	/// Unreleased migrations. Add new ones here:
 	pub type Unreleased = (
 		// `pallet-core-fellowship` storage v1 -> v2 (polkadot-sdk#6978): both instances switch
@@ -1007,6 +1009,7 @@ pub mod migrations {
 		// polkadot-sdk#13259: Proposals are rekeyed by `hash((call, threshold))`.
 		pallet_collective::migrations::v5::MigrateToV5<Runtime, AllianceCollective>,
 		pallet_xcm::migration::v2::MigrateToV2<crate::Runtime>,
+		stale_scheduler_lookups::RemoveStaleSchedulerLookups,
 	);
 
 	parameter_types! {
