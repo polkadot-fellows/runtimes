@@ -169,18 +169,16 @@ impl ParaMigrationCheck<AssetHubPara> for SweepDustChecker {
 
 	fn post_check(rc_pre: &Self::RcPrePayload, _: &Self::RcPostPayload, ah_pre: Self::PrePayload) {
 		// `SweepChecker` checks what the beneficiary receives.
-		let traps = super::asset_traps::payouts();
 		for (owner, dust) in &rc_pre.to_owners {
 			let arrived = frame_system::Account::<Ah>::get(owner)
 				.data
 				.total()
 				.checked_sub(ah_pre[owner])
 				.unwrap_or_else(|| panic!("{owner:?} shrank on Asset Hub"));
-			let expected = dust + traps.get(owner).copied().unwrap_or_default();
 			if rc_pre.shared.contains(owner) {
-				assert!(arrived >= expected, "{owner:?} got {arrived}, less than {expected}");
+				assert!(arrived >= *dust, "{owner:?} got {arrived}, less than its {dust} of dust");
 			} else {
-				assert_eq!(arrived, expected, "{owner:?} should receive its dust and asset traps");
+				assert_eq!(arrived, *dust, "{owner:?} should get exactly its dust");
 			}
 		}
 	}

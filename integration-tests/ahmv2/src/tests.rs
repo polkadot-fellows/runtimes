@@ -35,7 +35,7 @@ use crate::{
 	},
 	mock::*,
 };
-use codec::Encode;
+use codec::{Decode, Encode};
 use cumulus_pallet_parachain_system::MaxDmpMessageLenOf;
 use cumulus_primitives_core::UpwardMessage;
 use frame_support::{
@@ -44,10 +44,15 @@ use frame_support::{
 };
 use network::constants::{system_parachain, time::MINUTES};
 use pallet_message_queue::Event::{Processed, ProcessingFailed};
-use pallet_rc2_migrator::{BlockLimits, MigrationStage as RcStage};
+use pallet_rc2_migrator::{
+	ah_claimer,
+	test_utils::{open_downward_queue, run_asset_trap_stage},
+	AssetTraps, BlockLimits, MigratedBalances, MigrationStage as RcStage, RcMigratedBalance,
+};
 use sp_io::TestExternalities;
 use sp_runtime::AccountId32;
-use xcm::{latest::prelude::*, VersionedXcm};
+use xcm::{latest::prelude::*, VersionedAssets, VersionedXcm};
+use xcm_executor::XcmExecutor;
 
 /// An XCM program that executes `call` on the destination with the sender's sovereign-account
 /// origin. Both the RC and the system parachains grant each other unpaid execution, so no fee
@@ -262,7 +267,6 @@ async fn the_migration_runs_to_completion() {
 		walk_migration(
 			&mut rc,
 			&mut ct,
-			asset_traps::test_traps().into_iter().map(|(trap, _)| trap).collect(),
 			&mut [(AssetHubPara::PARA_ID.into(), &mut to_ah)],
 			|| (),
 			|| (),
@@ -362,8 +366,108 @@ fn ump_outcome(para: u32) -> Option<bool> {
 	None
 }
 
-/// The relay chain leaves unpaid any asset trap worth less than Asset Hub's existential deposit,
-/// so its copy of that deposit must be Asset Hub's.
+/// An asset trap of the relay chain becomes one of Asset Hub's. The message the relay chain sends
+/// for it has Asset Hub's own `pallet-xcm` trap the amount for the same claimer, whether or not
+/// Asset Hub has an account for that claimer, and an account claims its own there.
+///
+/// Runs on fresh state of both chains, with no snapshot.
+#[test]
+fn an_asset_trap_moves_from_the_relay_chain_to_asset_hub_for_its_claimer() {
+	type Rc = network::relay::Runtime;
+	type Ah = network::ah::Runtime;
+	let units = network::constants::currency::UNITS;
+	let alice = AccountId32::new([0xa1; 32]);
+	// The way `pallet-xcm` names an account that signs, on both chains.
+	let this_network = network::relay::xcm_config::ThisNetwork::get();
+	let account: Location =
+		Junction::AccountId32 { network: Some(this_network), id: alice.clone().into() }.into();
+	// A location Asset Hub derives no account for.
+	let inside_a_para = [Parachain(3999), PalletInstance(50), GeneralIndex(7)];
+	// A legacy trap the runtime lists.
+	let listed = <Rc as pallet_rc2_migrator::Config>::LegacyAssetTraps::get()
+		.into_iter()
+		.next()
+		.expect("the runtime lists legacy traps");
+	let listed_claimer = ah_claimer(&listed.claimer, AssetHubPara::PARA_ID)
+		.expect("a listed claimer has a name on Asset Hub");
+
+	// GIVEN the relay chain's `pallet-xcm` holds that legacy trap, a held trap for an account,
+	// and a held trap for a location inside a parachain.
+	let messages = TestExternalities::default().execute_with(|| {
+		assert_ok!(pallet_xcm::Pallet::<Rc>::force_default_xcm_version(
+			network::relay::RuntimeOrigin::root(),
+			Some(XCM_VERSION),
+		));
+		open_downward_queue::<Rc>(AssetHubPara::PARA_ID);
+		AssetTraps::insert(listed.hash().expect("a listed trap has a key"), 1);
+		asset_traps::make_held_traps(&[
+			(account.clone(), 3 * units),
+			(Location::new(0, inside_a_para), units),
+		]);
+
+		// WHEN the asset trap stage runs to its end.
+		RcMigratedBalance::<Rc>::put(MigratedBalances {
+			kept: pallet_balances::TotalIssuance::<Rc>::get(),
+			..Default::default()
+		});
+		run_asset_trap_stage::<Rc>();
+		assert_eq!(rc_stage(), RcStage::Sweep);
+		assert_eq!(AssetTraps::iter().count(), 0);
+		assert_eq!(pallet_xcm::HeldAssetTraps::<Rc>::iter().count(), 0);
+		take_dmp(AssetHubPara::PARA_ID.into())
+	});
+	assert_eq!(messages.len(), 3, "one message per trap");
+	let moved = listed.amount + 4 * units;
+
+	TestExternalities::default().execute_with(|| {
+		// GIVEN Asset Hub's trap account, set up the way the `pallet-xcm` migration does, and its
+		// checking account, which pays out what the relay chain teleports in.
+		let trap_account = pallet_xcm::Pallet::<Ah>::trap_account().expect("the location converts");
+		let ed = <Ah as pallet_balances::Config>::ExistentialDeposit::get();
+		assert_ok!(pallet_balances::Pallet::<Ah>::mint_into(&trap_account, ed));
+		let checking = pallet_xcm::Pallet::<Ah>::check_account();
+		assert_ok!(pallet_balances::Pallet::<Ah>::mint_into(&checking, ed + moved));
+		let balance = |who: &AccountId32| frame_system::Account::<Ah>::get(who).data.free;
+		let held = |claimer: &Location| {
+			pallet_xcm::Pallet::<Ah>::held_asset_trap(claimer, &AssetId(Location::parent()))
+		};
+
+		// WHEN Asset Hub executes what the relay chain sent it.
+		for message in messages {
+			let message = VersionedXcm::<network::ah::RuntimeCall>::decode(&mut &message.msg[..])
+				.expect("the relay chain sends an XCM");
+			let outcome = XcmExecutor::<network::ah::xcm_config::XcmConfig>::prepare_and_execute(
+				Location::parent(),
+				message.try_into().expect("in a version Asset Hub reads"),
+				&mut [0u8; 32],
+				Weight::MAX,
+				Weight::MAX,
+			);
+			assert_ok!(outcome.ensure_complete());
+		}
+
+		// THEN its `pallet-xcm` holds all three in its trap account, each on record for its
+		// claimer as Asset Hub names it.
+		assert_eq!(balance(&trap_account), ed + moved);
+		assert_eq!(balance(&checking), ed);
+		assert_eq!(held(&listed_claimer), listed.amount);
+		assert_eq!(held(&account), 3 * units);
+		assert_eq!(held(&Location::new(1, inside_a_para)), units);
+
+		// WHEN the account claims its trap, signing as the same account. THEN it has it.
+		assert_ok!(pallet_xcm::Pallet::<Ah>::claim_assets(
+			network::ah::RuntimeOrigin::signed(alice.clone()),
+			Box::new(VersionedAssets::from(Assets::from((Location::parent(), 3 * units)))),
+			Box::new(account.clone().into()),
+		));
+		assert_eq!(balance(&alice), 3 * units);
+		assert_eq!(held(&account), 0);
+		assert_eq!(balance(&trap_account), ed + moved - 3 * units);
+	});
+}
+
+/// Sweep Dust sends an account's dust to its owner on Asset Hub only if it is worth at least Asset
+/// Hub's existential deposit, so the relay chain's copy of that deposit must be Asset Hub's.
 #[test]
 fn the_relay_chain_knows_asset_hubs_existential_deposit() {
 	assert_eq!(

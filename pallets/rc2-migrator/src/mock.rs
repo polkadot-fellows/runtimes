@@ -17,7 +17,7 @@
 //! Test runtime for `pallet-rc2-migrator`.
 
 use crate as pallet_rc2_migrator;
-use crate::{AssetTrap, AssetTraps};
+use crate::{AssetTrap, AssetTraps, HeldAssetTraps};
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use frame_support::{
 	derive_impl, ord_parameter_types, parameter_types,
@@ -357,8 +357,6 @@ pub const AH_PARA_ID: u32 = 1000;
 pub const AH_ED: u128 = 5;
 /// Free balance that follows a deposit to the Coretime chain.
 pub const CT_FREE_BUFFER: u128 = 100;
-/// The account on Asset Hub that receives the asset traps worth less than `AH_ED`.
-pub const DUST_BENEFICIARY: AccountId = AccountId32::new([20; 32]);
 pub const WARM_UP: u64 = 4;
 pub const COOL_OFF: u64 = 10;
 /// The most TI Correction may burn, for tests that schedule the migration.
@@ -424,11 +422,18 @@ ord_parameter_types! {
 }
 
 parameter_types! {
-	pub MockPots: Vec<AccountId> =
-		vec![pallet_account(), other_pot(), TreasuryAccount::get(), OnDemand::account_id()];
+	pub MockPots: Vec<AccountId> = vec![
+		pallet_account(),
+		other_pot(),
+		TreasuryAccount::get(),
+		OnDemand::account_id(),
+		trap_account(),
+	];
 	pub const SweepBeneficiary: AccountId = SWEEP_BENEFICIARY;
 	pub static MaxManagerReapRetries: u32 = 1;
-	pub const DustBeneficiary: AccountId = DUST_BENEFICIARY;
+	/// The legacy asset traps the runtime lists. None unless a test lists some.
+	pub static LegacyAssetTraps: Vec<AssetTrap> = vec![];
+	pub TrapAccount: AccountId = trap_account();
 }
 
 impl pallet_rc2_migrator::Config for Test {
@@ -447,7 +452,8 @@ impl pallet_rc2_migrator::Config for Test {
 	type SweptAccounts = MockPots;
 	type MaxManagerReapRetries = MaxManagerReapRetries;
 	type SweepBeneficiary = SweepBeneficiary;
-	type AssetTrapDustBeneficiary = DustBeneficiary;
+	type LegacyAssetTraps = LegacyAssetTraps;
+	type AssetTrapAccount = TrapAccount;
 }
 
 /// Tags for [`TaggedRemark`], one per call set.
@@ -473,6 +479,7 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
 	SentXcm::set(vec![]);
 	SendFails::set(false);
 	MaxManagerReapRetries::reset();
+	LegacyAssetTraps::set(vec![]);
 	MockNow::set(BLOCK_TIME_MS);
 
 	let storage = frame_system::GenesisConfig::<Test>::default().build_storage().unwrap();
@@ -558,21 +565,59 @@ pub fn teleport(deposits: &[(AccountId, u128)]) -> (Location, Xcm<()>) {
 	(ah_dest(), Xcm(message))
 }
 
-/// Trap `trap` `times` more times, under the key `pallet-xcm` gives a trap: the hash of the
-/// claimer, in the current XCM version, and the assets as they are. Returns the key.
+/// Trap `trap` `times` more times as a legacy trap, under the key `pallet-xcm` gave one: the hash
+/// of the claimer, in the current XCM version, and the assets, in the version they were trapped
+/// in. Returns the key.
 pub fn make_trap(trap: &AssetTrap, times: u32) -> H256 {
-	let claimer = Location::try_from(trap.claimer.clone()).expect("claimer converts");
-	let hash = BlakeTwo256::hash_of(&(&claimer, &trap.assets));
+	let assets = VersionedAssets::from(Assets::from((Here, trap.amount)))
+		.into_version(trap.version)
+		.expect("the version is written");
+	let hash = BlakeTwo256::hash_of(&(&trap.claimer, assets));
 	AssetTraps::mutate(hash, |n| *n += times);
 	hash
 }
 
-/// The trap a failed message from `claimer` leaves behind when it held `amount` of the native
-/// token.
+/// Add `trap` to the legacy traps the runtime lists.
+pub fn list_trap(trap: &AssetTrap) {
+	let mut listed = LegacyAssetTraps::get();
+	listed.push(trap.clone());
+	LegacyAssetTraps::set(listed);
+}
+
+/// The account `pallet-xcm` holds trapped assets in, `modl` + its pallet id.
+pub fn trap_account() -> AccountId {
+	PalletId(*b"py/xcmtp").into_account_truncating()
+}
+
+/// Set the trap account up the way `pallet-xcm` does: with the existential deposit.
+pub fn set_up_trap_account() {
+	fund(&trap_account(), ED);
+}
+
+/// The key `pallet-xcm` records a held trap of the native token under for `claimer`.
+pub fn held_trap_key(claimer: impl Into<Location>) -> (VersionedLocation, VersionedAssetId) {
+	(VersionedLocation::from(claimer.into()), VersionedAssetId::from(AssetId(Location::here())))
+}
+
+/// Trap `amount` more of the native token for `claimer` the way `pallet-xcm` does since it holds
+/// trapped assets: put it in the trap account, and add it to the claimer's record.
+pub fn make_held_trap(claimer: impl Into<Location>, amount: u128) {
+	<Balances as Mutate<AccountId>>::mint_into(&trap_account(), amount)
+		.expect("the trap account is set up");
+	let (claimer, asset) = held_trap_key(claimer);
+	HeldAssetTraps::mutate(claimer, asset, |held| *held += amount);
+}
+
+/// What `pallet-xcm` has on record as trapped for `claimer`, of the native token.
+pub fn held_trap(claimer: impl Into<Location>) -> u128 {
+	let (claimer, asset) = held_trap_key(claimer);
+	HeldAssetTraps::get(claimer, asset)
+}
+
+/// The legacy trap a failed message from `claimer` left behind when it held `amount` of the
+/// native token, in the current XCM version.
 pub fn native_trap(claimer: impl Into<Location>, amount: u128) -> AssetTrap {
-	let claimer: Location = claimer.into();
-	let assets: Assets = (Here, amount).into();
-	AssetTrap { claimer: claimer.into(), assets: assets.into(), xcm_v1: false }
+	AssetTrap { claimer: claimer.into(), version: XCM_VERSION, amount }
 }
 
 /// Give `who` exactly `amount` of free balance.

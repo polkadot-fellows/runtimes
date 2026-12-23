@@ -31,7 +31,8 @@ type Ah = network::ah::Runtime;
 /// What the Relay Chain's pots held before the migration.
 #[derive(Clone, Debug)]
 pub struct RcSweepPre {
-	/// Every pot and its whole balance.
+	/// Every pot and what Sweep takes from it: its whole balance, less what the asset trap stage
+	/// burns out of the trap account first.
 	pub pots: Vec<(AccountId32, u128)>,
 	/// Where the pots' balance goes on Asset Hub.
 	pub beneficiary: AccountId32,
@@ -89,11 +90,16 @@ impl RcMigrationCheck for SweepChecker {
 	type RcPostPayload = u128;
 
 	fn pre_check() -> Self::RcPrePayload {
+		let trap_account = <Rc as pallet_rc2_migrator::Config>::AssetTrapAccount::get();
 		let pots = <Rc as pallet_rc2_migrator::Config>::SweptAccounts::get()
 			.into_iter()
 			.map(|pot| {
 				assert_only_free_balance(&pot);
-				let amount = total::<Rc>(&pot);
+				let mut amount = total::<Rc>(&pot);
+				if pot == trap_account {
+					// The held asset traps move out of it before Sweep runs.
+					amount -= super::asset_traps::held_total();
+				}
 				(pot, amount)
 			})
 			.collect();
@@ -166,16 +172,16 @@ impl ParaMigrationCheck<AssetHubPara> for SweepChecker {
 		swept: &Self::RcPostPayload,
 		ah_pre: Self::PrePayload,
 	) {
-		// The beneficiary gains the pots, dust, Asset Hub's sovereign share and asset trap payouts.
-		let trapped = super::asset_traps::payouts().get(&rc_pre.beneficiary).copied().unwrap_or(0);
+		// The beneficiary gains exactly the pots, the dust sent to it, and Asset Hub's sovereign's
+		// share.
 		let arrived = total::<Ah>(&rc_pre.beneficiary)
 			.checked_sub(ah_pre)
 			.expect("the beneficiary did not shrink");
 		assert_eq!(
 			arrived,
-			swept + rc_pre.dust + rc_pre.ah_sovereign_share + trapped,
-			"the beneficiary got something other than the {swept} swept, {} of dust, the {} \
-			 from Asset Hub's sovereign, and {trapped} of asset traps",
+			swept + rc_pre.dust + rc_pre.ah_sovereign_share,
+			"the beneficiary got something other than the {swept} swept, {} of dust and the {} \
+			 from Asset Hub's sovereign",
 			rc_pre.dust,
 			rc_pre.ah_sovereign_share
 		);

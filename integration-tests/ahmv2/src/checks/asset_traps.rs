@@ -14,149 +14,245 @@
 // You should have received a copy of the GNU General Public License
 // along with Polkadot. If not, see <http://www.gnu.org/licenses/>.
 
-//! Check that the manager's traps leave `pallet-xcm` and are paid on Asset Hub. The dust
-//! beneficiary receives Asset Hub's own traps and payouts below the existential deposit.
+//! Check that the asset traps `pallet-xcm` holds move to Asset Hub's `pallet-xcm`, for the same
+//! claimers to claim there, with nobody handing anything over.
 //!
-//! The snapshot's own traps are not handed over, since the test does not know what they hold. It
-//! makes traps of its own with [`make_test_traps`] instead.
+//! The legacy traps are the snapshot's own: the relay chain moves the ones its runtime lists. The
+//! ones it does not list stay in `pallet-xcm`, and the check logs them, since they are the ones
+//! to add to the list.
+//!
+//! A snapshot from before polkadot-sdk stable2612 has no held trap and no trap account, so the
+//! test makes both with [`make_test_traps`].
 
 use crate::{
 	checks::{ParaMigrationCheck, RcMigrationCheck},
 	mock::{network, AssetHubPara, CoretimePara, Para},
 };
-use pallet_rc2_migrator::{AssetTrap, AssetTraps, RcMigratedBalance, TakenAssetTraps};
+use frame_support::{assert_ok, traits::fungible::Mutate};
+use pallet_rc2_migrator::{ah_claimer, AssetTrap, AssetTraps, RcMigratedBalance};
+use sp_core::H256;
 use sp_runtime::AccountId32;
-use std::collections::BTreeMap;
-use xcm::latest::prelude::*;
-use xcm_executor::traits::ConvertLocation;
+use std::collections::{BTreeMap, BTreeSet};
+use xcm::{latest::prelude::*, VersionedAssetId, VersionedAssets, VersionedLocation};
 
 type Rc = network::relay::Runtime;
 type Ah = network::ah::Runtime;
+/// An account of the relay chain with a held trap, which claims it on Asset Hub.
+const RELAY_CLAIMER: [u8; 32] = [0xa7; 32];
+/// An account of Asset Hub with a held trap on the relay chain, which claims it on Asset Hub.
 const LOCAL_CLAIMER: [u8; 32] = [0xaa; 32];
 
 pub struct AssetTrapsChecker;
 
-/// The traps the test makes and hands over, with their counts. They cover several payable
-/// claimer locations and one amount too small to open an account on Asset Hub.
-pub fn test_traps() -> Vec<(AssetTrap, u32)> {
+/// The held traps the test makes: the claimer and what is trapped for it. Their claimers are of
+/// every kind, also the kinds Asset Hub has no account for, and one holds less than Asset Hub's
+/// existential deposit.
+pub fn test_traps() -> Vec<(Location, u128)> {
 	let units = network::constants::currency::UNITS;
+	// the way `pallet-xcm` names an account that signs, on the relay chain and on Asset Hub
 	let this_network = network::relay::xcm_config::ThisNetwork::get();
-	let trap = |claimer: Location, amount: u128| AssetTrap {
-		claimer: claimer.into(),
-		assets: Assets::from((Here, amount)).into(),
-		xcm_v1: false,
-	};
-	let account = |id| Junction::AccountId32 { network: None, id };
+	let account = |id| Junction::AccountId32 { network: Some(this_network), id };
 	vec![
+		(Location::new(0, [account(RELAY_CLAIMER)]), 3 * units),
+		(Location::new(0, [Parachain(3999)]), 4 * units),
+		(Parachain(AssetHubPara::PARA_ID).into(), 2 * units + 2),
+		(Location::new(0, [Parachain(AssetHubPara::PARA_ID), account(LOCAL_CLAIMER)]), units),
+		(Location::new(0, [Parachain(3999), PalletInstance(50)]), units),
+		(Location::new(0, [Parachain(3999), account([0xa8; 32])]), units),
 		(
-			trap(
-				Location::new(
-					0,
-					[Junction::AccountId32 { network: Some(this_network), id: [0xa7; 32] }],
-				),
-				3 * units,
-			),
-			1,
-		),
-		(trap(Location::new(0, [Parachain(3999)]), 2 * units), 2),
-		(trap(Parachain(AssetHubPara::PARA_ID).into(), units + 1), 2),
-		(
-			trap(
-				Location::new(0, [Parachain(AssetHubPara::PARA_ID), account(LOCAL_CLAIMER)]),
-				units,
-			),
-			1,
-		),
-		(trap(Location::new(0, [Parachain(3999), PalletInstance(50)]), units), 1),
-		(trap(Location::new(0, [Parachain(3999), account([0xa8; 32])]), units), 1),
-		(
-			trap(
-				Location::new(
-					0,
-					[Parachain(3999), AccountKey20 { network: None, key: [0xa9; 20] }],
-				),
-				units,
-			),
-			1,
+			Location::new(0, [Parachain(3999), AccountKey20 { network: None, key: [0xa9; 20] }]),
+			units,
 		),
 		(
-			trap(
-				Location::new(
-					0,
-					[Parachain(3999), Plurality { id: BodyId::Index(3), part: BodyPart::Voice }],
-				),
-				units,
+			Location::new(
+				0,
+				[Parachain(3999), Plurality { id: BodyId::Index(3), part: BodyPart::Voice }],
 			),
-			1,
+			units,
 		),
+		// a body of the relay chain
+		(Location::new(0, [Plurality { id: BodyId::Technical, part: BodyPart::Voice }]), units),
+		// a location Asset Hub derives no account for
+		(Location::new(0, [Parachain(3999), PalletInstance(50), GeneralIndex(7)]), units),
 		// worth less than Asset Hub's existential deposit
-		(trap(Location::new(0, [Parachain(3998)]), ah_existential_deposit() - 1), 1),
+		(
+			Location::new(0, [Parachain(3998)]),
+			<Rc as pallet_rc2_migrator::Config>::AhExistentialDeposit::get() - 1,
+		),
 	]
 }
 
-/// Make the [`test_traps`] in `pallet-xcm`, as failed messages would have.
+/// The account `pallet-xcm` holds trapped assets in. The same on the relay chain and Asset Hub.
+fn trap_account() -> AccountId32 {
+	<Rc as pallet_rc2_migrator::Config>::AssetTrapAccount::get()
+}
+
+/// The native token of the relay chain, as the relay chain names it.
+fn native_here() -> VersionedAssetId {
+	AssetId(Location::here()).into()
+}
+
+/// Set the relay chain's trap account up the way the `pallet-xcm` migration does, and trap
+/// `traps` the way `pallet-xcm` does since then: in the trap account, on record for the claimer.
+pub fn make_held_traps(traps: &[(Location, u128)]) {
+	let trap_account = trap_account();
+	let ed = <Rc as pallet_balances::Config>::ExistentialDeposit::get();
+	let missing = ed.saturating_sub(rc_balance(&trap_account));
+	let trapped: u128 = traps.iter().map(|(_, amount)| amount).sum();
+	pallet_balances::Pallet::<Rc>::mint_into(&trap_account, missing + trapped)
+		.expect("the trap account can be funded");
+	for (claimer, amount) in traps {
+		pallet_xcm::HeldAssetTraps::<Rc>::mutate(
+			VersionedLocation::from(claimer.clone()),
+			native_here(),
+			|held| *held += amount,
+		);
+	}
+}
+
+/// Make the [`test_traps`] on the relay chain.
 pub fn make_test_traps() {
-	for (trap, count) in test_traps() {
-		AssetTraps::mutate(hash(&trap), |held| *held += count);
+	make_held_traps(&test_traps());
+}
+
+fn hash(trap: &AssetTrap) -> H256 {
+	trap.hash().expect("every trap the runtime lists has a key")
+}
+
+/// The legacy traps the runtime lists that `pallet-xcm` holds, with how many times each was made.
+fn listed_traps() -> Vec<(AssetTrap, u32)> {
+	<Rc as pallet_rc2_migrator::Config>::LegacyAssetTraps::get()
+		.into_iter()
+		.map(|trap| {
+			let count = AssetTraps::get(hash(&trap));
+			(trap, count)
+		})
+		.filter(|(_, count)| *count > 0)
+		.collect()
+}
+
+/// What the asset traps bring to Asset Hub.
+#[derive(Clone, Debug, Default)]
+pub struct MovedTraps {
+	/// What Asset Hub's `pallet-xcm` traps for each claimer, as Asset Hub names it.
+	pub claimers: BTreeMap<Location, u128>,
+	/// The part that was in legacy traps. Nothing is burned on the Relay Chain for it.
+	pub legacy: u128,
+	/// The part that was in held traps, burned out of the Relay Chain's trap account.
+	pub held: u128,
+}
+
+/// What the migration moves to Asset Hub for the asset traps `pallet-xcm` holds: the legacy ones
+/// the runtime lists, and every held one. Reads the relay chain as it is before the migration.
+pub fn moved_traps() -> MovedTraps {
+	let on_ah = |claimer: &Location| {
+		ah_claimer(claimer, AssetHubPara::PARA_ID).expect("every claimer has a name on Asset Hub")
+	};
+	let mut moved = MovedTraps::default();
+	for (trap, count) in listed_traps() {
+		let amount = trap.amount * u128::from(count);
+		moved.legacy += amount;
+		*moved.claimers.entry(on_ah(&trap.claimer)).or_default() += amount;
 	}
-}
-
-fn ah_existential_deposit() -> u128 {
-	<Rc as pallet_rc2_migrator::Config>::AhExistentialDeposit::get()
-}
-
-fn hash(trap: &AssetTrap) -> sp_core::H256 {
-	trap.hash().expect("every test claimer converts")
-}
-
-/// The account on Asset Hub each test trap is paid to, and how much.
-pub(crate) fn payouts() -> BTreeMap<AccountId32, u128> {
-	let mut payouts = BTreeMap::new();
-	let asset_hub: xcm::VersionedLocation =
-		Location::new(0, [Parachain(AssetHubPara::PARA_ID)]).into();
-	for (trap, count) in test_traps() {
-		let amount = trap.native_amount().expect("every test trap holds only the native token") *
-			u128::from(count);
-		let who = if trap.claimer == asset_hub || amount < ah_existential_deposit() {
-			<Rc as pallet_rc2_migrator::Config>::AssetTrapDustBeneficiary::get()
-		} else {
-			let beneficiary = trap
-				.ah_beneficiary(AssetHubPara::PARA_ID)
-				.expect("every test claimer is payable");
-			network::ah::xcm_config::LocationToAccountId::convert_location(&beneficiary)
-				.expect("Asset Hub has an account for every claimer it is paid")
-		};
-		*payouts.entry(who).or_default() += amount;
+	for (claimer, asset, amount) in pallet_xcm::HeldAssetTraps::<Rc>::iter() {
+		assert_eq!(asset, native_here(), "the relay chain traps only its native token");
+		let claimer = Location::try_from(claimer).expect("the claimer is in a version still read");
+		moved.held += amount;
+		*moved.claimers.entry(on_ah(&claimer)).or_default() += amount;
 	}
-	payouts
+	moved
+}
+
+/// What the asset traps bring each account on Asset Hub: all of it to Asset Hub's trap account.
+/// Reads the relay chain as it is before the migration.
+pub fn payouts() -> BTreeMap<AccountId32, u128> {
+	let moved = moved_traps();
+	BTreeMap::from([(trap_account(), moved.legacy + moved.held)])
+}
+
+/// What the held traps hold in all, which the migration burns out of the trap account. Reads the
+/// relay chain as it is before the migration.
+pub fn held_total() -> u128 {
+	pallet_xcm::HeldAssetTraps::<Rc>::iter_values().sum()
+}
+
+/// What the Relay Chain's asset traps are about to do.
+#[derive(Clone, Debug)]
+pub struct RcAssetTrapsPre {
+	/// The keys of the legacy traps the migration leaves in `pallet-xcm`: the ones the runtime
+	/// does not list.
+	pub unlisted: BTreeSet<H256>,
+	/// What the traps bring to Asset Hub.
+	pub moved: MovedTraps,
+}
+
+fn rc_balance(who: &AccountId32) -> u128 {
+	frame_system::Account::<Rc>::get(who).data.total()
 }
 
 fn ah_balance(who: &AccountId32) -> u128 {
 	frame_system::Account::<Ah>::get(who).data.total()
 }
 
+/// What Asset Hub's `pallet-xcm` has on record as trapped for `claimer`, of the relay chain's
+/// native token.
+fn ah_held_trap(claimer: &Location) -> u128 {
+	pallet_xcm::Pallet::<Ah>::held_asset_trap(claimer, &AssetId(Location::parent()))
+}
+
 impl RcMigrationCheck for AssetTrapsChecker {
-	type RcPrePayload = ();
+	type RcPrePayload = RcAssetTrapsPre;
 	type RcPostPayload = ();
 
 	fn pre_check() -> Self::RcPrePayload {
-		for (trap, count) in test_traps() {
-			assert_eq!(AssetTraps::get(hash(&trap)), count, "the test made {trap:?}");
+		let listed = listed_traps();
+		let listed_keys: BTreeSet<H256> = listed.iter().map(|(trap, _)| hash(trap)).collect();
+		let unlisted: BTreeSet<H256> =
+			AssetTraps::iter_keys().filter(|key| !listed_keys.contains(key)).collect();
+		log::info!(
+			target: "runtime::rc2-migrator",
+			"Legacy asset traps: {} listed by the runtime, {} of them held; {} held and not listed",
+			<Rc as pallet_rc2_migrator::Config>::LegacyAssetTraps::get().len(),
+			listed.len(),
+			unlisted.len(),
+		);
+		if !unlisted.is_empty() {
+			// These are the ones to add to the runtime's list.
+			log::warn!(
+				target: "runtime::rc2-migrator",
+				"The runtime does not list {} legacy asset trap(s), which will not move: \
+				 {unlisted:?}",
+				unlisted.len(),
+			);
 		}
+		assert!(!listed.is_empty(), "the runtime lists none of the snapshot's legacy traps");
+
+		// The trap account holds what the held traps have on record, over the existential deposit
+		// it was set up with.
+		let moved = moved_traps();
+		assert_eq!(moved.held, held_total());
+		if moved.held > 0 {
+			let ed = <Rc as pallet_balances::Config>::ExistentialDeposit::get();
+			assert!(rc_balance(&trap_account()) >= ed + moved.held, "the trap account holds them");
+		}
+		RcAssetTrapsPre { unlisted, moved }
 	}
 
-	fn post_check(_: &Self::RcPrePayload) -> Self::RcPostPayload {
-		for (trap, _) in test_traps() {
-			assert_eq!(AssetTraps::get(hash(&trap)), 0, "{trap:?} was taken out of `pallet-xcm`");
-		}
-		assert_eq!(TakenAssetTraps::<Rc>::iter().count(), 0, "every taken trap was paid");
-		let paid: u128 = payouts().values().sum();
-		assert_eq!(RcMigratedBalance::<Rc>::get().ah_asset_traps, paid);
+	fn post_check(rc_pre: &Self::RcPrePayload) -> Self::RcPostPayload {
+		// Every legacy trap the runtime lists is out of `pallet-xcm`, and no other is.
+		let left: BTreeSet<H256> = AssetTraps::iter_keys().collect();
+		assert_eq!(left, rc_pre.unlisted, "`pallet-xcm` holds the traps the runtime does not list");
+		// Every held trap is out of it too, and the trap account is empty: what was trapped was
+		// burned on its way to Asset Hub, and Sweep took the rest.
+		assert_eq!(pallet_xcm::HeldAssetTraps::<Rc>::iter().count(), 0, "a held trap did not move");
+		assert_eq!(rc_balance(&trap_account()), 0, "the trap account should be empty");
+		// The legacy traps are booked on their own, since nothing was burned here for them.
+		assert_eq!(RcMigratedBalance::<Rc>::get().ah_asset_traps, rc_pre.moved.legacy);
 	}
 }
 
 impl ParaMigrationCheck<CoretimePara> for AssetTrapsChecker {
-	type RcPrePayload = ();
+	type RcPrePayload = RcAssetTrapsPre;
 	type RcPostPayload = ();
 	type PrePayload = ();
 
@@ -165,27 +261,62 @@ impl ParaMigrationCheck<CoretimePara> for AssetTrapsChecker {
 	fn post_check(_: &Self::RcPrePayload, _: &Self::RcPostPayload, _: Self::PrePayload) {}
 }
 
-impl ParaMigrationCheck<AssetHubPara> for AssetTrapsChecker {
-	type RcPrePayload = ();
-	type RcPostPayload = ();
-	/// The balance of each account a test trap is paid to.
-	type PrePayload = Vec<u128>;
+/// What Asset Hub held before the migration, where the asset traps arrive.
+#[derive(Clone, Debug)]
+pub struct AhAssetTrapsPre {
+	/// The balance of its trap account.
+	trap_account: u128,
+	/// What `pallet-xcm` had on record for each claimer of a trap.
+	claimers: Vec<u128>,
+}
 
-	fn pre_check(_: &Self::RcPrePayload) -> Self::PrePayload {
-		let payouts = payouts();
-		assert_eq!(
-			payouts.get(&AccountId32::from(LOCAL_CLAIMER)),
-			Some(&network::constants::currency::UNITS)
-		);
-		payouts.keys().map(ah_balance).collect()
+impl ParaMigrationCheck<AssetHubPara> for AssetTrapsChecker {
+	type RcPrePayload = RcAssetTrapsPre;
+	type RcPostPayload = ();
+	type PrePayload = AhAssetTrapsPre;
+
+	fn pre_check(rc_pre: &Self::RcPrePayload) -> Self::PrePayload {
+		AhAssetTrapsPre {
+			trap_account: ah_balance(&trap_account()),
+			claimers: rc_pre.moved.claimers.keys().map(ah_held_trap).collect(),
+		}
 	}
 
-	fn post_check(_: &Self::RcPrePayload, _: &Self::RcPostPayload, before: Self::PrePayload) {
-		for ((who, amount), before) in payouts().into_iter().zip(before) {
-			assert!(
-				ah_balance(&who).saturating_sub(before) >= amount,
-				"{who:?} did not receive its trap on Asset Hub"
+	fn post_check(rc_pre: &Self::RcPrePayload, _: &Self::RcPostPayload, before: Self::PrePayload) {
+		let moved = &rc_pre.moved;
+		// Asset Hub's trap account holds everything that moved, and nothing else arrived in it.
+		assert_eq!(
+			ah_balance(&trap_account()) - before.trap_account,
+			moved.legacy + moved.held,
+			"Asset Hub's trap account does not hold what the relay chain's traps held"
+		);
+
+		// Each trap is a held trap here now, on record for the same claimer as Asset Hub names
+		// it, whether or not Asset Hub has an account for that claimer.
+		for ((claimer, amount), before) in moved.claimers.iter().zip(before.claimers) {
+			assert_eq!(
+				ah_held_trap(claimer) - before,
+				*amount,
+				"Asset Hub did not trap what the relay chain held for {claimer:?}"
 			);
+		}
+
+		// An account of the relay chain and an account of Asset Hub claim theirs here, signing
+		// as the same account.
+		let this_network = network::relay::xcm_config::ThisNetwork::get();
+		for id in [RELAY_CLAIMER, LOCAL_CLAIMER] {
+			let who = AccountId32::from(id);
+			let claimer: Location =
+				Junction::AccountId32 { network: Some(this_network), id }.into();
+			let amount = moved.claimers[&claimer];
+			let before = ah_balance(&who);
+			assert_ok!(pallet_xcm::Pallet::<Ah>::claim_assets(
+				network::ah::RuntimeOrigin::signed(who.clone()),
+				Box::new(VersionedAssets::from(Assets::from((Location::parent(), amount)))),
+				Box::new(claimer.clone().into()),
+			));
+			assert_eq!(ah_balance(&who) - before, amount, "{who:?} claims its trap on Asset Hub");
+			assert_eq!(ah_held_trap(&claimer), 0);
 		}
 	}
 }

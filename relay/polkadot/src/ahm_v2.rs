@@ -17,6 +17,7 @@
 //! AHM v2 migration wiring: the relay-chain side of moving account, proxy, registrar and HRMP
 //! state to the Coretime chain.
 
+mod asset_traps;
 pub mod lockdown;
 
 use crate::{
@@ -33,6 +34,7 @@ use frame_support::{
 };
 use frame_system::EnsureRoot;
 use migrator_types::PortableProxyType;
+use pallet_rc2_migrator::AssetTrap;
 use pallet_xcm::EnsureXcm;
 use polkadot_runtime_constants::{
 	currency::{EXISTENTIAL_DEPOSIT, UNITS},
@@ -55,9 +57,16 @@ parameter_types! {
 	/// marks them as inactive when it moves them from staging into the buffer.
 	pub SweepBeneficiary: AccountId =
 		sp_dap::DAP_PALLET_ID.into_sub_account_truncating(sp_dap::DAP_STAGING_ACCOUNT_ID);
+	/// The legacy XCM asset traps, which the migrator pays on Asset Hub without the manager.
+	pub LegacyAssetTraps: Vec<AssetTrap> = asset_traps::legacy();
+	/// The account `pallet-xcm` holds trapped assets in: `XcmPallet::trap_account()`.
+	pub AssetTrapAccount: AccountId = pallet_xcm::TRAP_PALLET_ID.into_account_truncating();
 }
 
 /// The pots of this chain, left for Sweep.
+///
+/// The trap account of `pallet-xcm` is one of them: the migrator pays the asset traps out of it,
+/// and Sweep takes the existential deposit it was set up with.
 pub struct SweptAccounts;
 impl Get<Vec<AccountId>> for SweptAccounts {
 	fn get() -> Vec<AccountId> {
@@ -70,6 +79,7 @@ impl Get<Vec<AccountId>> for SweptAccounts {
 			PoolsPalletId::get(),
 			DelegatedStakingPalletId::get(),
 			AccumulateForwardPalletId::get(),
+			pallet_xcm::TRAP_PALLET_ID,
 		]
 		.iter()
 		.map(AccountIdConversion::<AccountId>::into_account_truncating)
@@ -93,7 +103,8 @@ impl pallet_rc2_migrator::Config for Runtime {
 	type SweptAccounts = SweptAccounts;
 	type MaxManagerReapRetries = ConstU32<50>;
 	type SweepBeneficiary = SweepBeneficiary;
-	type AssetTrapDustBeneficiary = SweepBeneficiary;
+	type LegacyAssetTraps = LegacyAssetTraps;
+	type AssetTrapAccount = AssetTrapAccount;
 }
 
 /// Which proxy permissions travel to the Coretime chain. The others have no meaning there, so
@@ -117,16 +128,21 @@ impl TryFrom<TransparentProxyType<ProxyType>> for PortableProxyType {
 
 #[cfg(test)]
 mod tests {
-	use super::UNITS;
+	use super::{AhParaId, AssetTrapAccount, EXISTENTIAL_DEPOSIT, UNITS};
 	use crate::{
-		xcm_config::XcmConfig, AccountId, Balances, ProxyType, Rc2Migrator, Runtime, RuntimeCall,
-		RuntimeEvent, RuntimeOrigin, TransparentProxyType,
+		xcm_config::{ThisNetwork, XcmConfig},
+		AccountId, Balances, ProxyType, Runtime, RuntimeCall, RuntimeOrigin, TransparentProxyType,
+		XcmPallet,
 	};
 	use codec::Encode;
-	use frame_support::{assert_ok, traits::fungible::Mutate};
+	use frame_support::{assert_ok, traits::fungible::Mutate, BoundedVec};
 	use migrator_types::PortableProxyType;
 	use pallet_ct_migrator::{Rc2MigratorCall, Rc2RuntimeCall};
-	use pallet_rc2_migrator::{AssetTrap, AssetTraps, MigrationStage, RcMigrationStage};
+	use pallet_rc2_migrator::{
+		test_utils::{downward_messages, open_downward_queue, run_asset_trap_stage},
+		AssetTraps, HeldAssetTraps, MigratedBalances, RcMigratedBalance,
+	};
+	use sp_core::H256;
 	use xcm::latest::prelude::*;
 	use xcm_executor::XcmExecutor;
 
@@ -161,54 +177,91 @@ mod tests {
 		);
 	}
 
-	/// The migrator takes a trap `pallet-xcm` made, named as its `AssetsTrapped` event reports
-	/// it, out of `pallet-xcm`'s own storage.
+	/// The migrator reads the legacy traps from where `pallet-xcm` keeps them.
 	#[test]
-	fn the_migrator_takes_a_trap_pallet_xcm_made() {
+	#[allow(deprecated)]
+	fn the_migrator_reads_the_legacy_traps_of_pallet_xcm() {
 		sp_io::TestExternalities::default().execute_with(|| {
-			// Block 0 does not record events.
-			frame_system::Pallet::<Runtime>::set_block_number(1);
+			let key = H256::repeat_byte(7);
+			pallet_xcm::LegacyAssetTraps::<Runtime>::insert(key, 3);
+			assert_eq!(AssetTraps::get(key), 3);
+		});
+	}
+
+	/// The migrator moves a trap `pallet-xcm` made since it holds trapped assets in an account
+	/// out of `pallet-xcm`'s own storage and trap account, to Asset Hub's, with nobody handing
+	/// anything over.
+	#[test]
+	fn the_migrator_moves_a_trap_pallet_xcm_made() {
+		sp_io::TestExternalities::default().execute_with(|| {
+			// GIVEN a relay chain that can send to Asset Hub, and the trap account set up the way
+			// the `pallet-xcm` migration does.
+			assert_ok!(XcmPallet::force_default_xcm_version(
+				RuntimeOrigin::root(),
+				Some(XCM_VERSION)
+			));
+			open_downward_queue::<Runtime>(AhParaId::get());
+			let trap_account = XcmPallet::trap_account().expect("the trap location converts");
+			assert_eq!(AssetTrapAccount::get(), trap_account);
+			assert_ok!(<Balances as Mutate<AccountId>>::mint_into(
+				&trap_account,
+				EXISTENTIAL_DEPOSIT
+			));
 
 			// GIVEN Alice's assets trapped by a message of hers that fails after withdrawing them.
+			// She is named the way `pallet-xcm` names an account that signs, here and on Asset
+			// Hub.
 			let alice = AccountId::new([1; 32]);
+			let claimer: Location =
+				AccountId32 { network: Some(ThisNetwork::get()), id: alice.clone().into() }.into();
+			let native = AssetId(Here.into());
 			assert_ok!(<Balances as Mutate<AccountId>>::mint_into(&alice, 100 * UNITS));
 			let outcome = XcmExecutor::<XcmConfig>::prepare_and_execute(
-				AccountId32 { network: None, id: alice.into() },
+				claimer.clone(),
 				Xcm::<RuntimeCall>(vec![WithdrawAsset((Here, 10 * UNITS).into()), Trap(0)]),
 				&mut [0u8; 32],
 				Weight::MAX,
 				Weight::MAX,
 			);
 			assert_eq!(outcome.ensure_complete().map_err(|e| e.error), Err(XcmError::Trap(0)));
-			let (hash, trap) = frame_system::Pallet::<Runtime>::events()
-				.into_iter()
-				.find_map(|record| match record.event {
-					RuntimeEvent::XcmPallet(pallet_xcm::Event::AssetsTrapped {
-						hash,
-						origin,
-						assets,
-					}) => Some((hash, AssetTrap { claimer: origin.into(), assets, xcm_v1: false })),
-					_ => None,
-				})
-				.expect("the assets were trapped");
-			// TODO(ahm-v2): since polkadot-sdk stable2612, `pallet-xcm` records a new trap in
-			// `HeldAssetTraps` and holds its assets in the trap account. Only the traps made before
-			// are in `AssetTraps`, the ones `submit_asset_traps` takes. Decide what the migration
-			// does with the new ones, then restore the two assertions commented out here.
-			// assert_eq!(AssetTraps::get(hash), 1);
 
-			// WHEN the manager submits it as reported.
-			RcMigrationStage::<Runtime>::put(MigrationStage::WaitingForAssetTraps);
-			assert_ok!(Rc2Migrator::submit_asset_traps(
-				RuntimeOrigin::root(),
-				vec![trap.clone()],
-				false
-			));
+			// THEN `pallet-xcm` has them on record where the migrator reads, and in its account.
+			assert_eq!(XcmPallet::held_asset_trap(&claimer, &native), 10 * UNITS);
+			assert_eq!(
+				HeldAssetTraps::iter().collect::<Vec<_>>(),
+				vec![(claimer.clone().into(), native.clone().into(), 10 * UNITS)]
+			);
+			assert_eq!(Balances::free_balance(&trap_account), EXISTENTIAL_DEPOSIT + 10 * UNITS);
 
-			// THEN `pallet-xcm` no longer holds it, and the migrator does, under the same key.
-			assert!(!AssetTraps::contains_key(hash));
-			// TODO(ahm-v2): as above.
-			// assert_eq!(TakenAssetTraps::<Runtime>::get(&trap), 1);
+			// WHEN the asset trap stage runs to its end, with the ledger the accounts stage seeds.
+			RcMigratedBalance::<Runtime>::put(MigratedBalances {
+				kept: Balances::total_issuance(),
+				..Default::default()
+			});
+			run_asset_trap_stage::<Runtime>();
+
+			// THEN `pallet-xcm` has nothing on record, the trap account is back to the deposit it
+			// was set up with, and what left it is booked as burned here for Asset Hub.
+			assert_eq!(XcmPallet::held_asset_trap(&claimer, &native), 0);
+			assert_eq!(Balances::free_balance(&trap_account), EXISTENTIAL_DEPOSIT);
+			let ledger = RcMigratedBalance::<Runtime>::get();
+			assert_eq!(ledger.ah_free, 10 * UNITS);
+			assert_eq!(ledger.kept, Balances::total_issuance());
+
+			// THEN Asset Hub is sent one message, which teleports them in for Alice's account
+			// there to claim and deposits them nowhere, so that Asset Hub traps them.
+			let messages = downward_messages::<Runtime>(AhParaId::get());
+			let [instructions] = messages.as_slice() else {
+				panic!("one message is sent: {messages:?}");
+			};
+			let moved: Asset = (Parent, 10 * UNITS).into();
+			assert!(instructions.contains(&SetHints {
+				hints: BoundedVec::truncate_from(vec![AssetClaimer { location: claimer }]),
+			}));
+			assert!(instructions.contains(&ReceiveTeleportedAsset(moved.into())));
+			assert!(!instructions
+				.iter()
+				.any(|instruction| matches!(instruction, DepositAsset { .. })));
 		});
 	}
 }
