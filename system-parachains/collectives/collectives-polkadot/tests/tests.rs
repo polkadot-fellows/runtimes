@@ -80,7 +80,7 @@ fn session_key_deposit_works() {
 	});
 }
 
-const PROXY_TYPES: [ProxyType; 8] = [
+const PROXY_TYPES: [ProxyType; 9] = [
 	ProxyType::Any,
 	ProxyType::NonTransfer,
 	ProxyType::CancelProxy,
@@ -89,6 +89,7 @@ const PROXY_TYPES: [ProxyType; 8] = [
 	ProxyType::Fellowship,
 	ProxyType::Ambassador,
 	ProxyType::Secretary,
+	ProxyType::Track(collectives_polkadot_runtime::fellowship::tracks::constants::KILL_SWITCH_BOTS),
 ];
 
 /// `payout_other` pays the claimant's salary to an arbitrary account, so only `Any` may call it.
@@ -144,7 +145,7 @@ fn proxy_type_superset_relation_matches_call_filters() {
 		RuntimeCall::Utility(pallet_utility::Call::batch { calls: vec![] }),
 		RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
 			other_signatories: vec![],
-			call: Box::new(remark),
+			call: Box::new(remark.into()),
 		}),
 		RuntimeCall::Proxy(pallet_proxy::Call::reject_announcement {
 			delegate: who.clone().into(),
@@ -278,4 +279,13 @@ fn forward_period_counts_relay_blocks() {
 			polkadot_runtime_constants::time::HOURS,
 		)
 	});
+}
+
+/// `pallet_xcm`'s trap account migration funds the trap account and keeps old traps claimable.
+#[test]
+fn pallet_xcm_trap_account_migration_works() {
+	parachains_runtimes_test_utils::test_cases::pallet_xcm_trap_account_migration_works::<Runtime>(
+		Default::default(),
+		polkadot_runtime_constants::system_parachain::COLLECTIVES_ID,
+	)
 }

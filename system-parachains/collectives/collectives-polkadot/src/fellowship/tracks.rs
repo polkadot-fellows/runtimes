@@ -63,6 +63,11 @@ pub mod constants {
 	pub const FAST_PROMOTE_TO_1DAN: TrackId = 31;
 	pub const FAST_PROMOTE_TO_2DAN: TrackId = 32;
 	pub const FAST_PROMOTE_TO_3DAN: TrackId = 33;
+
+	// Kill switch tracks, voted by rank 3 or above, each pausing on Asset Hub at its own level.
+	pub const KILL_SWITCH_BOTS: TrackId = 41;
+	pub const KILL_SWITCH_RESPONDERS: TrackId = 42;
+	pub const KILL_SWITCH_CONFIRM: TrackId = 43;
 }
 
 /// Convert the track ID (defined above) into the minimum rank (i.e. fellowship Dan grade) required
@@ -81,6 +86,8 @@ impl Convert<TrackId, Rank> for MinRankOfClass {
 			// A fast promotion vote; the track ID turns out to be 28 more than the minimum required
 			// rank.
 			fast_promote @ 31..=33 => fast_promote - 28,
+			// A kill switch track: rank 3 or above, like the Fellows track.
+			41..=43 => 3,
 			_ => Rank::MAX,
 		}
 	}
@@ -102,6 +109,41 @@ const RETAIN_MIN_SUPPORT: pallet_referenda::Curve = pallet_referenda::Curve::Lin
 	floor: Perbill::from_percent(10),
 	ceil: Perbill::from_percent(100),
 };
+
+/// Approval and support that stay the same for the whole decision period. Support on Fellowship
+/// tracks is a headcount of the voters of at least the track's rank, so this is a fixed share of
+/// them.
+const fn flat(percent: u32) -> pallet_referenda::Curve {
+	pallet_referenda::Curve::LinearDecreasing {
+		length: Perbill::from_percent(100),
+		floor: Perbill::from_percent(percent),
+		ceil: Perbill::from_percent(percent),
+	}
+}
+
+// Kill switch tracks. Nothing to prepare, a short confirm and enacted right away: a pause that
+// waits is no pause. Approval is weighted by rank like the other tracks for now, it becomes one
+// vote each on the human tracks once ranked collective can weigh votes per track.
+const KILL_SWITCH_DECISION_DEPOSIT: Balance = DOLLARS;
+/// Half the votes for the short pauses: they're there for speed, last an hour or 12 hours and the
+/// Fellowship can lift them. Votes are weighted by rank for now, so a single high rank nay already
+/// outweighs several rank 3 ayes, and asking for more would give a couple of people a veto on the
+/// tracks that are meant to be fast.
+///
+/// TODO: a fixed number of ayes per track, 8 for the bots, 5 for the responders and 15 for confirm,
+/// one vote per member. Support and approval are shares of rank 3+ today, so the number of ayes
+/// needed moves with membership. One vote per member needs polkadot-sdk#14246, fixed counts need
+/// their own tally.
+const KILL_SWITCH_MIN_APPROVAL: pallet_referenda::Curve = flat(50);
+/// Two thirds for the confirm track, its pause lasts 2 days.
+const KILL_SWITCH_CONFIRM_MIN_APPROVAL: pallet_referenda::Curve = flat(67);
+/// 8 of the 32 at rank 3 or above. A bot is weaker evidence than a person, so it takes more bots
+/// than the 5 humans of the responders track.
+const KILL_SWITCH_BOTS_MIN_SUPPORT: pallet_referenda::Curve = flat(25);
+/// About 15% of rank 3 or above, 5 of 32.
+const KILL_SWITCH_RESPONDERS_MIN_SUPPORT: pallet_referenda::Curve = flat(15);
+/// About 45% of rank 3 or above, 15 of 32.
+const KILL_SWITCH_CONFIRM_MIN_SUPPORT: pallet_referenda::Curve = flat(45);
 
 const PROMOTE_MAX_DECIDING: u32 = 10;
 const PROMOTE_DECISION_DEPOSIT: Balance = 5 * DOLLARS;
@@ -147,7 +189,7 @@ impl pallet_referenda::TracksInfo<Balance, BlockNumber> for TracksInfo {
 	) -> impl Iterator<Item = Cow<'static, pallet_referenda::Track<Self::Id, Balance, BlockNumber>>>
 	{
 		use constants as tracks;
-		const DATA: [pallet_referenda::Track<TrackId, Balance, BlockNumber>; 24] = [
+		const DATA: [pallet_referenda::Track<TrackId, Balance, BlockNumber>; 27] = [
 			pallet_referenda::Track {
 				id: tracks::MEMBERS,
 				info: pallet_referenda::TrackInfo {
@@ -556,6 +598,53 @@ impl pallet_referenda::TracksInfo<Balance, BlockNumber> for TracksInfo {
 					min_support: FAST_PROMOTE_MIN_SUPPORT,
 				},
 			},
+			pallet_referenda::Track {
+				id: tracks::KILL_SWITCH_BOTS,
+				info: pallet_referenda::TrackInfo {
+					name: s("kill switch bots"),
+					// Bots of different Fellows may open the same proposal at once, and a leaked
+					// bot key could open junk ones, so leave room for as many as can be
+					// queued.
+					max_deciding: 100,
+					decision_deposit: KILL_SWITCH_DECISION_DEPOSIT,
+					prepare_period: 0,
+					decision_period: HOURS,
+					confirm_period: 1,
+					min_enactment_period: 0,
+					min_approval: KILL_SWITCH_MIN_APPROVAL,
+					min_support: KILL_SWITCH_BOTS_MIN_SUPPORT,
+				},
+			},
+			pallet_referenda::Track {
+				id: tracks::KILL_SWITCH_RESPONDERS,
+				info: pallet_referenda::TrackInfo {
+					name: s("kill switch responders"),
+					max_deciding: 10,
+					decision_deposit: KILL_SWITCH_DECISION_DEPOSIT,
+					prepare_period: 0,
+					decision_period: 12 * HOURS,
+					confirm_period: 10 * MINUTES,
+					min_enactment_period: 0,
+					min_approval: KILL_SWITCH_MIN_APPROVAL,
+					min_support: KILL_SWITCH_RESPONDERS_MIN_SUPPORT,
+				},
+			},
+			pallet_referenda::Track {
+				id: tracks::KILL_SWITCH_CONFIRM,
+				info: pallet_referenda::TrackInfo {
+					name: s("kill switch confirm"),
+					max_deciding: 10,
+					decision_deposit: KILL_SWITCH_DECISION_DEPOSIT,
+					prepare_period: 0,
+					// As long as the responders' pause: if it doesn't pass by then, that pause
+					// runs out and so should this.
+					decision_period: 12 * HOURS,
+					confirm_period: 30 * MINUTES,
+					min_enactment_period: 0,
+					min_approval: KILL_SWITCH_CONFIRM_MIN_APPROVAL,
+					min_support: KILL_SWITCH_CONFIRM_MIN_SUPPORT,
+				},
+			},
 		];
 		DATA.iter().map(Cow::Borrowed)
 	}
@@ -601,6 +690,10 @@ impl pallet_referenda::TracksInfo<Balance, BlockNumber> for TracksInfo {
 			Ok(Origin::FastPromoteTo1Dan) => Ok(tracks::FAST_PROMOTE_TO_1DAN),
 			Ok(Origin::FastPromoteTo2Dan) => Ok(tracks::FAST_PROMOTE_TO_2DAN),
 			Ok(Origin::FastPromoteTo3Dan) => Ok(tracks::FAST_PROMOTE_TO_3DAN),
+
+			Ok(Origin::KillSwitchBots) => Ok(tracks::KILL_SWITCH_BOTS),
+			Ok(Origin::KillSwitchResponders) => Ok(tracks::KILL_SWITCH_RESPONDERS),
+			Ok(Origin::KillSwitchConfirm) => Ok(tracks::KILL_SWITCH_CONFIRM),
 
 			Err(_) => Err(()),
 		}

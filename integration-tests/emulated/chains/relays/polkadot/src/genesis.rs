@@ -59,6 +59,11 @@ pub fn genesis() -> sp_core::storage::Storage {
 				.into_iter()
 				.map(|k| (k, ENDOWMENT))
 				.chain([(polkadot_runtime::AccumulateForward::accumulation_account(), ED)])
+				.chain([(
+					polkadot_runtime::XcmPallet::trap_account()
+						.expect("the trap location converts to an account"),
+					ED,
+				)])
 				.collect(),
 			dev_accounts: None,
 		},

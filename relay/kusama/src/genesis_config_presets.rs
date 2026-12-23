@@ -175,6 +175,11 @@ fn kusama_testnet_genesis(
 					AccumulateForward::accumulation_account(),
 					EXISTENTIAL_DEPOSIT,
 				)))
+				.chain(core::iter::once((
+					crate::XcmPallet::trap_account()
+						.expect("the trap location converts to an account"),
+					EXISTENTIAL_DEPOSIT,
+				)))
 				.collect(),
 		},
 		session: SessionConfig {

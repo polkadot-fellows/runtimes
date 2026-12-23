@@ -407,6 +407,7 @@ impl pallet_xcm::Config for Runtime {
 		AuthorizeAliasHoldReason,
 		LinearStoragePrice<DepositPerItem, DepositPerByte, Balance>,
 	>;
+	type TrapAccountLocation = pallet_xcm::AccountId32TrapLocation;
 }
 
 impl cumulus_pallet_xcm::Config for Runtime {

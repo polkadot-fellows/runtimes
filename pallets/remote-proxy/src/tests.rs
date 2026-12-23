@@ -22,6 +22,7 @@ use codec::{Decode, DecodeWithMemTracking};
 use cumulus_pallet_parachain_system::OnSystemEvent;
 use frame_support::{
 	assert_err, assert_ok, construct_runtime, derive_impl,
+	dispatch::CachedCall,
 	traits::{Contains, Currency},
 };
 use frame_system::Call as SystemCall;
@@ -247,7 +248,7 @@ fn remote_proxy_works() {
 	let root = *ext.as_backend().root();
 
 	new_test_ext().execute_with(|| {
-		let call = Box::new(call_transfer(6, 1));
+		let call = Box::new(CachedCall::new(call_transfer(6, 1)));
 		assert_ok!(Balances::transfer_allow_death(RuntimeOrigin::signed(3), anon, 5));
 		assert_eq!(Balances::free_balance(6), 0);
 		assert_err!(
@@ -330,7 +331,7 @@ fn remote_proxy_register_works() {
 	let root = *ext.as_backend().root();
 
 	new_test_ext().execute_with(|| {
-		let call = Box::new(call_transfer(6, 1));
+		let call = Box::new(CachedCall::new(call_transfer(6, 1)));
 		assert_ok!(Balances::transfer_allow_death(RuntimeOrigin::signed(3), anon, 5));
 		assert_eq!(Balances::free_balance(6), 0);
 		assert_err!(
@@ -347,18 +348,18 @@ fn remote_proxy_register_works() {
 		});
 		assert_ok!(RuntimeCall::from(UtilityCall::batch {
 			calls: vec![
-				crate::Call::register_remote_proxy_proof {
+				RuntimeCall::from(crate::Call::register_remote_proxy_proof {
 					proof: RemoteProxyProof::RelayChain {
 						proof: proof.clone().into_iter_nodes().collect(),
 						block: 1
 					}
-				}
+				})
 				.into(),
-				crate::Call::remote_proxy_with_registered_proof {
+				RuntimeCall::from(crate::Call::remote_proxy_with_registered_proof {
 					real: anon,
 					force_proxy_type: None,
 					call: call.clone(),
-				}
+				})
 				.into()
 			]
 		})
@@ -370,21 +371,23 @@ fn remote_proxy_register_works() {
 
 		assert_ok!(RuntimeCall::from(UtilityCall::batch {
 			calls: vec![
-				crate::Call::register_remote_proxy_proof {
+				RuntimeCall::from(crate::Call::register_remote_proxy_proof {
 					proof: RemoteProxyProof::RelayChain {
 						proof: proof.clone().into_iter_nodes().collect(),
 						block: 1
 					}
-				}
+				})
 				.into(),
-				UtilityCall::batch {
-					calls: vec![crate::Call::remote_proxy_with_registered_proof {
-						real: anon,
-						force_proxy_type: None,
-						call: call.clone(),
-					}
+				RuntimeCall::from(UtilityCall::batch {
+					calls: vec![RuntimeCall::from(
+						crate::Call::remote_proxy_with_registered_proof {
+							real: anon,
+							force_proxy_type: None,
+							call: call.clone(),
+						}
+					)
 					.into()]
-				}
+				})
 				.into()
 			]
 		})
@@ -396,24 +399,24 @@ fn remote_proxy_register_works() {
 		assert_err!(
 			RuntimeCall::from(UtilityCall::batch_all {
 				calls: vec![
-					crate::Call::register_remote_proxy_proof {
+					RuntimeCall::from(crate::Call::register_remote_proxy_proof {
 						proof: RemoteProxyProof::RelayChain {
 							proof: proof.clone().into_iter_nodes().collect(),
 							block: 1
 						}
-					}
+					})
 					.into(),
-					crate::Call::remote_proxy_with_registered_proof {
+					RuntimeCall::from(crate::Call::remote_proxy_with_registered_proof {
 						real: anon,
 						force_proxy_type: None,
 						call: call.clone(),
-					}
+					})
 					.into(),
-					crate::Call::remote_proxy_with_registered_proof {
+					RuntimeCall::from(crate::Call::remote_proxy_with_registered_proof {
 						real: anon,
 						force_proxy_type: None,
 						call: call.clone(),
-					}
+					})
 					.into()
 				]
 			})
@@ -477,7 +480,7 @@ fn remote_proxy_multiple_register_works() {
 	let root = *ext.as_backend().root();
 
 	new_test_ext().execute_with(|| {
-		let call = Box::new(call_transfer(6, 1));
+		let call = Box::new(CachedCall::new(call_transfer(6, 1)));
 		assert_ok!(Balances::transfer_allow_death(RuntimeOrigin::signed(3), anon, 5));
 		assert_ok!(Balances::transfer_allow_death(RuntimeOrigin::signed(4), anon2, 5));
 		assert_eq!(Balances::free_balance(6), 0);
@@ -495,31 +498,31 @@ fn remote_proxy_multiple_register_works() {
 		});
 		assert_ok!(RuntimeCall::from(UtilityCall::batch {
 			calls: vec![
-				crate::Call::register_remote_proxy_proof {
+				RuntimeCall::from(crate::Call::register_remote_proxy_proof {
 					proof: RemoteProxyProof::RelayChain {
 						proof: proof.clone().into_iter_nodes().collect(),
 						block: 1
 					}
-				}
+				})
 				.into(),
-				crate::Call::remote_proxy_with_registered_proof {
+				RuntimeCall::from(crate::Call::remote_proxy_with_registered_proof {
 					real: anon,
 					force_proxy_type: None,
 					call: call.clone(),
-				}
+				})
 				.into(),
-				crate::Call::register_remote_proxy_proof {
+				RuntimeCall::from(crate::Call::register_remote_proxy_proof {
 					proof: RemoteProxyProof::RelayChain {
 						proof: proof2.clone().into_iter_nodes().collect(),
 						block: 1
 					}
-				}
+				})
 				.into(),
-				crate::Call::remote_proxy_with_registered_proof {
+				RuntimeCall::from(crate::Call::remote_proxy_with_registered_proof {
 					real: anon2,
 					force_proxy_type: None,
 					call: call.clone(),
-				}
+				})
 				.into()
 			]
 		})
@@ -531,31 +534,31 @@ fn remote_proxy_multiple_register_works() {
 
 		assert_ok!(RuntimeCall::from(UtilityCall::batch {
 			calls: vec![
-				crate::Call::register_remote_proxy_proof {
+				RuntimeCall::from(crate::Call::register_remote_proxy_proof {
 					proof: RemoteProxyProof::RelayChain {
 						proof: proof.clone().into_iter_nodes().collect(),
 						block: 1
 					}
-				}
+				})
 				.into(),
-				crate::Call::register_remote_proxy_proof {
+				RuntimeCall::from(crate::Call::register_remote_proxy_proof {
 					proof: RemoteProxyProof::RelayChain {
 						proof: proof2.clone().into_iter_nodes().collect(),
 						block: 1
 					}
-				}
+				})
 				.into(),
-				crate::Call::remote_proxy_with_registered_proof {
+				RuntimeCall::from(crate::Call::remote_proxy_with_registered_proof {
 					real: anon2,
 					force_proxy_type: None,
 					call: call.clone(),
-				}
+				})
 				.into(),
-				crate::Call::remote_proxy_with_registered_proof {
+				RuntimeCall::from(crate::Call::remote_proxy_with_registered_proof {
 					real: anon,
 					force_proxy_type: None,
 					call: call.clone(),
-				}
+				})
 				.into()
 			]
 		})
@@ -568,25 +571,25 @@ fn remote_proxy_multiple_register_works() {
 		assert_err!(
 			RuntimeCall::from(UtilityCall::batch_all {
 				calls: vec![
-					crate::Call::register_remote_proxy_proof {
+					RuntimeCall::from(crate::Call::register_remote_proxy_proof {
 						proof: RemoteProxyProof::RelayChain {
 							proof: proof.clone().into_iter_nodes().collect(),
 							block: 1
 						}
-					}
+					})
 					.into(),
-					crate::Call::register_remote_proxy_proof {
+					RuntimeCall::from(crate::Call::register_remote_proxy_proof {
 						proof: RemoteProxyProof::RelayChain {
 							proof: proof2.clone().into_iter_nodes().collect(),
 							block: 1
 						}
-					}
+					})
 					.into(),
-					crate::Call::remote_proxy_with_registered_proof {
+					RuntimeCall::from(crate::Call::remote_proxy_with_registered_proof {
 						real: anon,
 						force_proxy_type: None,
 						call: call.clone(),
-					}
+					})
 					.into(),
 				]
 			})
@@ -601,7 +604,7 @@ fn remote_proxy_multiple_register_works() {
 fn clean_up_works_and_old_blocks_are_rejected() {
 	new_test_ext().execute_with(|| {
 		let root = H256::zero();
-		let call = Box::new(call_transfer(6, 1));
+		let call = Box::new(CachedCall::new(call_transfer(6, 1)));
 
 		BlockToRoot::<Test>::set(BoundedVec::truncate_from(vec![
 			(0, root),
@@ -673,7 +676,7 @@ fn does_not_store_duplicate_relay_blocks() {
 fn newest_relay_root_is_always_retrievable() {
 	new_test_ext().execute_with(|| {
 		let root = H256::zero();
-		let call = Box::new(call_transfer(6, 1));
+		let call = Box::new(CachedCall::new(call_transfer(6, 1)));
 		let capacity: u32 = <Test as Config>::MaxStorageRootsToKeep::get();
 
 		// Advance well past capacity, with several parachain blocks per relay block.
