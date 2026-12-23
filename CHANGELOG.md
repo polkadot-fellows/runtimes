@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Fixed
 
 - Polkadot Relay: recount four HRMP pending request counters that still include requests to offboarded recipients.
+- Asset Hub Polkadot: an `NftClaims::claim` declares the weight of a minter contract call whatever its collection's registration, and is refunded what its item selection did not use. The declared weight used to follow the registration, so a minter registered earlier in the same batch ran on weight the batch had not declared. A batch now holds about 15 claims.
 
 ## [2.8.0] 21.12.2026
 
