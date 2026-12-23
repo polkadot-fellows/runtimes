@@ -26,6 +26,7 @@ pub mod genesis_config_presets;
 pub mod individuality;
 pub mod parameters;
 pub mod people;
+pub mod statement_allowance_migration;
 #[cfg(test)]
 mod tests;
 mod weights;
@@ -264,8 +265,12 @@ pub mod migrations {
 	pub type SingleBlockMigrations = Unreleased;
 
 	/// MBM migrations to apply on runtime upgrade.
-	pub type MbmMigrations =
-		(indiv_pallet_resources::migration::v2::RecordConsumerAllowances<Runtime>,);
+	pub type MbmMigrations = (
+		indiv_pallet_resources::migration::v2::RecordConsumerAllowances<Runtime>,
+		// Single use! Remove once the upgrade carrying it is live. It must stay after
+		// `RecordConsumerAllowances`.
+		statement_allowance_migration::SetStatementAllowances,
+	);
 }
 
 /// Executive: handles dispatch to the various modules.

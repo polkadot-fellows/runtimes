@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- People Polkadot: a migration sets the statement allowance parameters to the values that People Paseo Next uses and gives every registered consumer the new limit of its credibility ([individuality-community#235](https://github.com/paritytech/individuality-community/pull/235)). It runs after the migration that records the consumer allowances and writes the values to `pallet-parameters`, so the code defaults keep the previous values.
+  - `AccountsApiAllowance`: 500 KiB and 2 statements to 50 KiB and 2.
+  - `NotificationAllowance`: 10 KiB and 1 statement to 2560 bytes and 1.
+  - `StmtStoreSlotsPerPeriod` and `LiteStmtStoreSlotsPerPeriod`: 20 and 10 (the code defaults) to 70 and 50.
+  - `NotificationSlotsPerPeriod` and `LiteNotificationSlotsPerPeriod`: 16 and 8 (the code defaults) to 70 and 50.
+  - `LitePersonStatementLimit`: 50 KiB and 15 statements to 100 KiB and 50.
+  - `PersonStatementLimit`: 100 KiB and 30 statements to 1 MiB and 200.
+
 ### Fixed
 
 - Polkadot Relay: recount four HRMP pending request counters that still include requests to offboarded recipients.
