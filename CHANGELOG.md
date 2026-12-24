@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - Bulletin Polkadot: add `pallet-multisig` (index 8). A multisig can be registered as a storage authorizer. It cannot store or renew data itself: those calls need the `Authorized` origin, which a transaction extension gives to the signer of the transaction, and a multisig dispatches its call as plain `Signed`.
 
+### Fixed
+
+- Polkadot Relay: recount four HRMP pending request counters that still include requests to offboarded recipients.
+
 ## [2.8.0] 21.12.2026
 
 ### Added
