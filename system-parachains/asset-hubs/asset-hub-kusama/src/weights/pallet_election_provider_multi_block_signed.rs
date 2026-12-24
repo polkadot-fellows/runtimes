@@ -19,7 +19,7 @@
 //! THIS FILE WAS AUTO-GENERATED USING THE SUBSTRATE BENCHMARK CLI VERSION 66.0.0
 //! DATE: 2026-12-24, STEPS: `50`, REPEAT: `20`, LOW RANGE: `[]`, HIGH RANGE: `[]`
 //! WORST CASE MAP SIZE: `1000000`
-//! HOSTNAME: `b4bd4c0c9084`, CPU: `QEMU Virtual CPU version 2.5+`
+//! HOSTNAME: `dab6e7daa77e`, CPU: `QEMU Virtual CPU version 2.5+`
 //! WASM-EXECUTION: `Compiled`, CHAIN: `None`, DB CACHE: 1024
 
 // Executed Command:
@@ -69,8 +69,8 @@ impl<T: frame_system::Config> pallet_election_provider_multi_block::signed::Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `1772`
 		//  Estimated: `10187`
-		// Minimum execution time: 53_181_000 picoseconds.
-		Weight::from_parts(55_800_000, 0)
+		// Minimum execution time: 54_890_000 picoseconds.
+		Weight::from_parts(57_490_000, 0)
 			.saturating_add(Weight::from_parts(0, 10187))
 			.saturating_add(T::DbWeight::get().reads(8))
 			.saturating_add(T::DbWeight::get().writes(3))
@@ -95,8 +95,8 @@ impl<T: frame_system::Config> pallet_election_provider_multi_block::signed::Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `5465`
 		//  Estimated: `46055`
-		// Minimum execution time: 130_931_000 picoseconds.
-		Weight::from_parts(138_211_000, 0)
+		// Minimum execution time: 135_151_000 picoseconds.
+		Weight::from_parts(140_961_000, 0)
 			.saturating_add(Weight::from_parts(0, 46055))
 			.saturating_add(T::DbWeight::get().reads(26))
 			.saturating_add(T::DbWeight::get().writes(21))
@@ -119,8 +119,8 @@ impl<T: frame_system::Config> pallet_election_provider_multi_block::signed::Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `2198`
 		//  Estimated: `5663`
-		// Minimum execution time: 165_251_000 picoseconds.
-		Weight::from_parts(173_761_000, 0)
+		// Minimum execution time: 170_210_000 picoseconds.
+		Weight::from_parts(180_811_000, 0)
 			.saturating_add(Weight::from_parts(0, 5663))
 			.saturating_add(T::DbWeight::get().reads(7))
 			.saturating_add(T::DbWeight::get().writes(3))
@@ -143,8 +143,8 @@ impl<T: frame_system::Config> pallet_election_provider_multi_block::signed::Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `16864`
 		//  Estimated: `20329`
-		// Minimum execution time: 145_691_000 picoseconds.
-		Weight::from_parts(151_961_000, 0)
+		// Minimum execution time: 143_241_000 picoseconds.
+		Weight::from_parts(158_981_000, 0)
 			.saturating_add(Weight::from_parts(0, 20329))
 			.saturating_add(T::DbWeight::get().reads(7))
 			.saturating_add(T::DbWeight::get().writes(3))
@@ -167,8 +167,8 @@ impl<T: frame_system::Config> pallet_election_provider_multi_block::signed::Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `2862`
 		//  Estimated: `43452`
-		// Minimum execution time: 80_751_000 picoseconds.
-		Weight::from_parts(82_622_000, 0)
+		// Minimum execution time: 82_820_000 picoseconds.
+		Weight::from_parts(86_812_000, 0)
 			.saturating_add(Weight::from_parts(0, 43452))
 			.saturating_add(T::DbWeight::get().reads(23))
 			.saturating_add(T::DbWeight::get().writes(19))
@@ -192,11 +192,11 @@ impl<T: frame_system::Config> pallet_election_provider_multi_block::signed::Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `2287 + p * (40 ±0)`
 		//  Estimated: `8227 + p * (2516 ±0)`
-		// Minimum execution time: 67_451_000 picoseconds.
-		Weight::from_parts(69_365_591, 0)
+		// Minimum execution time: 71_292_000 picoseconds.
+		Weight::from_parts(73_546_131, 0)
 			.saturating_add(Weight::from_parts(0, 8227))
-			// Standard Error: 5_019
-			.saturating_add(Weight::from_parts(925_689, 0).saturating_mul(p.into()))
+			// Standard Error: 5_253
+			.saturating_add(Weight::from_parts(917_501, 0).saturating_mul(p.into()))
 			.saturating_add(T::DbWeight::get().reads(7))
 			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(p.into())))
 			.saturating_add(T::DbWeight::get().writes(3))
@@ -209,8 +209,8 @@ impl<T: frame_system::Config> pallet_election_provider_multi_block::signed::Weig
 		// Proof Size summary in bytes:
 		//  Measured:  `864`
 		//  Estimated: `2349`
-		// Minimum execution time: 21_640_000 picoseconds.
-		Weight::from_parts(22_520_000, 0)
+		// Minimum execution time: 22_140_000 picoseconds.
+		Weight::from_parts(23_230_000, 0)
 			.saturating_add(Weight::from_parts(0, 2349))
 			.saturating_add(T::DbWeight::get().reads(1))
 			.saturating_add(T::DbWeight::get().writes(1))
