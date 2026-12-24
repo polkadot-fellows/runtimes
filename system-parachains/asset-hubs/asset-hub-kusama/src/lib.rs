@@ -1620,6 +1620,20 @@ pub mod dynamic_params {
 		/// misconfiguration, so we allow up to 3h more in each era.
 		#[codec(index = 6)]
 		pub static MaxEraDuration: u64 = 9 * (1000 * 60 * 60);
+
+		/// Base deposit of the first signed submission in a round.
+		#[codec(index = 7)]
+		pub static InitialBaseDeposit: Balance = UNITS / 10;
+
+		/// How much the base deposit is multiplied by for each submission already in the queue.
+		///
+		/// `1` makes it flat, and `0` is treated as `1`.
+		#[codec(index = 8)]
+		pub static BaseDepositMultiplier: u32 = 4;
+
+		/// Share of the deposit that is returned to a submitter who bails. The rest is slashed.
+		#[codec(index = 9)]
+		pub static BailoutGraceRatio: Perbill = Perbill::from_percent(25);
 	}
 
 	/// Parameters about the scheduler pallet.
