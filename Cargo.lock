@@ -3313,6 +3313,7 @@ dependencies = [
  "pallet-bulletin-transaction-storage-runtime-api",
  "pallet-collator-selection",
  "pallet-message-queue",
+ "pallet-multisig",
  "pallet-proxy",
  "pallet-session",
  "pallet-skip-feeless-payment",
