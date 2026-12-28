@@ -20,7 +20,8 @@ use super::{
 	AccountId, AllPalletsWithSystem, AssetConversion, Assets, Balance, Balances, CollatorSelection,
 	FellowshipAdmin, GeneralAdmin, KsmWeightToFee as WeightToFee, NativeAndAssets, ParachainInfo,
 	ParachainSystem, PolkadotXcm, PoolAssets, PriceForParentDelivery, Runtime, RuntimeCall,
-	RuntimeEvent, RuntimeHoldReason, RuntimeOrigin, StakingAdmin, ToPolkadotXcmRouter, XcmpQueue,
+	RuntimeEvent, RuntimeHoldReason, RuntimeOrigin, StakingAdmin, ToPolkadotXcmRouter, TxPause,
+	XcmpQueue,
 };
 use crate::ForeignAssets;
 use alloc::{vec, vec::Vec};
@@ -49,7 +50,7 @@ use parachains_common::xcm_config::{
 use polkadot_parachain_primitives::primitives::Sibling;
 use snowbridge_inbound_queue_primitives::EthereumLocationsConverterFor;
 use sp_runtime::traits::TryConvertInto;
-use system_parachains_constants::kusama::fellowship::IsFellowshipVoice;
+use system_parachains_constants::kusama::fellowship::{BridgedKillSwitchTracks, IsFellowshipVoice};
 use xcm::latest::prelude::*;
 use xcm_builder::{
 	AccountId32Aliases, AliasChildLocation, AliasOriginRootUsingFilter,
@@ -257,6 +258,25 @@ impl Contains<Location> for ParentOrParentsPlurality {
 	}
 }
 
+/// The Polkadot Fellowship's kill switch tracks on Polkadot Collectives, over the bridge: bots,
+/// responders and confirm. The `GeneralIndex` is the track's level in the kill switch, see
+/// [`crate::kill_switch`].
+pub struct KillSwitchTracks;
+impl KillSwitchTracks {
+	/// The kill switch level `location` speaks for, if it's one of the tracks.
+	pub fn level(location: &Location) -> Option<pallet_kill_switch::Level> {
+		let index = BridgedKillSwitchTracks::index(location)?;
+		crate::kill_switch::TRACK_LEVELS
+			.into_iter()
+			.find(|track| u128::from(*track) == index)
+	}
+}
+impl Contains<Location> for KillSwitchTracks {
+	fn contains(location: &Location) -> bool {
+		Self::level(location).is_some()
+	}
+}
+
 pub struct LocalPlurality;
 impl Contains<Location> for LocalPlurality {
 	fn contains(loc: &Location) -> bool {
@@ -285,6 +305,7 @@ pub type Barrier = TrailingSetTopicAsId<
 							Equals<RelayTreasuryLocation>,
 							Equals<bridging::SiblingBridgeHub>,
 							IsFellowshipVoice,
+							KillSwitchTracks,
 							IsSiblingSystemParachain<ParaId, parachain_info::Pallet<Runtime>>,
 						),
 						// Barriers run before any fee is taken: this must stay computation-only.
@@ -309,6 +330,7 @@ pub type WaivedLocations = (
 	RelayOrOtherSystemParachains<AllSiblingSystemParachains, Runtime>,
 	Equals<RelayTreasuryLocation>,
 	IsFellowshipVoice,
+	KillSwitchTracks,
 	LocalPlurality,
 );
 
@@ -420,7 +442,8 @@ impl xcm_executor::Config for XcmConfig {
 	type MessageExporter = ();
 	type UniversalAliases = (bridging::to_polkadot::UniversalAliases,);
 	type CallDispatcher = RuntimeCall;
-	type SafeCallFilter = Everything;
+	// What tx-pause blocks for extrinsics is blocked for `Transact` too.
+	type SafeCallFilter = TxPause;
 	type Aliasers = TrustedAliasers;
 	type TransactionalProcessor = FrameTransactionalProcessor;
 	type HrmpNewChannelOpenRequestHandler = ();

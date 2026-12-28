@@ -31,8 +31,8 @@
 //! week. When a pause runs out, levels up to the highest it reached can't pause the same target
 //! again for `Cooldown`, 7 days. When a pause is lifted, the levels below whoever lifted it can't
 //! either. A single call counts the cooldowns of the groups it's in, so a group on cooldown can't
-//! be paused call by call. The bots and fast tracks can pause a single call only if it's in a
-//! group, so they can't block the admin calls other governance tracks need to respond.
+//! be paused call by call. Every level can pause a single call, also one that's in no group, so an
+//! incident outside the groups can be paused too.
 //!
 //! The Fellowship's voice and Root can lift a pause up to their level. The bots and the fast
 //! tracks can't lift anything. Nothing but the kill switch can pause or unpause through tx-pause.

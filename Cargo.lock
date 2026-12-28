@@ -1574,6 +1574,7 @@ dependencies = [
  "pallet-delegated-staking",
  "pallet-election-provider-multi-block",
  "pallet-indices",
+ "pallet-kill-switch",
  "pallet-message-queue",
  "pallet-migrations",
  "pallet-multi-asset-bounties",
@@ -1603,6 +1604,7 @@ dependencies = [
  "pallet-transaction-payment",
  "pallet-transaction-payment-rpc-runtime-api",
  "pallet-treasury",
+ "pallet-tx-pause",
  "pallet-uniques",
  "pallet-utility",
  "pallet-vesting",
@@ -2969,6 +2971,7 @@ dependencies = [
 name = "bridge-hub-polkadot-integration-tests"
 version = "1.0.0"
 dependencies = [
+ "asset-hub-kusama-runtime",
  "asset-hub-polkadot-runtime",
  "bp-asset-hub-polkadot",
  "bp-bridge-hub-polkadot",
@@ -2989,6 +2992,7 @@ dependencies = [
  "pallet-balances",
  "pallet-bridge-messages",
  "pallet-bridge-relayers",
+ "pallet-kill-switch",
  "pallet-message-queue",
  "pallet-whitelist",
  "pallet-xcm",
