@@ -432,6 +432,14 @@ impl_runtime_apis! {
 				calls: calls.into_iter().map(Into::into).collect(),
 			}))
 				}
+
+				/// `Multisig::as_multi_threshold_1`, a single-call dispatcher to nest calls with.
+				fn wrap_call(call: RuntimeCall) -> Option<RuntimeCall> {
+					Some(RuntimeCall::Multisig(pallet_multisig::Call::as_multi_threshold_1 {
+						other_signatories: Vec::new(),
+						call: Box::new(call.into()),
+					}))
+				}
 			}
 
 			parameter_types! {
