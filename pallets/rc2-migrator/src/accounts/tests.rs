@@ -18,9 +18,11 @@ use super::*;
 use crate::{
 	mock::*, AccountsNotWithdrawn, BlockLimits, CtMigratorCall, CtRuntimeCall, Error, Event,
 	ExpectedReserves, IssuanceAudit, Limits, Manager, MaxTiCorrection, MigratedBalances, Paused,
-	RcIssuanceAudit, RcMigratedBalance, RcMigrationStage,
+	RcIssuanceAudit, RcMigratedBalance, RcMigrationStage, WorkBudget,
 };
-use frame_support::{assert_noop, assert_ok, hypothetically, traits::ReservableCurrency};
+use frame_support::{
+	assert_noop, assert_ok, hypothetically, traits::ReservableCurrency, weights::Weight,
+};
 use migrator_types::{sibling_account, PortableHoldReason};
 use sp_runtime::{
 	traits::{BlakeTwo256, Hash},
@@ -198,8 +200,8 @@ fn migrate_one_account_per_case() {
 
 		// WHEN the stage starts and one block withdraws them all.
 		Migrator::init();
-		let out = Migrator::migrate_many(None, Some(&DAVE));
-		assert_eq!(out.last_key, None);
+		let out = Migrator::migrate_many(None, Some(&DAVE), &mut WorkBudget::unlimited());
+		assert!(out.finished);
 		let mut to_ah = out.to_ah.clone();
 		// sorting just to make it easier to assert
 		to_ah.sort();
@@ -290,15 +292,15 @@ fn migrate_many_resumes_from_cursor() {
 		assert_eq!(total_issuance(), 400);
 
 		// WHEN the first block runs. THEN it withdraws 3 and leaves a cursor.
-		let first = Migrator::migrate_many(None, None);
+		let first = Migrator::migrate_many(None, None, &mut WorkBudget::unlimited());
 		assert_eq!(first.to_ah.len(), 3);
 		assert_eq!(total_issuance(), 100);
 		let last_key = first.last_key.expect("one account is left");
 
 		// WHEN the next block continues after the cursor. THEN it withdraws the rest.
-		let second = Migrator::migrate_many(Some(last_key), None);
+		let second = Migrator::migrate_many(Some(last_key), None, &mut WorkBudget::unlimited());
 		assert_eq!(second.to_ah.len(), 1);
-		assert_eq!(second.last_key, None);
+		assert!(second.finished);
 		assert_eq!(total_issuance(), 0);
 	});
 }
@@ -311,7 +313,7 @@ fn withdraw_releases_a_lock() {
 		lock(&BOB, 40);
 
 		// WHEN withdrawn. THEN the lock is gone and the whole balance leaves as free.
-		let out = Migrator::migrate_many(None, None);
+		let out = Migrator::migrate_many(None, None, &mut WorkBudget::unlimited());
 		assert_eq!(out.to_ah, vec![(BOB.clone(), 100)]);
 		assert!(out.to_ct.is_empty());
 		assert!(pallet_balances::Locks::<Test>::get(&BOB).is_empty());
@@ -329,8 +331,8 @@ fn init_indexes_registrar_deposits() {
 		register_para(FRANKS_PARA + 1, &FRANK);
 
 		// WHEN the index is built, twice. THEN both deposits are indexed, once.
-		assert_eq!(Migrator::init(), 2);
-		assert_eq!(Migrator::init(), 2);
+		assert_eq!(Migrator::init().records, 2);
+		assert_eq!(Migrator::init().records, 2);
 		assert_eq!(ExpectedReserves::<Test>::get(&FRANK).registrar, 2 * PARA_DEPOSIT);
 		assert_eq!(ExpectedReserves::<Test>::iter().count(), 1);
 	});
@@ -348,7 +350,7 @@ fn init_indexes_hrmp_deposits() {
 		open_request(pending_sender, pending_recipient, REQUEST_DEPOSIT);
 
 		// WHEN the index is built. THEN every deposit is under its sovereign as HRMP.
-		assert_eq!(Migrator::init(), 3);
+		assert_eq!(Migrator::init().records, 3);
 		let hrmp = |para: u32| ExpectedReserves::<Test>::get(child_sov(para)).hrmp;
 		assert_eq!(
 			(hrmp(CHANNEL_SENDER), hrmp(CHANNEL_RECIPIENT)),
@@ -389,7 +391,7 @@ fn init_indexes_proxy_deposits() {
 		// what creation took, the pure what its own change added, whatever else the pure
 		// reserves.
 		// 6 proxy sets and a para
-		assert_eq!(Migrator::init(), 7);
+		assert_eq!(Migrator::init().records, 7);
 		let expected = |who: &AccountId| {
 			let e = ExpectedReserves::<Test>::get(who);
 			(e.proxy, e.refund)
@@ -419,7 +421,7 @@ fn init_indexes_refunded_deposits() {
 		start_multisig(&LEO, &ALICE);
 
 		// WHEN the index is built. THEN both deposits are refunds, under who reserved them.
-		assert_eq!(Migrator::init(), 3);
+		assert_eq!(Migrator::init().records, 3);
 		assert_eq!(ExpectedReserves::<Test>::get(&JUDY).refund, ANNOUNCEMENT_DEPOSIT);
 		assert_eq!(ExpectedReserves::<Test>::get(&LEO).refund, MULTISIG_DEPOSIT);
 	});
@@ -471,7 +473,7 @@ fn withdraw_refunds_the_deposits_of_a_closing_channel() {
 
 		// WHEN withdrawn. THEN the deposits go to Asset Hub as free balance, no hold.
 		Migrator::init();
-		let out = Migrator::migrate_many(None, None);
+		let out = Migrator::migrate_many(None, None, &mut WorkBudget::unlimited());
 		assert!(out.to_ct.is_empty());
 		let mut to_ah = out.to_ah;
 		to_ah.sort();
@@ -495,7 +497,7 @@ fn withdraw_attributes_up_to_the_reserve() {
 
 		// WHEN withdrawn. THEN the hold is what was reserved, and the rest is free.
 		Migrator::init();
-		let out = Migrator::migrate_many(None, None);
+		let out = Migrator::migrate_many(None, None, &mut WorkBudget::unlimited());
 		assert_eq!(holds(&out.to_ct[0]), vec![(PortableHoldReason::RegistrarDeposit, 200)]);
 		assert_eq!(out.to_ct[0].free, CT_FREE_BUFFER);
 		assert_eq!(out.to_ah, vec![(FRANK, 700)]);
@@ -512,7 +514,7 @@ fn withdraw_rounds_dust_to_coretime() {
 
 		// WHEN withdrawn. THEN the remainder follows the deposit instead of being teleported.
 		Migrator::init();
-		let out = Migrator::migrate_many(None, None);
+		let out = Migrator::migrate_many(None, None, &mut WorkBudget::unlimited());
 		assert_eq!(out.to_ct[0].free, CT_FREE_BUFFER + ED - 1);
 		assert!(out.to_ah.is_empty());
 		assert_eq!(total_issuance(), 0);
@@ -640,6 +642,157 @@ fn accounts_stage_sends_in_chunks_and_resumes() {
 			RcMigratedBalance::<Test>::get(),
 			MigratedBalances { kept: 0, ah_free: 700, ..Default::default() }
 		);
+	});
+}
+
+/// What a block reads and writes is bounded by the work budget, whatever the message limits
+/// would let it send.
+#[test]
+fn accounts_stage_ends_a_block_when_its_work_budget_is_spent() {
+	new_test_ext().execute_with(|| {
+		// GIVEN 5 accounts, limits that let them all leave in one block, a budget of 2 units of
+		// work, and the stage initialised.
+		WorkPerBlock::set(2);
+		for i in 0..5 {
+			fund(&account(i), 100);
+		}
+		RcMigrationStage::<Test>::put(Stage::AccountsInit);
+		run_blocks(1);
+
+		// WHEN a block runs. THEN it withdraws 2 accounts, and weighs their 2 units.
+		assert_eq!(run_block(), Weight::from_parts(2, 0));
+		assert_eq!(frame_system::Account::<Test>::iter().count(), 3);
+		assert_eq!(accounts_per_message(), vec![2]);
+
+		// WHEN the next blocks run. THEN each withdraws as many, until none is left.
+		assert_eq!(run_block(), Weight::from_parts(2, 0));
+		assert_eq!(run_block(), Weight::from_parts(1, 0));
+		assert_stage(Stage::AccountsDone);
+		assert_eq!(total_issuance(), 0);
+	});
+}
+
+/// A message is work too: the first item of each takes its weight out of the budget. However
+/// many messages the limits allow, a block pays only for those it sends.
+#[test]
+fn accounts_stage_pays_for_the_messages_it_sends_out_of_its_work_budget() {
+	new_test_ext().execute_with(|| {
+		// GIVEN 6 accounts, 2 a message and far more messages a block than there are accounts,
+		// a message that weighs 3 units of work, a budget of 10, and the stage initialised.
+		Limits::<Test>::put(BlockLimits { items_per_xcm: 2, xcm_per_block: 800 });
+		MessageWeight::set(3);
+		WorkPerBlock::set(10);
+		for i in 0..6 {
+			fund(&account(i), 100);
+		}
+		RcMigrationStage::<Test>::put(Stage::AccountsInit);
+		run_blocks(1);
+
+		// WHEN a block runs. THEN it withdraws 2 accounts and sends them in one message, for
+		// 1 + 1 + 3. A third account would start a second message, and 1 + 3 more do not fit.
+		assert_eq!(run_block(), Weight::from_parts(5, 0));
+		assert_eq!(accounts_per_message(), vec![2]);
+
+		// WHEN the next blocks run. THEN each does as much, until no account is left.
+		assert_eq!(run_block(), Weight::from_parts(5, 0));
+		assert_eq!(run_block(), Weight::from_parts(5, 0));
+		assert_eq!(accounts_per_message(), vec![2, 2, 2]);
+		assert_eq!(run_block(), Weight::zero());
+		assert_stage(Stage::AccountsDone);
+	});
+}
+
+/// A block with no room for an account withdraws none, and the stage goes on from where it was
+/// in the next block that has room. At its first account too: it is not taken for finished.
+#[test]
+fn accounts_stage_waits_in_a_block_with_no_room_for_an_account() {
+	new_test_ext().execute_with(|| {
+		// GIVEN 3 accounts, no budget at all, and the stage initialised.
+		WorkPerBlock::set(0);
+		for i in 0..3 {
+			fund(&account(i), 100);
+		}
+		RcMigrationStage::<Test>::put(Stage::AccountsInit);
+		run_blocks(1);
+
+		// WHEN a block runs. THEN it withdraws none, for nothing, and the stage is still at its
+		// first account.
+		assert_eq!(run_block(), Weight::zero());
+		assert_eq!(frame_system::Account::<Test>::iter().count(), 3);
+		assert_stage(Stage::AccountsOngoing { last_key: None });
+
+		// WHEN a block with room for 2 runs, and then one with none. THEN the first withdraws 2,
+		// and the second leaves the stage where the first left it.
+		WorkPerBlock::set(2);
+		assert_eq!(run_block(), Weight::from_parts(2, 0));
+		let stage = RcMigrationStage::<Test>::get();
+		WorkPerBlock::set(0);
+		assert_eq!(run_block(), Weight::zero());
+		assert_eq!(frame_system::Account::<Test>::iter().count(), 1);
+		assert_stage(stage);
+
+		// WHEN a block with room runs. THEN it withdraws the last, and the stage ends.
+		WorkPerBlock::set(2);
+		assert_eq!(run_block(), Weight::from_parts(1, 0));
+		assert_stage(Stage::AccountsDone);
+	});
+}
+
+/// The stage counts what the block used before it: it takes what the block has left below the
+/// limit on the whole block, and no more than its own budget.
+#[test]
+fn accounts_stage_takes_what_the_block_has_left() {
+	new_test_ext().execute_with(|| {
+		// GIVEN 6 accounts, a budget of 3 units of work in a block that may have used 10 once
+		// they are done, and the stage initialised.
+		WorkPerBlock::set(3);
+		MaxBlockWork::set(10);
+		for i in 0..6 {
+			fund(&account(i), 100);
+		}
+		RcMigrationStage::<Test>::put(Stage::AccountsInit);
+		run_blocks(1);
+
+		// WHEN a block runs that used 2 before the stage. THEN 8 are left, and the stage does
+		// the 3 of its own budget.
+		// WHEN one runs that used 8. THEN the stage does the 2 that are left.
+		// WHEN one runs that used all 10, or more. THEN the stage does none.
+		for (used, done) in [(2, 3), (8, 2), (10, 0), (12, 0)] {
+			System::set_block_consumed_resources(Weight::from_parts(used, 0), 0);
+			assert_eq!(run_block(), Weight::from_parts(done, 0), "after {used} used");
+		}
+		assert_eq!(frame_system::Account::<Test>::iter().count(), 1);
+
+		// WHEN one runs that used nothing. THEN the stage does the account that is left, and
+		// ends.
+		System::set_block_consumed_resources(Weight::zero(), 0);
+		assert_eq!(run_block(), Weight::from_parts(1, 0));
+		assert_stage(Stage::AccountsDone);
+	});
+}
+
+/// The message limits bound what a block sends, and not the accounts it goes over: the ones
+/// this stage leaves alone send nothing, and take none of a block's room.
+#[test]
+fn accounts_left_for_later_stages_take_no_room_in_a_block() {
+	new_test_ext().execute_with(|| {
+		// GIVEN one item a block, and 4 accounts of which this stage withdraws only one: the
+		// others are a pot, an account below the existential deposit, and the manager.
+		Limits::<Test>::put(BlockLimits { items_per_xcm: 1, xcm_per_block: 1 });
+		fund(&ALICE, 100);
+		fund(&pallet_account(), 100);
+		force_below_ed(&CHARLIE, ED - 1);
+		fund(&DAVE, 100);
+		Manager::<Test>::put(DAVE);
+		RcMigrationStage::<Test>::put(Stage::AccountsInit);
+		run_blocks(1);
+
+		// WHEN 2 blocks run: one up to the account that fills its message, and one over
+		// whatever comes after it. THEN the stage is done.
+		run_blocks(2);
+		assert_stage(Stage::AccountsDone);
+		assert_eq!(accounts_per_message(), vec![1]);
+		assert_eq!(frame_system::Account::<Test>::iter().count(), 3);
 	});
 }
 

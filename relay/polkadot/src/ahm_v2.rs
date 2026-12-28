@@ -21,8 +21,9 @@ mod asset_traps;
 pub mod lockdown;
 
 use crate::{
+	weights,
 	xcm_config::{CoretimeLocation, XcmRouter},
-	AccountId, AccumulateForwardPalletId, BrokerId, BrokerPalletId, CrowdloanId,
+	AccountId, AccumulateForwardPalletId, BlockWeights, BrokerId, BrokerPalletId, CrowdloanId,
 	DelegatedStakingPalletId, OnDemandPalletId, PoolsPalletId, ProxyType, Runtime, RuntimeEvent,
 	Timestamp, TransparentProxyType, TreasuryPalletId,
 };
@@ -30,6 +31,7 @@ use alloc::vec::Vec;
 use frame_support::{
 	parameter_types,
 	traits::{ConstU32, Equals, Get},
+	weights::Weight,
 	PalletId,
 };
 use frame_system::EnsureRoot;
@@ -40,7 +42,7 @@ use polkadot_runtime_constants::{
 	currency::{EXISTENTIAL_DEPOSIT, UNITS},
 	system_parachain::ASSET_HUB_ID,
 };
-use sp_runtime::traits::AccountIdConversion;
+use sp_runtime::{traits::AccountIdConversion, Perbill};
 
 parameter_types! {
 	pub const AhParaId: u32 = ASSET_HUB_ID;
@@ -61,6 +63,15 @@ parameter_types! {
 	pub LegacyAssetTraps: Vec<AssetTrap> = asset_traps::legacy();
 	/// The account `pallet-xcm` holds trapped assets in: `XcmPallet::trap_account()`.
 	pub AssetTrapAccount: AccountId = pallet_xcm::TRAP_PALLET_ID.into_account_truncating();
+	/// What the migrator may take of a block of a data stage.
+	pub MaxWeightPerBlock: Weight = Perbill::from_percent(30) * BlockWeights::get().max_block;
+	/// What a block may have used once the migrator has worked in it. The migrator runs after
+	/// the message queue, which may take 20% of the block, and takes less than its own 30% in a
+	/// block where more than 20% is used before it.
+	///
+	/// The parachains inherent runs after both and limits itself to a whole block whatever they
+	/// used, so this is what keeps the other half of the block for it.
+	pub MaxBlockWeightUsed: Weight = Perbill::from_percent(50) * BlockWeights::get().max_block;
 }
 
 /// The pots of this chain, left for Sweep.
@@ -105,6 +116,9 @@ impl pallet_rc2_migrator::Config for Runtime {
 	type SweepBeneficiary = SweepBeneficiary;
 	type LegacyAssetTraps = LegacyAssetTraps;
 	type AssetTrapAccount = AssetTrapAccount;
+	type MaxWeightPerBlock = MaxWeightPerBlock;
+	type MaxBlockWeightUsed = MaxBlockWeightUsed;
+	type WeightInfo = weights::pallet_rc2_migrator::WeightInfo<Runtime>;
 }
 
 /// Which proxy permissions travel to the Coretime chain. The others have no meaning there, so

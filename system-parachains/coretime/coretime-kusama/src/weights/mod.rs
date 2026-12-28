@@ -27,6 +27,7 @@ pub mod pallet_accumulate_and_forward;
 pub mod pallet_balances;
 pub mod pallet_broker;
 pub mod pallet_collator_selection;
+pub mod pallet_ct_migrator;
 pub mod pallet_message_queue;
 pub mod pallet_multisig;
 pub mod pallet_proxy;

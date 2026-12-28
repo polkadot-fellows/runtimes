@@ -21,7 +21,7 @@ mod tests;
 
 use crate::{
 	accounts::{AccountsMigrator, ProxyDefinitionOf},
-	Config, DrainedAnyDelegators,
+	Batching, Config, DrainedAnyDelegators, WeightInfo, WeightOf, WorkBudget,
 };
 use alloc::vec::Vec;
 use core::marker::PhantomData;
@@ -43,30 +43,55 @@ pub struct BlockProxies {
 	pub proxies_removed: u32,
 	/// Announcement entries removed.
 	pub announcements_removed: u32,
+	/// Whether both maps were found empty.
+	pub finished: bool,
 }
 
 pub struct ProxyMigrator<T>(PhantomData<T>);
 
 impl<T: Config> ProxyMigrator<T> {
-	/// Remove up to `limit` entries, the proxy map from the front and, once that is empty, the
-	/// announcements, and return what travels. An entry goes whether or not anything of it
-	/// does: the relay chain's proxy calls are closed for good, and its deposit left with the
-	/// accounts stage.
-	pub fn migrate_many(limit: u32) -> BlockProxies {
+	/// Remove entries, the proxy map from the front and, once that is empty, the announcements,
+	/// and return what travels. It goes on until `budget` is spent or the block has as many
+	/// sets as its [`Limits`] let it send.
+	///
+	/// An entry goes whether or not anything of it travels: the relay chain's proxy calls are
+	/// closed for good, and its deposit left with the accounts stage.
+	pub fn migrate_many(budget: &mut WorkBudget) -> BlockProxies {
+		let batching = Batching::of::<T>();
 		let mut out = BlockProxies::default();
-		for (who, (defs, _deposit)) in pallet_proxy::Proxies::<T>::drain().take(limit as usize) {
+
+		let unit = WeightOf::<T>::migrate_proxy();
+		let mut proxies = pallet_proxy::Proxies::<T>::drain();
+		loop {
+			// An entry adds at most one set, which may start a message.
+			let sets = out.proxies.len();
+			let entry = unit.saturating_add(batching.next_item(sets));
+			if batching.is_full(sets) || !budget.fits(entry) {
+				return out;
+			}
+			let Some((who, (defs, _deposit))) = proxies.next() else { break };
+			budget.spend(unit);
 			if let Some(proxy) = Self::migrate_single(&who, &defs) {
 				// Remember the relay account before its proxy definitions disappear.
 				if proxy.delegates.iter().any(|d| d.proxy_type == PortableProxyType::Any) {
 					DrainedAnyDelegators::<T>::insert(&who, ());
 				}
+				budget.spend(batching.next_item(sets));
 				out.proxies.push(proxy);
 			}
 			out.proxies_removed.saturating_inc();
 		}
-		let budget = limit.saturating_sub(out.proxies_removed) as usize;
-		out.announcements_removed =
-			pallet_proxy::Announcements::<T>::iter_keys().drain().take(budget).count() as u32;
+
+		let unit = WeightOf::<T>::remove_announcement();
+		let mut announcements = pallet_proxy::Announcements::<T>::iter_keys().drain();
+		while budget.fits(unit) {
+			if announcements.next().is_none() {
+				out.finished = true;
+				break;
+			}
+			budget.spend(unit);
+			out.announcements_removed.saturating_inc();
+		}
 		out
 	}
 

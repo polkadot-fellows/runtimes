@@ -20,7 +20,8 @@
 mod tests;
 
 use crate::{
-	AccountsNotWithdrawn, Config, Error, Event, ExpectedReserves, Limits, Pallet, LOG_TARGET,
+	AccountsNotWithdrawn, Batching, Config, Error, Event, ExpectedReserves, Pallet, WeightInfo,
+	WeightOf, WorkBudget, LOG_TARGET,
 };
 use alloc::vec::Vec;
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
@@ -140,23 +141,36 @@ pub struct BlockWithdrawals {
 	/// The `free + reserved` of every account visited, deferred ones included, read before it
 	/// was withdrawn. See [`crate::RcIssuanceAudit`].
 	pub balances: u128,
-	/// Where the next block continues from; `None` once every account has been visited.
+	/// The last account visited, which the next block continues after.
 	pub last_key: Option<AccountId32>,
+	/// Whether every account has been visited.
+	pub finished: bool,
+}
+
+/// What [`AccountsMigrator::init`] went over, which is what its block weighs.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct InitCounts {
+	/// Deposit records read.
+	pub records: u32,
+	/// Entries of `ExpectedReserves` cleared: those of an earlier run, after a rewind.
+	pub cleared: u32,
+	/// Preimage deposits released.
+	pub preimages: u32,
 }
 
 pub struct AccountsMigrator<T>(PhantomData<T>);
 
 impl<T: Config> AccountsMigrator<T> {
 	/// Release the preimage deposits and build `ExpectedReserves` from the records of the pallets
-	/// that took the deposits. Returns the number of records read.
+	/// that took the deposits. Returns what it went over.
 	///
 	/// Runs once, in the `AccountsInit` block. Unbounded: a one-off over a few hundred records,
 	/// worst case one slow relay chain block. Rebuilds the index from scratch, so a rewind does
 	/// not double count.
-	pub fn init() -> u32 {
-		Self::release_preimage_deposits();
+	pub fn init() -> InitCounts {
+		let preimages = Self::release_preimage_deposits();
 
-		let _ = ExpectedReserves::<T>::clear(u32::MAX, None);
+		let cleared = ExpectedReserves::<T>::clear(u32::MAX, None).unique;
 		let mut records = 0;
 
 		// registrar deposits, reserved on the para manager
@@ -240,15 +254,15 @@ impl<T: Config> AccountsMigrator<T> {
 			records += 1;
 		}
 
-		records
+		InitCounts { records, cleared, preimages }
 	}
 
 	/// Release every preimage deposit: nothing dispatches a preimage here after the migration. An
-	/// unrequested blob is removed; a requested one stays, its ticket dropped. Unbounded, see
-	/// [`Self::init`].
-	fn release_preimage_deposits() {
+	/// unrequested blob is removed; a requested one stays, its ticket dropped. Returns how many
+	/// were released. Unbounded, see [`Self::init`].
+	fn release_preimage_deposits() -> u32 {
 		let with_deposit = Self::preimage_deposits();
-		let count = with_deposit.len();
+		let count = with_deposit.len() as u32;
 		for hash in with_deposit {
 			// the pallet's own path, minus the ownership check
 			<pallet_preimage::Pallet<T> as StorePreimage>::unnote(&hash);
@@ -256,6 +270,7 @@ impl<T: Config> AccountsMigrator<T> {
 		if count > 0 {
 			log::info!(target: LOG_TARGET, "Released {count} preimage deposit(s)");
 		}
+		count
 	}
 
 	/// The preimages whose request status still holds a deposit. Unbounded, see [`Self::init`].
@@ -307,33 +322,57 @@ impl<T: Config> AccountsMigrator<T> {
 		});
 	}
 
-	/// Withdraw accounts, continuing after `last_key`, up to the block's [`Limits`]. The
-	/// `manager` is left alone: it pays for the calls that drive the migration.
+	/// Withdraw accounts, continuing after `last_key`, until `budget` is spent or the block has
+	/// as many items for one of the chains as its [`Limits`] let it send there. The `manager` is
+	/// left alone: it pays for the calls that drive the migration.
 	///
 	/// Each account is withdrawn in a storage transaction of its own, so one that fails is left
 	/// as it was and the block goes on.
 	pub fn migrate_many(
 		last_key: Option<T::AccountId>,
 		manager: Option<&T::AccountId>,
+		budget: &mut WorkBudget,
 	) -> BlockWithdrawals {
-		let mut iter = match last_key {
+		let mut iter = match &last_key {
 			Some(last_key) => frame_system::Account::<T>::iter_from_key(last_key),
 			None => frame_system::Account::<T>::iter(),
 		};
+		let batching = Batching::of::<T>();
+		let unit = WeightOf::<T>::withdraw_account();
 
-		let mut out =
-			BlockWithdrawals { to_ct: Vec::new(), to_ah: Vec::new(), balances: 0, last_key: None };
-		for _ in 0..Limits::<T>::get().items_per_block() {
+		let mut out = BlockWithdrawals {
+			to_ct: Vec::new(),
+			to_ah: Vec::new(),
+			balances: 0,
+			last_key,
+			finished: false,
+		};
+		loop {
+			// An account adds at most one item for each chain, and each may start a message.
+			let (ct, ah) = (out.to_ct.len(), out.to_ah.len());
+			let account = unit
+				.saturating_add(batching.next_item(ct))
+				.saturating_add(batching.next_item(ah));
+			if batching.is_full(ct) || batching.is_full(ah) || !budget.fits(account) {
+				break;
+			}
 			let Some((who, info)) = iter.next() else {
-				out.last_key = None;
-				return out;
+				out.finished = true;
+				break;
 			};
+			budget.spend(unit);
 			out.balances = out.balances.saturating_add(info.data.total());
 			if !Self::deferred(&who, &info, manager) {
 				match with_storage_layer(|| Self::withdraw_account(&who, &info)) {
 					Ok(Withdrawal { to_ct, to_ah }) => {
-						out.to_ct.extend(to_ct);
-						out.to_ah.extend(to_ah);
+						if let Some(account) = to_ct {
+							budget.spend(batching.next_item(ct));
+							out.to_ct.push(account);
+						}
+						if let Some(balance) = to_ah {
+							budget.spend(batching.next_item(ah));
+							out.to_ah.push(balance);
+						}
 					},
 					Err(error) => {
 						log::error!(target: LOG_TARGET, "Account {who:?} not withdrawn: {error:?}");

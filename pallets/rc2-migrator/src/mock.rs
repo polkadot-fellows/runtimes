@@ -434,6 +434,114 @@ parameter_types! {
 	/// The legacy asset traps the runtime lists. None unless a test lists some.
 	pub static LegacyAssetTraps: Vec<AssetTrap> = vec![];
 	pub TrapAccount: AccountId = trap_account();
+	/// How many units of work a block of a data stage may do, each weighing one in
+	/// [`UnitWeights`]. No limit unless a test sets one.
+	pub static WorkPerBlock: u64 = u64::MAX;
+	/// How many units of work a block may have used once a data stage has done its own. No
+	/// limit unless a test sets one.
+	pub static MaxBlockWork: u64 = u64::MAX;
+	/// How many units of work a message of items weighs. Nothing unless a test sets it.
+	pub static MessageWeight: u64 = 0;
+	pub MaxWeightPerBlock: Weight = Weight::from_parts(WorkPerBlock::get(), u64::MAX);
+	pub MaxBlockWeightUsed: Weight = Weight::from_parts(MaxBlockWork::get(), u64::MAX);
+}
+
+/// Weights that count the units of work of the data stages: each weighs one, a message of items
+/// [`MessageWeight`], and everything else nothing. So [`WorkPerBlock`] is the number of units a
+/// block does.
+pub struct UnitWeights;
+
+impl UnitWeights {
+	fn unit() -> Weight {
+		Weight::from_parts(1, 0)
+	}
+}
+
+impl crate::WeightInfo for UnitWeights {
+	fn schedule_migration() -> Weight {
+		Weight::zero()
+	}
+	fn force_set_stage() -> Weight {
+		Weight::zero()
+	}
+	fn ct_ready() -> Weight {
+		Weight::zero()
+	}
+	fn cancel_migration() -> Weight {
+		Weight::zero()
+	}
+	fn set_manager() -> Weight {
+		Weight::zero()
+	}
+	fn pause_migration() -> Weight {
+		Weight::zero()
+	}
+	fn resume_migration() -> Weight {
+		Weight::zero()
+	}
+	fn set_limits() -> Weight {
+		Weight::zero()
+	}
+	fn set_max_ti_correction() -> Weight {
+		Weight::zero()
+	}
+	fn deny_signed_once_migration_starts() -> Weight {
+		Weight::zero()
+	}
+	fn on_initialize_idle() -> Weight {
+		Weight::zero()
+	}
+	fn on_initialize_transition() -> Weight {
+		Weight::zero()
+	}
+	fn on_initialize_signal_ct() -> Weight {
+		Weight::zero()
+	}
+	fn on_initialize_accounts_init(_r: u32, _p: u32) -> Weight {
+		Weight::zero()
+	}
+	fn on_initialize_accounts_done(_n: u32) -> Weight {
+		Weight::zero()
+	}
+	fn on_initialize_data_stage() -> Weight {
+		Weight::zero()
+	}
+	fn on_initialize_sweep() -> Weight {
+		Weight::zero()
+	}
+	fn on_initialize_ti_correction() -> Weight {
+		Weight::zero()
+	}
+	fn on_initialize_reap_manager() -> Weight {
+		Weight::zero()
+	}
+	fn withdraw_account() -> Weight {
+		Self::unit()
+	}
+	fn migrate_proxy() -> Weight {
+		Self::unit()
+	}
+	fn remove_announcement() -> Weight {
+		Self::unit()
+	}
+	fn legacy_asset_traps() -> Weight {
+		Weight::zero()
+	}
+	fn move_legacy_trap() -> Weight {
+		Self::unit()
+	}
+	fn move_held_trap() -> Weight {
+		Self::unit()
+	}
+	fn sweep_dust_account() -> Weight {
+		Self::unit()
+	}
+	fn clear_drained_delegator() -> Weight {
+		Self::unit()
+	}
+	fn send_xcm() -> Weight {
+		Weight::from_parts(MessageWeight::get(), 0)
+	}
 }
 
 impl pallet_rc2_migrator::Config for Test {
@@ -454,6 +562,9 @@ impl pallet_rc2_migrator::Config for Test {
 	type SweepBeneficiary = SweepBeneficiary;
 	type LegacyAssetTraps = LegacyAssetTraps;
 	type AssetTrapAccount = TrapAccount;
+	type MaxWeightPerBlock = MaxWeightPerBlock;
+	type MaxBlockWeightUsed = MaxBlockWeightUsed;
+	type WeightInfo = UnitWeights;
 }
 
 /// Tags for [`TaggedRemark`], one per call set.
@@ -480,6 +591,9 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
 	SendFails::set(false);
 	MaxManagerReapRetries::reset();
 	LegacyAssetTraps::set(vec![]);
+	WorkPerBlock::reset();
+	MaxBlockWork::reset();
+	MessageWeight::reset();
 	MockNow::set(BLOCK_TIME_MS);
 
 	let storage = frame_system::GenesisConfig::<Test>::default().build_storage().unwrap();
@@ -501,11 +615,22 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
 /// extrinsic and so runs after `on_initialize`.
 pub fn run_blocks(n: u64) {
 	for _ in 0..n {
-		let now = System::block_number() + 1;
-		System::set_block_number(now);
-		<Rc2Migrator as OnInitialize<u64>>::on_initialize(now);
-		MockNow::set(now.saturating_mul(BLOCK_TIME_MS));
+		run_block();
 	}
+}
+
+/// Run the next block, see [`run_blocks`]. Returns what the stage machine says it weighs.
+pub fn run_block() -> Weight {
+	let now = System::block_number() + 1;
+	System::set_block_number(now);
+	let weight = <Rc2Migrator as OnInitialize<u64>>::on_initialize(now);
+	MockNow::set(now.saturating_mul(BLOCK_TIME_MS));
+	weight
+}
+
+/// A budget for `units` units of work, for a test that runs a stage's block by hand.
+pub fn work(units: u64) -> crate::WorkBudget {
+	crate::WorkBudget::new(Weight::from_parts(units, u64::MAX))
 }
 
 /// The mock clock's current value.

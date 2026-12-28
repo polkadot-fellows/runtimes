@@ -24,7 +24,7 @@ use cumulus_primitives_core::{
 };
 use frame_support::{
 	assert_ok,
-	dispatch::GetDispatchInfo,
+	dispatch::{DispatchClass, GetDispatchInfo},
 	hypothetically,
 	traits::{EnqueueMessage, Get, OnFinalize, OnInitialize, ProcessMessage, QueueFootprintQuery},
 	weights::Weight,
@@ -235,7 +235,7 @@ async fn load_snapshot_uncached(chain: Chain) -> RawSnapshot {
 /// Only runs the hooks the tests rely on: `MessageQueue`, so inbound messages are processed, and
 /// the migrator, which drives the migration. Their order mirrors `construct_runtime!`, where the
 /// migrator sits below `MessageQueue` so that its `on_initialize` sees the block's inbound
-/// messages.
+/// messages, and what processing them weighed.
 pub fn next_block_rc() {
 	next_block_rc_with(InboundMessages::MustSucceed)
 }
@@ -248,6 +248,12 @@ pub fn next_block_rc_unchecked() {
 fn next_block_rc_with(inbound: InboundMessages) {
 	next_block::<RelayRuntime>(Chain::Relay, inbound, |now| {
 		let weight = <network::relay::MessageQueue as OnInitialize<_>>::on_initialize(now);
+		// `frame-executive` registers the weight of each hook as it returns, and the migrator
+		// reads what the block used before it.
+		frame_system::Pallet::<RelayRuntime>::register_extra_weight_unchecked(
+			weight,
+			DispatchClass::Mandatory,
+		);
 		let weight = weight
 			.saturating_add(<network::relay::Rc2Migrator as OnInitialize<_>>::on_initialize(now));
 		<network::relay::MessageQueue as OnFinalize<_>>::on_finalize(now);
@@ -311,6 +317,8 @@ fn next_block<T>(
 	log::debug!(target: chain.log_target(), "Executing block: {now:?}");
 	frame_system::Pallet::<T>::set_block_number(now);
 	frame_system::Pallet::<T>::reset_events();
+	// A block starts with nothing used, and not with what the last block of the snapshot used.
+	frame_system::BlockWeight::<T>::kill();
 	let weight = hooks(now);
 
 	// A message that does not decode is discarded as `ProcessingFailed`. One the barrier turned
@@ -333,6 +341,7 @@ fn next_block<T>(
 	}
 
 	let limit = <T as frame_system::Config>::BlockWeights::get().max_block;
+	log::debug!(target: chain.log_target(), "Block {now:?} weighs {weight:?}");
 	assert!(
 		weight.all_lte(limit / 5 * 4),
 		"{name}: weight exceeded 80% of limit: {weight:?}, limit: {limit:?}"

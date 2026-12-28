@@ -16,12 +16,12 @@
 
 //! Refuses signed transactions once the migration starts, before they pay a fee.
 
-use crate::{Call, Config, Pallet, RcMigrationStage};
+use crate::{Call, Config, Pallet, RcMigrationStage, WeightInfo, WeightOf};
 use codec::{Decode, DecodeWithMemTracking, Encode};
 use core::marker::PhantomData;
 use frame_support::{
 	pallet_prelude::{TransactionSource, Weight},
-	traits::{Get, IsSubType, OriginTrait},
+	traits::{IsSubType, OriginTrait},
 	DefaultNoBound,
 };
 use scale_info::TypeInfo;
@@ -66,8 +66,7 @@ where
 	type Pre = ();
 
 	fn weight(&self, _: &RuntimeCallOf<T>) -> Weight {
-		// the stage, and the manager for a migrator call
-		T::DbWeight::get().reads(2)
+		WeightOf::<T>::deny_signed_once_migration_starts()
 	}
 
 	fn validate(

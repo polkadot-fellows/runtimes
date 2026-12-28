@@ -18,7 +18,7 @@ use crate::{
 	mock::*, xcm_config::NothingOnceDataMigrationStarts, AssetTrap, AssetTraps, BlockLimits,
 	CtMigratorCall, CtRuntimeCall, DenySignedOnceMigrationStarts, Error, Event, HeldAssetTraps,
 	Limits, Manager, MaxTiCorrection, MigratedBalances, MigrationPhase, Paused, RcMigratedBalance,
-	RcMigrationStage,
+	RcMigrationStage, WorkBudget,
 };
 use codec::{Encode, MaxEncodedLen};
 use frame_support::{
@@ -26,6 +26,7 @@ use frame_support::{
 	dispatch::{GetDispatchInfo, Pays},
 	hypothetically,
 	traits::{ContainsPair, Everything, GetCallName, UnfilteredDispatchable},
+	weights::Weight,
 };
 use migrator_types::{
 	PortableAccount, PortableHold, PortableHoldReason, PortableProxy, PortableProxyDelegate,
@@ -1558,6 +1559,62 @@ fn the_listed_traps_move_to_asset_hubs_asset_traps() {
 		);
 		assert_eq!(total_issuance(), issuance);
 	});
+}
+
+/// The scan of the list is bounded by the work budget: a listed trap that was claimed since
+/// sends nothing, and still takes a unit of work.
+#[test]
+fn the_legacy_traps_take_a_unit_of_work_each_whether_or_not_they_are_still_held() {
+	new_test_ext().execute_with(|| {
+		// GIVEN five listed traps of which only the last is still held, and a budget of two
+		// units of work.
+		let traps: Vec<_> = (0..5).map(|i| (native_trap(Parachain(2000 + i), 10), 1)).collect();
+		at_asset_traps(&traps);
+		for (trap, _) in &traps[..4] {
+			AssetTraps::remove(trap.hash().expect("a current trap has a key"));
+		}
+		WorkPerBlock::set(2);
+
+		// WHEN two blocks run. THEN each goes over two traps, and sends nothing.
+		assert_eq!(run_block(), Weight::from_parts(2, 0));
+		assert_stage(Stage::MoveAssetTraps { next: 2 });
+		assert_eq!(run_block(), Weight::from_parts(2, 0));
+		assert_stage(Stage::MoveAssetTraps { next: 4 });
+		assert!(sent().is_empty());
+
+		// WHEN the next block runs. THEN it moves the one that is held.
+		assert_eq!(run_block(), Weight::from_parts(1, 0));
+		assert_stage(Stage::MoveAssetTraps { next: 5 });
+		assert_eq!(ah_traps().len(), 1);
+	});
+}
+
+#[test]
+fn a_work_budget_takes_what_fits() {
+	let unit = Weight::from_parts(10, 10);
+
+	// GIVEN a budget for one unit and a half. THEN one fits, a second does not, and something
+	// lighter still does.
+	let mut budget = WorkBudget::new(Weight::from_parts(15, 15));
+	assert!(budget.fits(unit));
+	budget.spend(unit);
+	assert!(!budget.fits(unit));
+	assert!(budget.fits(Weight::from_parts(5, 5)));
+	// Either part of the weight can run out.
+	assert!(!budget.fits(Weight::from_parts(5, 6)));
+	assert!(!budget.fits(Weight::from_parts(6, 5)));
+	assert_eq!(budget.spent(), unit);
+
+	// GIVEN a budget below one unit. THEN the unit does not fit, and what is lighter does.
+	let budget = WorkBudget::new(Weight::from_parts(9, 10));
+	assert!(!budget.fits(unit));
+	assert!(budget.fits(Weight::from_parts(9, 10)));
+	assert_eq!(budget.spent(), Weight::zero());
+
+	// GIVEN a budget with no limit. THEN it never runs out.
+	let mut budget = WorkBudget::unlimited();
+	budget.spend(Weight::MAX);
+	assert!(budget.fits(Weight::zero()));
 }
 
 #[test]

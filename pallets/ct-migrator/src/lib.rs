@@ -40,6 +40,8 @@
 
 extern crate alloc;
 
+#[cfg(feature = "runtime-benchmarks")]
+mod benchmarking;
 #[cfg(test)]
 mod mock;
 #[cfg(test)]
@@ -47,8 +49,10 @@ mod tests;
 
 pub mod accounts;
 pub mod proxy;
+pub mod weights;
 
 pub use pallet::*;
+pub use weights::WeightInfo;
 
 use alloc::{vec, vec::Vec};
 use frame_support::{
@@ -179,6 +183,9 @@ pub mod pallet {
 
 		/// Calls that are allowed after the migration finished.
 		type PostMigrationCalls: Contains<<Self as frame_system::Config>::RuntimeCall>;
+
+		/// The weights of the calls.
+		type WeightInfo: WeightInfo;
 	}
 
 	#[pallet::composite_enum]
@@ -282,7 +289,7 @@ pub mod pallet {
 		/// rewound to `Scheduled` re-runs the handshake, which is accepted here without a matching
 		/// rewind.
 		#[pallet::call_index(0)]
-		#[pallet::weight(T::DbWeight::get().reads_writes(4, 2))]
+		#[pallet::weight(<T as Config>::WeightInfo::start_migration())]
 		pub fn start_migration(origin: OriginFor<T>) -> DispatchResult {
 			Self::ensure_admin_or_manager(origin)?;
 
@@ -308,7 +315,7 @@ pub mod pallet {
 		// window so a mismatch is visible while it can still be acted on. The relay sends
 		// `end_lockdown` after the manager reap.
 		#[pallet::call_index(1)]
-		#[pallet::weight(T::DbWeight::get().reads_writes(2, 1))]
+		#[pallet::weight(<T as Config>::WeightInfo::end_lockdown())]
 		pub fn end_lockdown(origin: OriginFor<T>) -> DispatchResult {
 			Self::ensure_admin_or_manager(origin)?;
 
@@ -326,7 +333,7 @@ pub mod pallet {
 		/// This call is intended for emergency use only and is guarded by the
 		/// [`Config::AdminOrigin`] or the [`Manager`].
 		#[pallet::call_index(2)]
-		#[pallet::weight(T::DbWeight::get().reads_writes(2, 1))]
+		#[pallet::weight(<T as Config>::WeightInfo::force_set_stage())]
 		pub fn force_set_stage(origin: OriginFor<T>, stage: MigrationStage) -> DispatchResult {
 			Self::ensure_admin_or_manager(origin)?;
 
@@ -340,7 +347,7 @@ pub mod pallet {
 		/// can not set the manager account id via `set_manager` call. Each chain's manager is set
 		/// on that chain; the Relay Chain does not carry one over.
 		#[pallet::call_index(3)]
-		#[pallet::weight(T::DbWeight::get().reads_writes(1, 1))]
+		#[pallet::weight(<T as Config>::WeightInfo::set_manager())]
 		pub fn set_manager(origin: OriginFor<T>, new: Option<T::AccountId>) -> DispatchResult {
 			Self::ensure_root_or_admin(origin)?;
 
@@ -353,11 +360,8 @@ pub mod pallet {
 		/// Mint a batch of accounts migrated from the relay chain, holds included. See
 		/// [`Pallet::do_receive_accounts`]. Never fails: an account that cannot be minted is
 		/// parked, the rest of the batch goes through.
-		// TODO(ahm-v2): proper benchmark
 		#[pallet::call_index(4)]
-		#[pallet::weight(
-			T::DbWeight::get().reads_writes(4, 4).saturating_mul(accounts.len() as u64)
-		)]
+		#[pallet::weight(<T as Config>::WeightInfo::receive_accounts(accounts.len() as u32))]
 		pub fn receive_accounts(
 			origin: OriginFor<T>,
 			accounts: Vec<accounts::PortableAccountOf<T>>,
@@ -370,11 +374,8 @@ pub mod pallet {
 		/// Write a batch of proxy sets migrated from the relay chain. See
 		/// [`Pallet::do_receive_proxies`]. Never fails: a set that cannot be written is parked,
 		/// the rest of the batch goes through.
-		// TODO(ahm-v2): proper benchmark
 		#[pallet::call_index(6)]
-		#[pallet::weight(
-			T::DbWeight::get().reads_writes(4, 4).saturating_mul(proxies.len() as u64)
-		)]
+		#[pallet::weight(<T as Config>::WeightInfo::receive_proxies(proxies.len() as u32))]
 		pub fn receive_proxies(
 			origin: OriginFor<T>,
 			proxies: Vec<proxy::PortableProxyOf<T>>,

@@ -2148,6 +2148,7 @@ mod benches {
 		[pallet_offences, OffencesBench::<Runtime>]
 		[pallet_preimage, Preimage]
 		[pallet_proxy, Proxy]
+		[pallet_rc2_migrator, Rc2Migrator]
 		[pallet_ranked_collective, FellowshipCollective]
 		[pallet_referenda, Referenda]
 		[pallet_referenda, FellowshipReferenda]
