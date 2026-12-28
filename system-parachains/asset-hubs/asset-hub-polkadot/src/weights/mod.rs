@@ -56,6 +56,7 @@ pub mod pallet_migrations;
 pub mod pallet_multi_asset_bounties;
 pub mod pallet_multisig;
 pub mod pallet_nfts;
+pub mod pallet_nomination_pools;
 pub mod pallet_parameters;
 pub mod pallet_pgas_allowance;
 pub mod pallet_preimage;

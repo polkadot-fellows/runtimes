@@ -57,13 +57,16 @@ pub mod pallet_origins {
 
 	/// Ensures [`Origin::HeadAmbassadors`] origin.
 	pub struct HeadAmbassadors;
-	impl<O: Into<Result<Origin, O>> + From<Origin>> EnsureOrigin<O> for HeadAmbassadors {
+	impl<O: OriginTrait + From<Origin>> EnsureOrigin<O> for HeadAmbassadors
+	where
+		for<'a> &'a O::PalletsOrigin: TryInto<&'a Origin>,
+	{
 		type Success = ();
 		fn try_origin(o: O) -> Result<Self::Success, O> {
-			o.into().and_then(|o| match o {
-				Origin::HeadAmbassadors => Ok(()),
-				r => Err(O::from(r)),
-			})
+			if let Ok(Origin::HeadAmbassadors) = o.caller().try_into() {
+				return Ok(())
+			}
+			Err(o)
 		}
 
 		#[cfg(feature = "runtime-benchmarks")]
@@ -74,13 +77,16 @@ pub mod pallet_origins {
 
 	/// Ensures [`Origin::SeniorAmbassadors`] origin.
 	pub struct SeniorAmbassadors;
-	impl<O: Into<Result<Origin, O>> + From<Origin>> EnsureOrigin<O> for SeniorAmbassadors {
+	impl<O: OriginTrait + From<Origin>> EnsureOrigin<O> for SeniorAmbassadors
+	where
+		for<'a> &'a O::PalletsOrigin: TryInto<&'a Origin>,
+	{
 		type Success = ();
 		fn try_origin(o: O) -> Result<Self::Success, O> {
-			o.into().and_then(|o| match o {
-				Origin::SeniorAmbassadors => Ok(()),
-				r => Err(O::from(r)),
-			})
+			if let Ok(Origin::SeniorAmbassadors) = o.caller().try_into() {
+				return Ok(())
+			}
+			Err(o)
 		}
 
 		#[cfg(feature = "runtime-benchmarks")]
@@ -92,15 +98,18 @@ pub mod pallet_origins {
 	/// Ensures that the origin is a plurality voice of the a given rank `R` or above.
 	/// Success is the corresponding origin rank.
 	pub struct EnsureAmbassadorsFrom<R>(PhantomData<R>);
-	impl<R: Get<Rank>, O: Into<Result<Origin, O>> + From<Origin>> EnsureOrigin<O>
-		for EnsureAmbassadorsFrom<R>
+	impl<R: Get<Rank>, O: OriginTrait + From<Origin>> EnsureOrigin<O> for EnsureAmbassadorsFrom<R>
+	where
+		for<'a> &'a O::PalletsOrigin: TryInto<&'a Origin>,
 	{
 		type Success = Rank;
 		fn try_origin(o: O) -> Result<Self::Success, O> {
-			o.into().and_then(|o| match Origin::as_voice(&o) {
-				Some(r) if r >= R::get() => Ok(r),
-				_ => Err(O::from(o)),
-			})
+			match o.caller().try_into().map(Origin::as_voice) {
+				Ok(Some(r)) if r >= R::get() => return Ok(r),
+				_ => (),
+			}
+
+			Err(o)
 		}
 
 		#[cfg(feature = "runtime-benchmarks")]

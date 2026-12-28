@@ -641,10 +641,9 @@ impl pallet_collator_selection::Config for Runtime {
 }
 
 parameter_types! {
-	pub MaxEntriesPerReport: u32 = MAX_VALIDATOR_SET
-		+ <<Runtime as pallet_collator_selection::Config>::MaxInvulnerables as frame_support::traits::Get<u32>>::get()
-		+ <<Runtime as pallet_collator_selection::Config>::MaxCandidates as frame_support::traits::Get<u32>>::get()
-		+ LEFT_AUTHORS_BUFFER;
+	/// The validators of a set, and a buffer for the validators of an earlier draw that left the
+	/// set before the next report. Only blocks of drawn validators are counted.
+	pub MaxEntriesPerReport: u32 = MAX_VALIDATOR_SET + LEFT_AUTHORS_BUFFER;
 	// No validators collate while no cap is stored.
 	pub const DefaultMaxCollators: pallet_validator_collators::CollatorDraw =
 		pallet_validator_collators::CollatorDraw::None;
@@ -911,7 +910,7 @@ impl pallet_verify_signature::BenchmarkHelper<Signature, AccountId>
 impl pallet_verify_signature::Config for Runtime {
 	type Signature = Signature;
 	type AccountIdentifier = sp_runtime::MultiSigner;
-	type WeightInfo = ();
+	type WeightInfo = weights::pallet_verify_signature::WeightInfo<Runtime>;
 	#[cfg(feature = "runtime-benchmarks")]
 	type BenchmarkHelper = VerifySignatureBenchmarkHelper;
 }
