@@ -48,8 +48,9 @@ use xcm::v5::prelude::*;
 
 // stuff aliased to `parameters` pallet.
 use dynamic_params::staking_election::{
-	MaxElectingVoters, MaxEraDuration, MaxSignedSubmissions, MinerPages, SignedPhase,
-	TargetSnapshotPerBlock, UnsignedPhase,
+	BailoutGraceRatio, BaseDepositMultiplier, InitialBaseDeposit, MaxElectingVoters,
+	MaxEraDuration, MaxSignedSubmissions, MinerPages, SignedPhase, TargetSnapshotPerBlock,
+	UnsignedPhase,
 };
 
 parameter_types! {
@@ -212,44 +213,42 @@ impl multi_block::verifier::Config for Runtime {
 	type WeightInfo = weights::pallet_election_provider_multi_block_verifier::WeightInfo<Runtime>;
 }
 
-parameter_types! {
-	/// Initial base deposit for signed NPoS solution submissions
-	pub InitialBaseDeposit: Balance = 100 * UNITS;
-}
-
+/// The base deposit of a signed submission, growing geometrically with the queue length:
+/// `InitialBaseDeposit * BaseDepositMultiplier ^ existing_submitters`.
+///
+/// Both are dynamic parameters, see [`dynamic_params::staking_election`]. The pallet records the
+/// base deposit at registration, so changing them only affects later registrations.
+///
 /// ## Example
 /// ```
-/// use asset_hub_polkadot_runtime::staking::{GeometricDeposit, InitialBaseDeposit};
+/// use asset_hub_polkadot_runtime::staking::{GeometricDeposit, SignedDepositPerPage};
 /// use pallet_election_provider_multi_block::signed::CalculateBaseDeposit;
 /// use polkadot_runtime_constants::currency::UNITS;
 ///
-/// // Base deposit
-/// assert_eq!(GeometricDeposit::calculate_base_deposit(0), InitialBaseDeposit::get());
-/// assert_eq!(GeometricDeposit::calculate_base_deposit(1), 2 * InitialBaseDeposit::get());
-/// assert_eq!(GeometricDeposit::calculate_base_deposit(2), 4 * InitialBaseDeposit::get());
-/// // and so on
-///
-/// // Full 16 page deposit, to be paid on top of the above base
 /// sp_io::TestExternalities::default().execute_with(|| {
-/// let deposit = asset_hub_polkadot_runtime::staking::SignedDepositPerPage::get() * 16;
+///     // Base deposit
+///     assert_eq!(GeometricDeposit::calculate_base_deposit(0), 100 * UNITS);
+///     assert_eq!(GeometricDeposit::calculate_base_deposit(1), 200 * UNITS);
+///     assert_eq!(GeometricDeposit::calculate_base_deposit(2), 400 * UNITS);
+///     // and so on
+///
+///     // Full 16 page deposit, to be paid on top of the above base
+///     let deposit = SignedDepositPerPage::get() * 16;
 ///     assert_eq!(deposit, 10_6_369_600_000); // around 10.6 DOTs
 /// })
 /// ```
 pub struct GeometricDeposit;
 impl multi_block::signed::CalculateBaseDeposit<Balance> for GeometricDeposit {
 	fn calculate_base_deposit(existing_submitters: usize) -> Balance {
-		let start: Balance = InitialBaseDeposit::get();
-		let common: Balance = 2;
-		start.saturating_mul(common.saturating_pow(existing_submitters as u32))
+		let multiplier: Balance = BaseDepositMultiplier::get().max(1).into();
+		InitialBaseDeposit::get()
+			.saturating_mul(multiplier.saturating_pow(existing_submitters as u32))
 	}
 }
 
 // Parameters only regarding signed submission deposits/rewards.
 parameter_types! {
 	pub SignedDepositPerPage: Balance = system_para_deposit(1, NposCompactSolution16::max_encoded_len() as u32);
-	/// Bailing is rather disincentivized, as it can allow attackers to submit bad solutions, but
-	/// get away with it last minute. We don't refund any deposit.
-	pub BailoutGraceRatio: Perbill = Perbill::from_percent(0);
 	/// Invulnerable miners will pay this deposit only.
 	pub InvulnerableFixedDeposit: Balance = 10 * UNITS;
 	/// Being ejected is already paid for by the new submitter replacing you; no need to charge deposit.

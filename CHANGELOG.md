@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Asset Hub Polkadot and Kusama: the initial base deposit of signed election submissions, its multiplier per queued submission and the bailout grace ratio are dynamic parameters under `StakingElection`, which Root or `StakingAdmin` can change. The default values are the same as before.
+
 ### Added
 
 - Bulletin Polkadot: add `pallet-multisig` (index 8). A multisig can be registered as a storage authorizer. It cannot store or renew data itself: those calls need the `Authorized` origin, which a transaction extension gives to the signer of the transaction, and a multisig dispatches its call as plain `Signed`.
