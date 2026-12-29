@@ -236,9 +236,7 @@ parameter_types! {
 			version: hex!("06000000"), // https://notes.ethereum.org/@bbusa/fusaka-bpo-timeline
 			epoch: 411392,
 		},
-		// Glamsterdam is not scheduled on mainnet yet, so the epoch is `u64::MAX`, as in Ethereum's
-		// mainnet config. Set the real epoch once it is scheduled.
-		gloas: Fork { version: hex!("07000000"), epoch: u64::MAX },
+		gloas: Fork { version: hex!("07000000"), epoch: 505_600 },
 	};
 }
 
