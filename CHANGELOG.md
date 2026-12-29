@@ -6,9 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Bulletin Polkadot: add `pallet-multisig` (index 8). A multisig can be registered as a storage authorizer. It cannot store or renew data itself: those calls need the `Authorized` origin, which a transaction extension gives to the signer of the transaction, and a multisig dispatches its call as plain `Signed`.
+
 ### Changed
 
 - Bridge Hub Polkadot: schedule the Ethereum mainnet Gloas fork at epoch 505600 (slot 16179200, 2027-01-26 14:40:23 UTC). The runtime upgrade must take effect before the fork so the beacon light client can verify Gloas updates ([#1431](https://github.com/polkadot-fellows/runtimes/pull/1431)).
+
+### Fixed
+
+- Polkadot Relay: recount four HRMP pending request counters that still include requests to offboarded recipients.
 
 ## [2.8.0] 21.12.2026
 

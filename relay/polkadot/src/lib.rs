@@ -1926,6 +1926,7 @@ pub type TxExtension = (
 pub mod migrations {
 	use super::*;
 
+	mod hrmp_request_counts;
 	pub mod stale_dmp_queues;
 
 	frame_support::parameter_types! {
@@ -2034,6 +2035,7 @@ pub mod migrations {
 		stale_dmp_queues::RemoveStaleDmpQueues,
 		DrainLegacyTreasuryToAccumulationAccount,
 		pallet_xcm::migration::v2::MigrateToV2<Runtime>,
+		hrmp_request_counts::RepairHrmpRequestCounts,
 	);
 
 	/// All migrations that will run on the next runtime upgrade.
