@@ -19,11 +19,18 @@
 use crate::{Config, MigrationStage, Pallet, RcMigrationStage};
 use alloc::{vec, vec::Vec};
 use codec::Decode;
-use frame_support::traits::Hooks;
+use frame_support::{
+	traits::{Get, Hooks},
+	BoundedVec,
+};
 use frame_system::pallet_prelude::BlockNumberFor;
+use migrator_types::{
+	MaxPortableProxies, PortableAccount, PortableHold, PortableHoldReason, PortableProxy,
+	PortableProxyDelegate, PortableProxyType,
+};
 use runtime_parachains::{configuration, dmp};
 use scale_info::{TypeDef, TypeInfo};
-use sp_runtime::traits::TrailingZeroInput;
+use sp_runtime::{traits::TrailingZeroInput, AccountId32};
 use xcm::{latest::prelude::*, VersionedXcm};
 
 /// A call of a runtime, by pallet and call name.
@@ -71,6 +78,84 @@ pub fn downward_messages<T: Config>(para: u32) -> Vec<Vec<Instruction<()>>> {
 			instructions
 		})
 		.collect()
+}
+
+/// The messages of each kind the data stages send, as the relay chain queues them: encoded, for
+/// the receiving chain to decode with its own call type.
+pub struct StageMessages {
+	/// A batch of accounts, for the Coretime chain.
+	pub accounts: Vec<u8>,
+	/// A batch of proxy sets, for the Coretime chain.
+	pub proxies: Vec<u8>,
+	/// A batch of balances, for Asset Hub.
+	pub balances: Vec<u8>,
+	/// An asset trap, for Asset Hub.
+	pub trap: Vec<u8>,
+}
+
+/// Send a message of each kind the data stages send, as they do, and return them. Each batch is
+/// of as many items as a message takes. Every item is the heaviest the wire carries: an account
+/// with every hold, a full proxy set.
+///
+/// For the tests that weigh what the relay chain sends the way the receiving chain does. Sets
+/// the downward message size limit of the live networks.
+pub fn largest_stage_messages<T: Config>() -> StageMessages {
+	let (ct, ah) = (T::CtParaId::get(), T::AhParaId::get());
+	configuration::ActiveConfig::<T>::mutate(|config| config.max_downward_message_size = 51_200);
+	dmp::Pallet::<T>::make_parachain_reachable(ct);
+	dmp::Pallet::<T>::make_parachain_reachable(ah);
+	let items = Pallet::<T>::max_items_per_xcm();
+	let who = |i: u32| AccountId32::new([i as u8; 32]);
+
+	let holds = [
+		PortableHoldReason::RegistrarDeposit,
+		PortableHoldReason::HrmpDeposit,
+		PortableHoldReason::ProxyDeposit,
+		PortableHoldReason::UnattributedReserve,
+	]
+	.map(|reason| PortableHold { reason, amount: u128::MAX });
+	let accounts = (0..items)
+		.map(|i| PortableAccount {
+			who: who(i),
+			free: u128::MAX,
+			holds: BoundedVec::truncate_from(holds.to_vec()),
+		})
+		.collect();
+	Pallet::<T>::send_accounts(accounts).expect("a batch of accounts is sent");
+
+	let delegates: Vec<_> = (0..<MaxPortableProxies as Get<u32>>::get())
+		.map(|i| PortableProxyDelegate {
+			delegate: who(i),
+			proxy_type: PortableProxyType::Any,
+			delay: u32::MAX,
+		})
+		.collect();
+	let proxies = (0..items)
+		.map(|i| PortableProxy {
+			delegator: who(i),
+			delegates: BoundedVec::truncate_from(delegates.clone()),
+		})
+		.collect();
+	Pallet::<T>::send_proxies(proxies).expect("a batch of proxy sets is sent");
+
+	let balances = (0..items).map(|i| (who(i), u128::MAX / u128::from(items.max(1)))).collect();
+	Pallet::<T>::send_teleport(balances).expect("a batch of balances is sent");
+
+	let claimer = Location::new(
+		1,
+		[Parachain(u32::MAX), Junction::AccountId32 { network: None, id: [1; 32] }],
+	);
+	Pallet::<T>::send_trap_on_ah(claimer, u128::MAX).expect("an asset trap is sent");
+
+	let queued = |para: u32| -> Vec<Vec<u8>> {
+		dmp::Pallet::<T>::dmq_contents_do_not_call_in_consensus(para.into())
+			.into_iter()
+			.map(|message| message.msg)
+			.collect()
+	};
+	let [accounts, proxies] = queued(ct).try_into().expect("two messages for the Coretime chain");
+	let [balances, trap] = queued(ah).try_into().expect("two messages for Asset Hub");
+	StageMessages { accounts, proxies, balances, trap }
 }
 
 /// Run the asset trap stage from its start until the machine leaves it.

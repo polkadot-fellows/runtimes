@@ -33,6 +33,8 @@
 
 extern crate alloc;
 
+#[cfg(feature = "runtime-benchmarks")]
+mod benchmarking;
 #[cfg(test)]
 mod mock;
 #[cfg(feature = "std")]
@@ -40,6 +42,7 @@ pub mod test_utils;
 #[cfg(test)]
 mod tests;
 pub mod transaction_extension;
+pub mod weights;
 pub mod xcm_config;
 
 pub mod accounts;
@@ -48,6 +51,7 @@ pub mod sweep;
 
 pub use pallet::*;
 pub use transaction_extension::DenySignedOnceMigrationStarts;
+pub use weights::WeightInfo;
 
 use alloc::{vec, vec::Vec};
 use codec::Compact;
@@ -286,6 +290,9 @@ pub struct IssuanceAudit {
 pub type MomentOf<T> = <<T as Config>::TimeProvider as Time>::Moment;
 pub type MigrationStageOf<T> =
 	MigrationStage<<T as frame_system::Config>::AccountId, BlockNumberFor<T>, MomentOf<T>>;
+/// The pallet's weights; `T::WeightInfo` alone is ambiguous with those of the pallets this one
+/// builds on.
+pub(crate) type WeightOf<T> = <T as Config>::WeightInfo;
 
 /// The migration stage of the Relay Chain. Advanced by `on_initialize`, except where noted, and
 /// only while [`Paused`] is clear.
@@ -607,6 +614,9 @@ pub mod pallet {
 		/// for that stage, and Sweep takes what is left, which is the existential deposit the
 		/// account was set up with.
 		type AssetTrapAccount: Get<Self::AccountId>;
+
+		/// The weights of the calls and the transaction extension.
+		type WeightInfo: WeightInfo;
 	}
 
 	#[pallet::pallet]
@@ -837,7 +847,7 @@ pub mod pallet {
 		///
 		/// Read [`MigrationStage::Scheduled`] documentation for more details.
 		#[pallet::call_index(0)]
-		#[pallet::weight(T::DbWeight::get().reads_writes(2, 4))]
+		#[pallet::weight(WeightOf::<T>::schedule_migration())]
 		pub fn schedule_migration(
 			origin: OriginFor<T>,
 			start: MomentOf<T>,
@@ -874,7 +884,7 @@ pub mod pallet {
 		/// The accounts stage can only be entered at the start of its walk: `AccountsInit` or
 		/// `AccountsOngoing { last_key: None }`.
 		#[pallet::call_index(1)]
-		#[pallet::weight(T::DbWeight::get().reads_writes(2, 2))]
+		#[pallet::weight(WeightOf::<T>::force_set_stage())]
 		pub fn force_set_stage(
 			origin: OriginFor<T>,
 			stage: MigrationStageOf<T>,
@@ -905,7 +915,7 @@ pub mod pallet {
 		/// the [`Manager`] may call it too, to stand in for a reply that never arrived. A repeat
 		/// during the warm-up is accepted and changes nothing.
 		#[pallet::call_index(2)]
-		#[pallet::weight(T::DbWeight::get().reads_writes(3, 1))]
+		#[pallet::weight(WeightOf::<T>::ct_ready())]
 		pub fn ct_ready(origin: OriginFor<T>) -> DispatchResultWithPostInfo {
 			Self::free_for_manager(origin, |origin| {
 				if T::CtOrigin::ensure_origin(origin.clone()).is_err() {
@@ -932,7 +942,7 @@ pub mod pallet {
 		/// Migration can only be cancelled if it is in the [`MigrationStage::Scheduled`] state, so
 		/// the Coretime chain has not been told anything yet.
 		#[pallet::call_index(3)]
-		#[pallet::weight(T::DbWeight::get().reads_writes(2, 1))]
+		#[pallet::weight(WeightOf::<T>::cancel_migration())]
 		pub fn cancel_migration(origin: OriginFor<T>) -> DispatchResultWithPostInfo {
 			Self::free_for_manager(origin, |origin| {
 				Self::ensure_admin_or_manager(origin)?;
@@ -954,7 +964,7 @@ pub mod pallet {
 		/// The account must have no consumers references, so that the migration can reap it at
 		/// the end.
 		#[pallet::call_index(4)]
-		#[pallet::weight(T::DbWeight::get().reads_writes(1, 1))]
+		#[pallet::weight(WeightOf::<T>::set_manager())]
 		pub fn set_manager(
 			origin: OriginFor<T>,
 			new: Option<T::AccountId>,
@@ -980,7 +990,7 @@ pub mod pallet {
 		/// repositioned with `force_set_stage` in between. Only an ongoing migration can be
 		/// paused; a scheduled one is cancelled instead.
 		#[pallet::call_index(5)]
-		#[pallet::weight(T::DbWeight::get().reads_writes(2, 1))]
+		#[pallet::weight(WeightOf::<T>::pause_migration())]
 		pub fn pause_migration(origin: OriginFor<T>) -> DispatchResultWithPostInfo {
 			Self::free_for_manager(origin, |origin| {
 				Self::ensure_admin_or_manager(origin)?;
@@ -996,7 +1006,7 @@ pub mod pallet {
 
 		/// Resume a paused migration from its current stage.
 		#[pallet::call_index(6)]
-		#[pallet::weight(T::DbWeight::get().reads_writes(2, 1))]
+		#[pallet::weight(WeightOf::<T>::resume_migration())]
 		pub fn resume_migration(origin: OriginFor<T>) -> DispatchResultWithPostInfo {
 			Self::free_for_manager(origin, |origin| {
 				Self::ensure_admin_or_manager(origin)?;
@@ -1012,8 +1022,7 @@ pub mod pallet {
 
 		/// Set the per-block limits of the data stages.
 		#[pallet::call_index(7)]
-		// the active configuration, for the message size, and the limits
-		#[pallet::weight(T::DbWeight::get().reads_writes(2, 1))]
+		#[pallet::weight(WeightOf::<T>::set_limits())]
 		pub fn set_limits(origin: OriginFor<T>, limits: BlockLimits) -> DispatchResultWithPostInfo {
 			Self::free_for_manager(origin, |origin| {
 				Self::ensure_admin_or_manager(origin)?;
@@ -1025,7 +1034,7 @@ pub mod pallet {
 
 		/// Set the most TI Correction may burn, first given to [`Pallet::schedule_migration`].
 		#[pallet::call_index(8)]
-		#[pallet::weight(T::DbWeight::get().reads_writes(2, 1))]
+		#[pallet::weight(WeightOf::<T>::set_max_ti_correction())]
 		pub fn set_max_ti_correction(
 			origin: OriginFor<T>,
 			max: u128,
@@ -1748,7 +1757,7 @@ pub mod pallet {
 		/// Teleport `amount` to Asset Hub and leave it in the holding register, so that Asset
 		/// Hub's `pallet-xcm` traps it for `claimer`, a location as Asset Hub names it: it puts
 		/// the amount in its trap account, and on record for the claimer to claim.
-		fn send_trap_on_ah(claimer: Location, amount: u128) -> Result<(), Error<T>> {
+		pub(crate) fn send_trap_on_ah(claimer: Location, amount: u128) -> Result<(), Error<T>> {
 			Self::send_to_ah(Xcm(vec![
 				UnpaidExecution { weight_limit: WeightLimit::Unlimited, check_origin: None },
 				SetHints {

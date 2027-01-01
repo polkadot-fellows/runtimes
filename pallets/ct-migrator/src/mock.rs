@@ -185,6 +185,7 @@ impl pallet_ct_migrator::Config for Test {
 	type PreMigrationCalls = TaggedRemark<PRE_MIGRATION>;
 	type IntraMigrationCalls = TaggedRemark<INTRA_MIGRATION>;
 	type PostMigrationCalls = TaggedRemark<POST_MIGRATION>;
+	type WeightInfo = ();
 }
 
 /// Tags for [`TaggedRemark`], one per call set.

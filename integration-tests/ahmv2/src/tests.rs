@@ -41,18 +41,21 @@ use cumulus_primitives_core::UpwardMessage;
 use frame_support::{
 	assert_ok,
 	traits::{fungible::Mutate, Get},
+	weights::Weight,
 };
 use network::constants::{system_parachain, time::MINUTES};
 use pallet_message_queue::Event::{Processed, ProcessingFailed};
 use pallet_rc2_migrator::{
 	ah_claimer,
-	test_utils::{open_downward_queue, run_asset_trap_stage},
+	test_utils::{
+		largest_stage_messages, open_downward_queue, run_asset_trap_stage, StageMessages,
+	},
 	AssetTraps, BlockLimits, MigratedBalances, MigrationStage as RcStage, RcMigratedBalance,
 };
 use sp_io::TestExternalities;
 use sp_runtime::AccountId32;
 use xcm::{latest::prelude::*, VersionedAssets, VersionedXcm};
-use xcm_executor::XcmExecutor;
+use xcm_executor::{traits::WeightBounds, XcmExecutor};
 
 /// An XCM program that executes `call` on the destination with the sender's sovereign-account
 /// origin. Both the RC and the system parachains grant each other unpaid execution, so no fee
@@ -474,6 +477,63 @@ fn the_relay_chain_knows_asset_hubs_existential_deposit() {
 		<network::relay::Runtime as pallet_rc2_migrator::Config>::AhExistentialDeposit::get(),
 		network::ah::ExistentialDeposit::get(),
 	);
+}
+
+type CtWeigher = <network::ct::xcm_config::XcmConfig as xcm_executor::Config>::Weigher;
+type AhWeigher = <network::ah::xcm_config::XcmConfig as xcm_executor::Config>::Weigher;
+
+/// The message of each kind the data stages send, in batches of as many items as a message
+/// takes, as a relay chain with nothing else in it sends them.
+fn stage_messages() -> StageMessages {
+	TestExternalities::default().execute_with(|| {
+		// The router writes a message in the version it knows the destination to read.
+		assert_ok!(pallet_xcm::Pallet::<network::relay::Runtime>::force_default_xcm_version(
+			network::relay::RuntimeOrigin::root(),
+			Some(XCM_VERSION),
+		));
+		largest_stage_messages::<network::relay::Runtime>()
+	})
+}
+
+/// What `message`, as the relay chain queued it, weighs for the chain that executes it.
+fn weigh<Call, Weigher: WeightBounds<Call>>(message: &[u8]) -> Weight
+where
+	VersionedXcm<Call>: Decode,
+	Xcm<Call>: TryFrom<VersionedXcm<Call>>,
+{
+	let message =
+		VersionedXcm::<Call>::decode(&mut &message[..]).expect("the relay chain sends an XCM");
+	let mut message = Xcm::try_from(message).ok().expect("in a version the receiving chain reads");
+	Weigher::weight(&mut message, Weight::MAX).expect("the receiving chain can weigh the message")
+}
+
+/// What the message queue of a chain may take at the start of a block.
+fn queue_budget<T: pallet_message_queue::Config>() -> Weight {
+	T::ServiceWeight::get().expect("the chain processes messages at the start of a block")
+}
+
+/// A message that weighs more than the queue of the receiving chain may take at once is set
+/// aside as overweight, for somebody to execute by hand. So the largest message a stage can send
+/// has to weigh less, whatever the limits are set to.
+#[test]
+fn no_stage_message_is_overweight_for_the_chain_that_receives_it() {
+	let messages = stage_messages();
+
+	// The weights and the budgets are read as the receiving chains have them at genesis.
+	TestExternalities::default().execute_with(|| {
+		// Half of what the queue may take: the rest covers its own bookkeeping many times over.
+		let ct_budget = queue_budget::<network::ct::Runtime>() / 2;
+		let ah_budget = queue_budget::<network::ah::Runtime>() / 2;
+
+		for (kind, message) in [("accounts", &messages.accounts), ("proxies", &messages.proxies)] {
+			let weight = weigh::<network::ct::RuntimeCall, CtWeigher>(message);
+			assert!(weight.all_lte(ct_budget), "{kind}: {weight:?} is above {ct_budget:?}");
+		}
+		for (kind, message) in [("balances", &messages.balances), ("asset trap", &messages.trap)] {
+			let weight = weigh::<network::ah::RuntimeCall, AhWeigher>(message);
+			assert!(weight.all_lte(ah_budget), "{kind}: {weight:?} is above {ah_budget:?}");
+		}
+	});
 }
 
 /// The soft limit on a message is below what the message queue of each receiving chain takes.

@@ -454,6 +454,7 @@ impl pallet_rc2_migrator::Config for Test {
 	type SweepBeneficiary = SweepBeneficiary;
 	type LegacyAssetTraps = LegacyAssetTraps;
 	type AssetTrapAccount = TrapAccount;
+	type WeightInfo = ();
 }
 
 /// Tags for [`TaggedRemark`], one per call set.

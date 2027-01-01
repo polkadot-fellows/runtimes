@@ -21,6 +21,7 @@ mod asset_traps;
 pub mod lockdown;
 
 use crate::{
+	weights,
 	xcm_config::{Broker, XcmRouter},
 	AccountId, AccumulateForwardPalletId, BrokerId, BrokerPalletId, CrowdloanId,
 	DelegatedStakingPalletId, OnDemandPalletId, PoolsPalletId, ProxyType, Runtime, RuntimeEvent,
@@ -96,6 +97,7 @@ impl pallet_rc2_migrator::Config for Runtime {
 	type SweepBeneficiary = SweepBeneficiary;
 	type LegacyAssetTraps = LegacyAssetTraps;
 	type AssetTrapAccount = AssetTrapAccount;
+	type WeightInfo = weights::pallet_rc2_migrator::WeightInfo<Runtime>;
 }
 
 /// Which proxy permissions travel to the Coretime chain. The others have no meaning there, so

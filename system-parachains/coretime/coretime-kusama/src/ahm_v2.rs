@@ -20,7 +20,7 @@
 pub mod lockdown;
 
 use crate::{
-	xcm_config::XcmRouter, AccountId, Balances, ProxyType, Runtime, RuntimeEvent,
+	weights, xcm_config::XcmRouter, AccountId, Balances, ProxyType, Runtime, RuntimeEvent,
 	RuntimeHoldReason, RELAY_CHAIN_SLOT_DURATION_MILLIS,
 };
 use frame_support::traits::ConstU32;
@@ -54,6 +54,7 @@ impl pallet_ct_migrator::Config for Runtime {
 	type PreMigrationCalls = lockdown::CallsEnabledBeforeMigration;
 	type IntraMigrationCalls = lockdown::CallsEnabledDuringMigration;
 	type PostMigrationCalls = frame_support::traits::Everything;
+	type WeightInfo = weights::pallet_ct_migrator::WeightInfo<Runtime>;
 }
 
 #[cfg(test)]
