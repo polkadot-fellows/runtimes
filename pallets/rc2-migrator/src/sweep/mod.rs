@@ -31,8 +31,7 @@
 mod tests;
 
 use crate::{
-	accounts::AccountsMigrator, Batching, Config, DrainedAnyDelegators, Event, Pallet, WeightInfo,
-	WeightOf, WorkBudget, LOG_TARGET,
+	accounts::AccountsMigrator, Config, DrainedAnyDelegators, Event, Limits, Pallet, LOG_TARGET,
 };
 use alloc::vec::Vec;
 use core::marker::PhantomData;
@@ -145,8 +144,7 @@ impl<T: Config> SweepMigrator<T> {
 		total
 	}
 
-	/// Sweep the dust of the accounts after `last_key`, until `budget` is spent or the block has
-	/// as many balances as [`items_per_block`] lets it send.
+	/// Sweep the dust of the accounts after `last_key`, as many as [`items_per_block`] allows.
 	///
 	/// An account below the existential deposit, other than the `manager`, is emptied. Its balance
 	/// goes to its owner on Asset Hub if it is at least Asset Hub's existential deposit, and to
@@ -159,11 +157,7 @@ impl<T: Config> SweepMigrator<T> {
 	///
 	/// [`items_per_block`]: crate::BlockLimits::items_per_block
 	/// [`SweepBeneficiary`]: Config::SweepBeneficiary
-	pub fn sweep_dust(
-		last_key: Option<AccountId32>,
-		manager: Option<&AccountId32>,
-		budget: &mut WorkBudget,
-	) -> BlockDust {
+	pub fn sweep_dust(last_key: Option<AccountId32>, manager: Option<&AccountId32>) -> BlockDust {
 		let rc_ed = <NativeCurrency<T> as Inspect<T::AccountId>>::minimum_balance();
 		let ah_ed = T::AhExistentialDeposit::get();
 		let pots = T::SweptAccounts::get();
@@ -176,31 +170,17 @@ impl<T: Config> SweepMigrator<T> {
 
 		let mut out = BlockDust { last_key, ..Default::default() };
 		let mut to_beneficiary = 0u128;
-		let batching = Batching::of::<T>();
-		let unit = WeightOf::<T>::sweep_dust_account();
-		loop {
-			// The beneficiary's dust takes one entry more, added at the end of the block. An
-			// account adds at most one entry, which may start a message.
-			let entries = out.to_ah.len() + usize::from(!to_beneficiary.is_zero());
-			let account = unit.saturating_add(batching.next_item(entries));
-			if batching.is_full(entries) || !budget.fits(account) {
-				break;
-			}
+		let limit = Limits::<T>::get().items_per_block() as usize;
+		for visited in 0..limit {
 			let Some((who, info)) = iter.next() else {
 				// Use the rest of this block to clear proxy records, including those for
 				// accounts already reaped. Keep the account cursor until cleanup finishes.
-				let unit = WeightOf::<T>::clear_drained_delegator();
-				let mut records = DrainedAnyDelegators::<T>::iter_keys().drain();
-				while budget.fits(unit) {
-					if records.next().is_none() {
-						out.finished = true;
-						break;
-					}
-					budget.spend(unit);
-				}
+				let remaining = limit - visited;
+				out.finished =
+					DrainedAnyDelegators::<T>::iter_keys().drain().take(remaining).count() <
+						remaining;
 				break;
 			};
-			budget.spend(unit);
 			// Always skip the account if it's the manager; it's not handled in this step.
 			if manager == Some(&who) {
 				out.last_key = Some(who);
@@ -223,12 +203,8 @@ impl<T: Config> SweepMigrator<T> {
 					};
 					// the beneficiary's dust is sent in one deposit at the end of the block
 					if to == beneficiary {
-						if to_beneficiary.is_zero() {
-							budget.spend(batching.next_item(entries));
-						}
 						to_beneficiary = to_beneficiary.saturating_add(amount);
 					} else {
-						budget.spend(batching.next_item(entries));
 						out.to_ah.push((to.clone(), amount));
 					}
 					Pallet::<T>::deposit_event(Event::DustSwept { who: who.clone(), amount, to });

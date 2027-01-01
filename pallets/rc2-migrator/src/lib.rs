@@ -81,14 +81,9 @@ use xcm::prelude::*;
 
 const LOG_TARGET: &str = "runtime::rc2-migrator";
 
-/// Per-block limits on the messages of the data stages. Set by [`Pallet::set_limits`].
+/// Per-block limits of the data stages. Set by [`Pallet::set_limits`].
 ///
-/// They bound what a block sends to each of the Coretime chain and Asset Hub, so that neither is
-/// sent more than it processes. What a block reads and writes on this chain is bounded by
-/// [`Config::MaxWeightPerBlock`] and [`Config::MaxBlockWeightUsed`] instead, through a
-/// [`WorkBudget`].
-///
-/// An item is whatever a message carries: an account, a balance, a proxy set.
+/// An item is whatever the stage moves: an account, a proxy entry, a registrar or HRMP record.
 #[derive(
 	Encode,
 	Decode,
@@ -104,19 +99,15 @@ const LOG_TARGET: &str = "runtime::rc2-migrator";
 pub struct BlockLimits {
 	/// Items per message, at most [`Pallet::max_items_per_xcm`].
 	pub items_per_xcm: u32,
-	/// Messages a block sends to one chain; together at most [`Self::MAX_ITEMS_PER_BLOCK`] items.
+	/// Messages sent per block; together at most [`Self::MAX_ITEMS_PER_BLOCK`] items.
 	pub xcm_per_block: u32,
 }
 
 impl Default for BlockLimits {
-	/// What the Coretime chain keeps up with: its queue is the smallest of the three chains',
-	/// and at these limits the proxy sets of a relay chain block take about four fifths of what
-	/// it processes at the start of a block. The relay chain and Asset Hub have room for several
-	/// times as much.
-	///
-	/// The snapshot test suite checks them against the weights and the queues of the runtimes.
+	// TODO(ahm-v2): take the values from the benchmarks. These are guesses; v1 moved 1,600 items
+	// and sent 10 messages a block.
 	fn default() -> Self {
-		Self { items_per_xcm: 20, xcm_per_block: 8 }
+		Self { items_per_xcm: 20, xcm_per_block: 10 }
 	}
 }
 
@@ -131,7 +122,7 @@ impl BlockLimits {
 	/// any trouble.
 	pub const MAX_XCM_SIZE: u32 = 50_000;
 
-	/// The most items a block may be told to send to one chain.
+	/// The most items a block may be told to move.
 	pub const MAX_ITEMS_PER_BLOCK: u32 = 1600;
 
 	/// Whether the limits are within their bounds, and neither is zero. `max_items_per_xcm` is
@@ -141,91 +132,9 @@ impl BlockLimits {
 			(1..=Self::MAX_ITEMS_PER_BLOCK).contains(&self.items_per_block())
 	}
 
-	/// Items a block sends to one chain: as many as its messages carry.
+	/// Items moved per block: as many as its messages carry.
 	pub fn items_per_block(&self) -> u32 {
 		self.items_per_xcm.saturating_mul(self.xcm_per_block)
-	}
-}
-
-/// The weight one block of a data stage may spend on its units of work: an account, a proxy
-/// entry, an asset trap, and each message that what they send takes.
-///
-/// A stage asks whether one more unit [fits](Self::fits) before it reads it, and
-/// [spends](Self::spend) the unit's weight once it has one to work on. So a look at a map that
-/// turns out to be empty costs nothing, and a block always gets to the work that is left.
-///
-/// Nothing goes over it: a block with no room for a unit does none, and its stage goes on in
-/// the next block.
-#[derive(Clone, Debug)]
-pub struct WorkBudget {
-	limit: Weight,
-	spent: Weight,
-}
-
-impl WorkBudget {
-	/// A budget of `limit`.
-	pub fn new(limit: Weight) -> Self {
-		Self { limit, spent: Weight::zero() }
-	}
-
-	/// A budget that never runs out.
-	pub fn unlimited() -> Self {
-		Self::new(Weight::MAX)
-	}
-
-	/// Whether a unit of work of weight `unit` can still be done in this block.
-	pub fn fits(&self, unit: Weight) -> bool {
-		self.spent.checked_add(&unit).is_some_and(|spent| spent.all_lte(self.limit))
-	}
-
-	/// Take the weight of a unit of work that is being done.
-	pub fn spend(&mut self, unit: Weight) {
-		self.spent.saturating_accrue(unit);
-	}
-
-	/// What the units of work done so far weigh.
-	pub fn spent(&self) -> Weight {
-		self.spent
-	}
-}
-
-/// How the items a block of a data stage has for one chain go into messages, from the block's
-/// [`Limits`]. A stage asks it how many items a chain can be sent, and what the message of an
-/// item adds to the weight of the block.
-pub(crate) struct Batching {
-	/// Items a message carries.
-	per_xcm: usize,
-	/// Items a block sends to one chain.
-	room: usize,
-	/// What sending a message weighs.
-	message: Weight,
-}
-
-impl Batching {
-	/// The batching of the current [`Limits`].
-	pub(crate) fn of<T: Config>() -> Self {
-		let limits = Limits::<T>::get();
-		Self {
-			// never zero, see `BlockLimits::validate`
-			per_xcm: limits.items_per_xcm.max(1) as usize,
-			room: limits.items_per_block() as usize,
-			message: WeightOf::<T>::send_xcm(),
-		}
-	}
-
-	/// Whether a block that has `queued` items for a chain can send it no more.
-	pub(crate) fn is_full(&self, queued: usize) -> bool {
-		queued >= self.room
-	}
-
-	/// What one more item for a chain the block has `queued` items for weighs, besides the work
-	/// that makes it: a message, if the item is the first of one.
-	pub(crate) fn next_item(&self, queued: usize) -> Weight {
-		if queued.is_multiple_of(self.per_xcm) {
-			self.message
-		} else {
-			Weight::zero()
-		}
 	}
 }
 
@@ -706,32 +615,7 @@ pub mod pallet {
 		/// account was set up with.
 		type AssetTrapAccount: Get<Self::AccountId>;
 
-		/// The most weight this pallet may use in one block of a data stage, the messages it
-		/// sends included.
-		///
-		/// A stage ends its block when its next unit of work no longer fits, see [`WorkBudget`].
-		/// So it has to hold at least what a block weighs before its units of work, and the
-		/// heaviest of them: a stage with less never does any.
-		///
-		/// The `AccountsInit` and `AccountsDone` blocks each go over whole maps at once and are
-		/// not held to it.
-		#[pallet::constant]
-		type MaxWeightPerBlock: Get<Weight>;
-
-		/// The most weight a block may have used once a data stage has worked in it, counting
-		/// what the block used before this pallet's hook: the hooks of the pallets declared
-		/// above it, the message queue's among them.
-		///
-		/// A block of a data stage has what the block has left below it, and at most
-		/// [`Config::MaxWeightPerBlock`]. In a block with no room left for a unit of work the
-		/// stage does none, and goes on in the next block.
-		///
-		/// What runs after the hook is not counted, the inherents among them: set it to leave
-		/// them room.
-		#[pallet::constant]
-		type MaxBlockWeightUsed: Get<Weight>;
-
-		/// The weights of the calls, the transaction extension and the stages.
+		/// The weights of the calls and the transaction extension.
 		type WeightInfo: WeightInfo;
 	}
 
@@ -1209,15 +1093,11 @@ pub mod pallet {
 				.map_err(|error| DispatchErrorWithPostInfo { post_info: pays.into(), error })
 		}
 
-		/// Execute one block of the stage machine. Returns what the block weighs.
-		///
-		/// A block of a data stage does units of work until its [`WorkBudget`] is spent, so it
-		/// stays within [`Config::MaxWeightPerBlock`] and keeps the block within
-		/// [`Config::MaxBlockWeightUsed`]. The other blocks do one fixed thing each, and weigh
-		/// what was measured for it.
+		/// Execute one block of the stage machine.
+		// TODO(ahm-v2): proper benchmark
 		fn progress_migration(now: BlockNumberFor<T>) -> Weight {
 			if Paused::<T>::get() {
-				return WeightOf::<T>::on_initialize_idle();
+				return T::DbWeight::get().reads(1);
 			}
 			let stage = RcMigrationStage::<T>::get();
 			// `AccountsInit` sets `kept`, so the check starts after it. A rewind to the warm-up
@@ -1238,11 +1118,11 @@ pub mod pallet {
 					if Self::send_to_ct(CtMigratorCall::StartMigration).is_ok() {
 						Self::transition(MigrationStage::WaitingForCt);
 					}
-					WeightOf::<T>::on_initialize_signal_ct()
+					T::DbWeight::get().reads_writes(3, 3)
 				},
 				MigrationStage::WarmUp { end_at } if now >= end_at => {
 					Self::transition(MigrationStage::AccountsInit);
-					WeightOf::<T>::on_initialize_transition()
+					T::DbWeight::get().reads_writes(1, 1)
 				},
 				// Explicit invariant, from here until `MigrationDone`: only this pallet transfers
 				// balance between accounts or changes the total issuance.
@@ -1264,27 +1144,25 @@ pub mod pallet {
 						migrated.kept = pallet_balances::TotalIssuance::<T>::get();
 					});
 					AccountsNotWithdrawn::<T>::kill();
-					let accounts::InitCounts { records, cleared, preimages } =
-						accounts::AccountsMigrator::<T>::init();
+					let records = accounts::AccountsMigrator::<T>::init();
 					Self::transition(MigrationStage::AccountsOngoing { last_key: None });
-					// an entry cleared weighs no more than a record indexed
-					WeightOf::<T>::on_initialize_accounts_init(
-						records.saturating_add(cleared),
-						preimages,
+					T::DbWeight::get().reads_writes(4, 5).saturating_add(
+						T::DbWeight::get().reads_writes(records.into(), records.into()),
 					)
 				},
 				MigrationStage::AccountsOngoing { last_key } => {
-					let overhead = WeightOf::<T>::on_initialize_data_stage();
-					let mut budget = Self::work_budget(overhead);
 					// Withdrawals and sends commit or roll back together.
-					match with_storage_layer(|| Self::migrate_accounts_block(last_key, &mut budget))
-					{
-						Ok(next_stage) => Self::transition(next_stage),
+					match with_storage_layer(|| Self::migrate_accounts_block(last_key)) {
+						Ok(None) => Self::transition(MigrationStage::AccountsDone),
+						Ok(last_key) =>
+							Self::transition(MigrationStage::AccountsOngoing { last_key }),
 						Err(e) => {
 							log::error!(target: LOG_TARGET, "Accounts block failed, retrying: {e:?}");
 						},
 					}
-					overhead.saturating_add(budget.spent())
+					T::DbWeight::get()
+						.reads_writes(4, 4)
+						.saturating_mul(Limits::<T>::get().items_per_block().into())
 				},
 				// The `*Done` stages are one-block checkpoints rather than direct `*Init`
 				// transitions: each boundary is a visible `StageTransition` event the migration
@@ -1302,72 +1180,74 @@ pub mod pallet {
 						Self::deposit_event(Event::MigrationPaused {
 							stage: MigrationStage::AccountsDone,
 						});
-						return WeightOf::<T>::on_initialize_accounts_done(0);
+						return T::DbWeight::get().reads_writes(3, 2);
 					}
 					// What is left are records with nothing reserved behind them.
-					let cleared = ExpectedReserves::<T>::clear(u32::MAX, None).unique;
+					let _ = ExpectedReserves::<T>::clear(u32::MAX, None);
 					Self::transition(MigrationStage::ProxyInit);
-					WeightOf::<T>::on_initialize_accounts_done(cleared)
+					T::DbWeight::get().reads_writes(3, 2)
 				},
 				MigrationStage::ProxyInit => {
 					Self::transition(MigrationStage::ProxyOngoing);
-					WeightOf::<T>::on_initialize_transition()
+					T::DbWeight::get().reads_writes(1, 1)
 				},
 				MigrationStage::ProxyOngoing => {
-					let overhead = WeightOf::<T>::on_initialize_data_stage();
-					let mut budget = Self::work_budget(overhead);
 					// Removals and sends commit or roll back together.
-					match with_storage_layer(|| Self::migrate_proxies_block(&mut budget)) {
+					match with_storage_layer(Self::migrate_proxies_block) {
 						Ok(true) => Self::transition(MigrationStage::ProxyDone),
 						Ok(false) => {},
 						Err(e) => {
 							log::error!(target: LOG_TARGET, "Proxies block failed, retrying: {e:?}");
 						},
 					}
-					overhead.saturating_add(budget.spent())
+					// Drain the entry and record delegators with an `Any` proxy.
+					T::DbWeight::get()
+						.reads_writes(1, 2)
+						.saturating_mul(Limits::<T>::get().items_per_block().into())
+						.saturating_add(T::DbWeight::get().reads_writes(1, 1))
 				},
 				MigrationStage::ProxyDone => {
 					Self::transition(MigrationStage::RegistrarInit);
-					WeightOf::<T>::on_initialize_transition()
+					T::DbWeight::get().reads_writes(1, 1)
 				},
 				MigrationStage::RegistrarInit => {
 					Self::transition(MigrationStage::RegistrarOngoing { last_key: None });
-					WeightOf::<T>::on_initialize_transition()
+					T::DbWeight::get().reads_writes(1, 1)
 				},
 				MigrationStage::RegistrarOngoing { .. } => {
 					Self::transition(MigrationStage::RegistrarDone);
-					WeightOf::<T>::on_initialize_transition()
+					T::DbWeight::get().reads_writes(1, 1)
 				},
 				MigrationStage::RegistrarDone => {
 					Self::transition(MigrationStage::HrmpInit);
-					WeightOf::<T>::on_initialize_transition()
+					T::DbWeight::get().reads_writes(1, 1)
 				},
 				MigrationStage::HrmpInit => {
 					Self::transition(MigrationStage::HrmpOngoing { last_key: None });
-					WeightOf::<T>::on_initialize_transition()
+					T::DbWeight::get().reads_writes(1, 1)
 				},
 				MigrationStage::HrmpOngoing { .. } => {
 					Self::transition(MigrationStage::HrmpDone);
-					WeightOf::<T>::on_initialize_transition()
+					T::DbWeight::get().reads_writes(1, 1)
 				},
 				MigrationStage::HrmpDone => {
 					Self::transition(MigrationStage::MoveAssetTraps { next: 0 });
-					WeightOf::<T>::on_initialize_transition()
+					T::DbWeight::get().reads_writes(1, 1)
 				},
 				MigrationStage::MoveAssetTraps { next } => {
-					// The block reads the list of legacy traps whichever kind it moves.
-					let overhead = WeightOf::<T>::on_initialize_data_stage()
-						.saturating_add(WeightOf::<T>::legacy_asset_traps());
-					let mut budget = Self::work_budget(overhead);
 					// Removals, burns and sends commit or roll back together.
-					match with_storage_layer(|| Self::move_asset_traps_block(next, &mut budget)) {
+					match with_storage_layer(|| Self::move_asset_traps_block(next)) {
 						Ok(Some(next)) => Self::transition(MigrationStage::MoveAssetTraps { next }),
 						Ok(None) => Self::transition(MigrationStage::Sweep),
 						Err(e) => {
 							log::error!(target: LOG_TARGET, "Asset trap block failed, retrying: {e:?}");
 						},
 					}
-					overhead.saturating_add(budget.spent())
+					// each trap in `pallet-xcm`, and for a held one the trap account
+					T::DbWeight::get()
+						.reads_writes(2, 2)
+						.saturating_mul(Limits::<T>::get().items_per_block().into())
+						.saturating_add(T::DbWeight::get().reads_writes(3, 3))
 				},
 				MigrationStage::Sweep => {
 					// Burns and the send commit or roll back together.
@@ -1376,30 +1256,34 @@ pub mod pallet {
 						Self::deposit_event(Event::SweepFailed { error });
 					}
 					Self::transition(MigrationStage::SweepDust { last_key: None });
-					WeightOf::<T>::on_initialize_sweep()
+					let pots = T::SweptAccounts::get().len() as u64;
+					// A failure records both the error and the stage transition.
+					T::DbWeight::get()
+						.reads_writes(5, 5)
+						.saturating_add(T::DbWeight::get().reads_writes(6 * pots, 6 * pots))
 				},
 				MigrationStage::SweepDust { last_key } => {
-					let overhead = WeightOf::<T>::on_initialize_data_stage();
-					let mut budget = Self::work_budget(overhead);
 					// Burns and sends commit or roll back together.
-					match with_storage_layer(|| Self::sweep_dust_block(last_key, &mut budget)) {
+					match with_storage_layer(|| Self::sweep_dust_block(last_key)) {
 						Ok(next_stage) => Self::transition(next_stage),
 						Err(e) => {
 							log::error!(target: LOG_TARGET, "Sweep Dust block failed, retrying: {e:?}");
 						},
 					}
-					overhead.saturating_add(budget.spent())
+					T::DbWeight::get()
+						.reads_writes(7, 6)
+						.saturating_mul(Limits::<T>::get().items_per_block().into())
 				},
 				MigrationStage::TiCorrection => {
 					Self::correct_issuance();
 					Self::transition(MigrationStage::CoolOff {
 						end_at: now.saturating_add(CoolOffPeriod::<T>::get()),
 					});
-					WeightOf::<T>::on_initialize_ti_correction()
+					T::DbWeight::get().reads_writes(5, 5)
 				},
 				MigrationStage::CoolOff { end_at } if now >= end_at => {
 					Self::transition(MigrationStage::ReapManager { retries: 0 });
-					WeightOf::<T>::on_initialize_transition()
+					T::DbWeight::get().reads_writes(1, 1)
 				},
 				MigrationStage::ReapManager { retries } => {
 					match with_storage_layer(Self::reap_manager) {
@@ -1425,34 +1309,23 @@ pub mod pallet {
 							}
 						},
 					}
-					WeightOf::<T>::on_initialize_reap_manager()
+					T::DbWeight::get().reads_writes(9, 9)
 				},
 				MigrationStage::SendEndLockdown => {
 					if Self::send_to_ct(CtMigratorCall::EndLockdown).is_ok() {
 						Self::transition(MigrationStage::MigrationDone);
 					}
-					WeightOf::<T>::on_initialize_signal_ct()
+					T::DbWeight::get().reads_writes(3, 3)
 				},
 				// Waiting on the clock, a block height or the Coretime chain.
 				MigrationStage::Scheduled { .. } |
 				MigrationStage::WaitingForCt |
 				MigrationStage::WarmUp { .. } |
-				MigrationStage::CoolOff { .. } => WeightOf::<T>::on_initialize_idle(),
+				MigrationStage::CoolOff { .. } => T::DbWeight::get().reads(1),
 				// Nothing runs before the schedule or after the end.
 				MigrationStage::Pending | MigrationStage::MigrationDone =>
-					WeightOf::<T>::on_initialize_idle(),
+					T::DbWeight::get().reads(1),
 			}
-		}
-
-		/// The budget for the units of work of a block of a data stage that weighs `overhead`
-		/// besides them: what [`Config::MaxWeightPerBlock`] leaves, or what the block has left
-		/// below [`Config::MaxBlockWeightUsed`] if that is less.
-		fn work_budget(overhead: Weight) -> WorkBudget {
-			// `frame-executive` registers the weight of each hook as it returns, so this is what
-			// the pallets declared above this one used.
-			let used = frame_system::Pallet::<T>::block_weight().total();
-			let left = T::MaxBlockWeightUsed::get().saturating_sub(used);
-			WorkBudget::new(T::MaxWeightPerBlock::get().min(left).saturating_sub(overhead))
 		}
 
 		/// Execute a stage transition and log it.
@@ -1462,13 +1335,13 @@ pub mod pallet {
 			Self::deposit_event(Event::StageTransition { old, new });
 		}
 
-		/// One block of the accounts stage. Returns where the next block continues from.
+		/// One block of the accounts stage. Returns the cursor to continue from, or `None` once
+		/// every account has been visited.
 		///
 		/// The caller runs it in a storage transaction, so an `Err` rolls the whole block back.
 		fn migrate_accounts_block(
 			last_key: Option<T::AccountId>,
-			budget: &mut WorkBudget,
-		) -> Result<MigrationStageOf<T>, DispatchError> {
+		) -> Result<Option<T::AccountId>, DispatchError> {
 			// a walk from the first account starts the audit afresh, so a rewind counts nothing
 			// twice
 			if last_key.is_none() {
@@ -1480,11 +1353,11 @@ pub mod pallet {
 
 			// withdraw
 			let manager = Manager::<T>::get();
-			let accounts::BlockWithdrawals { to_ct, to_ah, balances, last_key, finished } =
-				accounts::AccountsMigrator::<T>::migrate_many(last_key, manager.as_ref(), budget);
+			let accounts::BlockWithdrawals { to_ct, to_ah, balances, last_key } =
+				accounts::AccountsMigrator::<T>::migrate_many(last_key, manager.as_ref());
 			RcIssuanceAudit::<T>::mutate(|audit| {
 				audit.counted = audit.counted.saturating_add(balances);
-				audit.finished = finished;
+				audit.finished = last_key.is_none();
 			});
 
 			// book what left
@@ -1503,11 +1376,7 @@ pub mod pallet {
 			// send
 			Self::send_in_batches(&to_ct, Self::send_accounts)?;
 			Self::send_in_batches(&to_ah, Self::send_teleport)?;
-			Ok(if finished {
-				MigrationStage::AccountsDone
-			} else {
-				MigrationStage::AccountsOngoing { last_key }
-			})
+			Ok(last_key)
 		}
 
 		/// One block of the asset trap stage. It moves the legacy traps of
@@ -1516,46 +1385,38 @@ pub mod pallet {
 		/// Returns the index to continue from, or `None` once all traps are moved.
 		///
 		/// The caller must run it in a storage transaction, so an `Err` rolls the whole block back.
-		fn move_asset_traps_block(
-			next: u32,
-			budget: &mut WorkBudget,
-		) -> Result<Option<u32>, DispatchError> {
+		fn move_asset_traps_block(next: u32) -> Result<Option<u32>, DispatchError> {
 			let legacy = T::LegacyAssetTraps::get();
 			let legacy_len = legacy.len() as u32;
 			if next < legacy_len {
-				let next = Self::move_legacy_traps(legacy, next, budget)?;
+				let next = Self::move_legacy_traps(legacy, next)?;
 				Ok(Some(next))
 			} else {
-				Self::move_held_traps(budget)?;
+				Self::move_held_traps()?;
 				let more = HeldAssetTraps::iter_keys().next().is_some();
 				Ok(more.then_some(legacy_len))
 			}
 		}
 
 		/// Move the traps of `legacy` from index `next` on that `pallet-xcm` still holds to Asset
-		/// Hub's `pallet-xcm`, each in a message of its own, until the block has sent the
-		/// messages its [`Limits`] allow or `budget` is spent. Returns the index to continue
-		/// from.
+		/// Hub's `pallet-xcm`, as many as the block's [`Limits`] allow, each in a message of its
+		/// own. Returns the index to continue from.
 		///
 		/// Their assets are in no account, so nothing is burned here.
-		pub(crate) fn move_legacy_traps(
-			legacy: Vec<AssetTrap>,
-			next: u32,
-			budget: &mut WorkBudget,
-		) -> Result<u32, DispatchError> {
-			let max_messages = Limits::<T>::get().xcm_per_block;
-			let unit = WeightOf::<T>::move_legacy_trap();
+		fn move_legacy_traps(legacy: Vec<AssetTrap>, next: u32) -> Result<u32, DispatchError> {
+			let limits = Limits::<T>::get();
 			let ah_para_id = T::AhParaId::get();
 
 			let mut index = next;
 			let mut sent = 0u32;
 			let mut moved = 0u128;
 
-			for trap in legacy.into_iter().skip(next as usize) {
-				if sent == max_messages || !budget.fits(unit) {
+			let block =
+				legacy.into_iter().skip(next as usize).take(limits.items_per_block() as usize);
+			for trap in block {
+				if sent == limits.xcm_per_block {
 					break;
 				}
-				budget.spend(unit);
 				index.saturating_inc();
 
 				let (Some(hash), Some(ah_claimer)) =
@@ -1584,22 +1445,15 @@ pub mod pallet {
 			Ok(index)
 		}
 
-		/// Move held traps to Asset Hub's `pallet-xcm`, each in a message of its own, until the
-		/// block has sent the messages its [`Limits`] allow or `budget` is spent. Their assets
-		/// are in the trap account, and are burned out of it.
-		pub(crate) fn move_held_traps(budget: &mut WorkBudget) -> DispatchResult {
-			let max_messages = Limits::<T>::get().xcm_per_block;
-			let unit = WeightOf::<T>::move_held_trap();
+		/// Move held traps to Asset Hub's `pallet-xcm`, as many as the block may send messages,
+		/// since each takes one. Their assets are in the trap account, and are burned out of it.
+		fn move_held_traps() -> DispatchResult {
 			let ah_para_id = T::AhParaId::get();
 			let trap_account = T::AssetTrapAccount::get();
-
-			let mut sent = 0u32;
 			let mut moved = 0u128;
-			let mut traps = HeldAssetTraps::drain();
-			while sent < max_messages && budget.fits(unit) {
-				let Some((claimer, asset, amount)) = traps.next() else { break };
-				budget.spend(unit);
-
+			for (claimer, asset, amount) in
+				HeldAssetTraps::drain().take(Limits::<T>::get().xcm_per_block as usize)
+			{
 				let Ok(claimer) = Location::try_from(claimer) else {
 					defensive!("a held asset trap's claimer is in an XCM version still read");
 					continue;
@@ -1633,7 +1487,6 @@ pub mod pallet {
 
 				moved = moved.saturating_add(amount);
 				Self::send_trap_on_ah(ah_claimer.clone(), amount)?;
-				sent.saturating_inc();
 				Self::deposit_event(Event::HeldAssetTrapMoved { claimer, ah_claimer, amount });
 			}
 
@@ -1778,11 +1631,10 @@ pub mod pallet {
 		/// The caller runs it in a storage transaction, so an `Err` rolls the burns back too.
 		fn sweep_dust_block(
 			last_key: Option<T::AccountId>,
-			budget: &mut WorkBudget,
 		) -> Result<MigrationStageOf<T>, DispatchError> {
 			let manager = Manager::<T>::get();
 			let sweep::BlockDust { to_ah, last_key, finished } =
-				sweep::SweepMigrator::<T>::sweep_dust(last_key, manager.as_ref(), budget);
+				sweep::SweepMigrator::<T>::sweep_dust(last_key, manager.as_ref());
 
 			let total: u128 = to_ah.iter().map(|(_, amount)| amount).sum();
 			RcMigratedBalance::<T>::mutate(|migrated| {
@@ -1843,11 +1695,13 @@ pub mod pallet {
 		///
 		/// The caller runs it in a storage transaction, so an `Err` rolls the whole block back,
 		/// removals included.
-		fn migrate_proxies_block(budget: &mut WorkBudget) -> Result<bool, DispatchError> {
-			let proxy::BlockProxies { proxies, finished, .. } =
-				proxy::ProxyMigrator::<T>::migrate_many(budget);
+		fn migrate_proxies_block() -> Result<bool, DispatchError> {
+			let limit = Limits::<T>::get().items_per_block();
+			let proxy::BlockProxies { proxies, proxies_removed, announcements_removed } =
+				proxy::ProxyMigrator::<T>::migrate_many(limit);
 			Self::send_in_batches(&proxies, Self::send_proxies)?;
-			Ok(finished)
+			// A block with budget to spare has emptied both maps.
+			Ok(proxies_removed.saturating_add(announcements_removed) < limit)
 		}
 
 		/// Send proxy sets to the Coretime chain, which writes them into its proxy pallet.

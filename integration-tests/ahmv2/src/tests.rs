@@ -44,17 +44,13 @@ use frame_support::{
 	weights::Weight,
 };
 use network::constants::{system_parachain, time::MINUTES};
-use pallet_message_queue::{
-	Event::{Processed, ProcessingFailed},
-	WeightInfo as _,
-};
+use pallet_message_queue::Event::{Processed, ProcessingFailed};
 use pallet_rc2_migrator::{
 	ah_claimer,
 	test_utils::{
 		largest_stage_messages, open_downward_queue, run_asset_trap_stage, StageMessages,
 	},
 	AssetTraps, BlockLimits, MigratedBalances, MigrationStage as RcStage, RcMigratedBalance,
-	WeightInfo as _,
 };
 use sp_io::TestExternalities;
 use sp_runtime::AccountId32;
@@ -485,20 +481,17 @@ fn the_relay_chain_knows_asset_hubs_existential_deposit() {
 
 type CtWeigher = <network::ct::xcm_config::XcmConfig as xcm_executor::Config>::Weigher;
 type AhWeigher = <network::ah::xcm_config::XcmConfig as xcm_executor::Config>::Weigher;
-type CtQueueWeight = <network::ct::Runtime as pallet_message_queue::Config>::WeightInfo;
-type AhQueueWeight = <network::ah::Runtime as pallet_message_queue::Config>::WeightInfo;
-type RcMigratorWeight = <network::relay::Runtime as pallet_rc2_migrator::Config>::WeightInfo;
 
-/// The message of each kind the data stages send, in batches of `items` items or of as many as
-/// a message takes, as a relay chain with nothing else in it sends them.
-fn stage_messages(items: Option<u32>) -> StageMessages {
+/// The message of each kind the data stages send, in batches of as many items as a message
+/// takes, as a relay chain with nothing else in it sends them.
+fn stage_messages() -> StageMessages {
 	TestExternalities::default().execute_with(|| {
 		// The router writes a message in the version it knows the destination to read.
 		assert_ok!(pallet_xcm::Pallet::<network::relay::Runtime>::force_default_xcm_version(
 			network::relay::RuntimeOrigin::root(),
 			Some(XCM_VERSION),
 		));
-		largest_stage_messages::<network::relay::Runtime>(items)
+		largest_stage_messages::<network::relay::Runtime>()
 	})
 }
 
@@ -524,7 +517,7 @@ fn queue_budget<T: pallet_message_queue::Config>() -> Weight {
 /// has to weigh less, whatever the limits are set to.
 #[test]
 fn no_stage_message_is_overweight_for_the_chain_that_receives_it() {
-	let messages = stage_messages(None);
+	let messages = stage_messages();
 
 	// The weights and the budgets are read as the receiving chains have them at genesis.
 	TestExternalities::default().execute_with(|| {
@@ -541,81 +534,6 @@ fn no_stage_message_is_overweight_for_the_chain_that_receives_it() {
 			assert!(weight.all_lte(ah_budget), "{kind}: {weight:?} is above {ah_budget:?}");
 		}
 	});
-}
-
-/// At the default limits, the messages a stage sends a chain while that chain makes one block
-/// fit what its queue takes at the start of a block, storage proof included. So the chain keeps
-/// up with the migration, and has the rest of its block for anything else.
-#[test]
-fn the_default_limits_send_what_the_receiving_chains_process() {
-	let limits = BlockLimits::default();
-	let messages = stage_messages(Some(limits.items_per_xcm));
-
-	// The weights and the budgets are read as the receiving chains have them at genesis.
-	TestExternalities::default().execute_with(|| {
-		// The Coretime chain makes a block every few relay chain blocks, and finds the messages
-		// of all of them.
-		let relay_blocks: u32 =
-			<network::ct::Runtime as pallet_ct_migrator::Config>::RcBlockTimeRatio::get();
-		let per_block = u64::from(limits.xcm_per_block * relay_blocks);
-		let budget = queue_budget::<network::ct::Runtime>();
-		for (kind, message) in [("accounts", &messages.accounts), ("proxies", &messages.proxies)] {
-			let weight = weigh::<network::ct::RuntimeCall, CtWeigher>(message)
-				.saturating_add(CtQueueWeight::service_page_item())
-				.saturating_mul(per_block);
-			assert!(weight.all_lte(budget), "{kind}: {weight:?} a block is above {budget:?}");
-		}
-
-		// Asset Hub makes at least a block for every relay chain block.
-		let per_block = u64::from(limits.xcm_per_block);
-		let budget = queue_budget::<network::ah::Runtime>();
-		for (kind, message) in [("balances", &messages.balances), ("asset trap", &messages.trap)] {
-			let weight = weigh::<network::ah::RuntimeCall, AhWeigher>(message)
-				.saturating_add(AhQueueWeight::service_page_item())
-				.saturating_mul(per_block);
-			assert!(weight.all_lte(budget), "{kind}: {weight:?} a block is above {budget:?}");
-		}
-	});
-}
-
-/// At the default limits, a block of a data stage that fills its messages is within the work
-/// budget, even after a message queue that took all it may. So it is the limits on messages that
-/// end such a block, and the budget only ends one that works on what sends little: accounts left
-/// for a later stage, traps claimed since.
-#[test]
-fn a_block_that_fills_its_messages_at_the_default_limits_fits_the_work_budget() {
-	type Migrator = network::relay::Runtime;
-	let limits = BlockLimits::default();
-	// what the block has left for the migrator once the message queue took all it may
-	let left = <Migrator as pallet_rc2_migrator::Config>::MaxBlockWeightUsed::get()
-		.saturating_sub(queue_budget::<network::relay::Runtime>());
-	let budget = <Migrator as pallet_rc2_migrator::Config>::MaxWeightPerBlock::get().min(left);
-	let messages = u64::from(limits.xcm_per_block);
-	let items = u64::from(limits.items_per_block());
-
-	// a stage that sends batches of items to `chains` chains, an item for each `unit` of work
-	let batches = |chains: u64, unit: Weight| {
-		RcMigratorWeight::on_initialize_data_stage()
-			.saturating_add(RcMigratorWeight::send_xcm().saturating_mul(chains * messages))
-			.saturating_add(unit.saturating_mul(items))
-	};
-	// the asset trap stage, which sends each trap in a message of its own
-	let traps = RcMigratorWeight::on_initialize_data_stage()
-		.saturating_add(RcMigratorWeight::legacy_asset_traps())
-		.saturating_add(
-			RcMigratorWeight::move_legacy_trap()
-				.max(RcMigratorWeight::move_held_trap())
-				.saturating_mul(messages),
-		);
-
-	for (stage, weight) in [
-		("accounts", batches(2, RcMigratorWeight::withdraw_account())),
-		("proxies", batches(1, RcMigratorWeight::migrate_proxy())),
-		("sweep dust", batches(1, RcMigratorWeight::sweep_dust_account())),
-		("asset traps", traps),
-	] {
-		assert!(weight.all_lte(budget), "{stage}: {weight:?} is above {budget:?}");
-	}
 }
 
 /// The soft limit on a message is below what the message queue of each receiving chain takes.

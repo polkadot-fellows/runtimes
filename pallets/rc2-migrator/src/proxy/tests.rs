@@ -51,12 +51,11 @@ fn portable_definitions_travel_and_every_entry_goes() {
 		// WHEN the stage runs. THEN Alice's portable definition travels with its delay, Bob
 		// sends nothing, and both entries and the announcement are gone.
 		assert_eq!(
-			Migrator::migrate_many(&mut work(10)),
+			Migrator::migrate_many(10),
 			BlockProxies {
 				proxies: vec![portable(&ALICE, vec![(CHARLIE, PortableProxyType::Any, 4)])],
 				proxies_removed: 2,
 				announcements_removed: 1,
-				finished: true,
 			}
 		);
 		assert_eq!(
@@ -78,7 +77,7 @@ fn sovereigns_are_named_by_their_sibling_address_on_the_wire() {
 
 		// WHEN the stage runs. THEN both ends carry the address that is the para on a parachain.
 		assert_eq!(
-			Migrator::migrate_many(&mut work(10)).proxies,
+			Migrator::migrate_many(10).proxies,
 			vec![portable(
 				&sibling_account(2000),
 				vec![(sibling_account(2001), PortableProxyType::NonTransfer, 0)]
@@ -147,21 +146,18 @@ fn proxy_stage_sends_in_chunks_and_resumes() {
 fn an_entry_without_portable_definitions_is_removed_too() {
 	new_test_ext().execute_with(|| {
 		// GIVEN one delegator with only a non-portable definition, and blocks of one entry.
-		WorkPerBlock::set(1);
+		Limits::<Test>::put(BlockLimits { items_per_xcm: 1, xcm_per_block: 1 });
 		fund(&BOB, 500);
 		add_proxy(&BOB, &CHARLIE, ProxyType::Staking);
 
 		// WHEN a block visits it. THEN nothing travels and the entry is gone; the next block
-		// finds the maps empty.
+		// finds the map empty.
 		assert_eq!(
-			Migrator::migrate_many(&mut work(1)),
+			Migrator::migrate_many(1),
 			BlockProxies { proxies_removed: 1, ..Default::default() }
 		);
 		assert!(!Proxies::<Test>::contains_key(&BOB));
-		assert_eq!(
-			Migrator::migrate_many(&mut work(1)),
-			BlockProxies { finished: true, ..Default::default() }
-		);
+		assert_eq!(Migrator::migrate_many(1), BlockProxies::default());
 
 		// GIVEN the entry again. WHEN the stage runs over it. THEN it ends without sending
 		// anything.
@@ -212,12 +208,11 @@ fn announcements_go_once_the_proxy_map_is_empty() {
 
 		// WHEN a block runs. THEN Alice's entry takes the block and the announcement waits.
 		assert_eq!(
-			Migrator::migrate_many(&mut work(1)),
+			Migrator::migrate_many(1),
 			BlockProxies {
 				proxies: vec![portable(&ALICE, vec![(BOB, PortableProxyType::Any, 0)])],
 				proxies_removed: 1,
 				announcements_removed: 0,
-				finished: false,
 			}
 		);
 		assert!(Announcements::<Test>::contains_key(&BOB));
@@ -225,13 +220,10 @@ fn announcements_go_once_the_proxy_map_is_empty() {
 		// WHEN the next blocks run. THEN the announcement goes, and the block after finds
 		// both maps empty.
 		assert_eq!(
-			Migrator::migrate_many(&mut work(1)),
+			Migrator::migrate_many(1),
 			BlockProxies { announcements_removed: 1, ..Default::default() }
 		);
 		assert!(!Announcements::<Test>::contains_key(&BOB));
-		assert_eq!(
-			Migrator::migrate_many(&mut work(1)),
-			BlockProxies { finished: true, ..Default::default() }
-		);
+		assert_eq!(Migrator::migrate_many(1), BlockProxies::default());
 	});
 }

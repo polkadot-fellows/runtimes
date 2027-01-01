@@ -94,17 +94,17 @@ pub struct StageMessages {
 }
 
 /// Send a message of each kind the data stages send, as they do, and return them. Each batch is
-/// of `items` items, or of as many as a message takes if `None`. Every item is the heaviest the
-/// wire carries: an account with every hold, a full proxy set.
+/// of as many items as a message takes. Every item is the heaviest the wire carries: an account
+/// with every hold, a full proxy set.
 ///
 /// For the tests that weigh what the relay chain sends the way the receiving chain does. Sets
 /// the downward message size limit of the live networks.
-pub fn largest_stage_messages<T: Config>(items: Option<u32>) -> StageMessages {
+pub fn largest_stage_messages<T: Config>() -> StageMessages {
 	let (ct, ah) = (T::CtParaId::get(), T::AhParaId::get());
 	configuration::ActiveConfig::<T>::mutate(|config| config.max_downward_message_size = 51_200);
 	dmp::Pallet::<T>::make_parachain_reachable(ct);
 	dmp::Pallet::<T>::make_parachain_reachable(ah);
-	let items = items.unwrap_or_else(Pallet::<T>::max_items_per_xcm);
+	let items = Pallet::<T>::max_items_per_xcm();
 	let who = |i: u32| AccountId32::new([i as u8; 32]);
 
 	let holds = [

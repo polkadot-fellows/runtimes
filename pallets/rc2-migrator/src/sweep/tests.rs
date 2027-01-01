@@ -15,7 +15,8 @@
 // along with Polkadot. If not, see <http://www.gnu.org/licenses/>.
 
 use crate::{
-	mock::*, Error, Event, Manager, MigratedBalances, Paused, RcMigratedBalance, RcMigrationStage,
+	mock::*, BlockLimits, Error, Event, Limits, Manager, MigratedBalances, Paused,
+	RcMigratedBalance, RcMigrationStage,
 };
 use frame_support::traits::{
 	fungible::Mutate,
@@ -446,7 +447,7 @@ fn sweep_dust_continues_where_the_last_block_stopped() {
 		System::inc_account_nonce(&BOB);
 		crate::DrainedAnyDelegators::<Test>::insert(&BOB, ());
 		crate::DrainedAnyDelegators::<Test>::insert(&EVE, ());
-		WorkPerBlock::set(1);
+		Limits::<Test>::put(BlockLimits { items_per_xcm: 1, xcm_per_block: 1 });
 		at_sweep_dust();
 
 		// WHEN three blocks run. THEN each sweeps one account, and the stage goes on.
@@ -508,7 +509,7 @@ fn a_block_that_ends_on_the_manager_does_not_end_the_stage() {
 		let manager = frame_system::Account::<Test>::iter_keys().next().expect("two accounts");
 		let other = if manager == ALICE { BOB } else { ALICE };
 		Manager::<Test>::put(manager.clone());
-		WorkPerBlock::set(1);
+		Limits::<Test>::put(BlockLimits { items_per_xcm: 1, xcm_per_block: 1 });
 		at_sweep_dust();
 
 		// WHEN a block visits only the manager. THEN the stage continues after it.

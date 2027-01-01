@@ -29,24 +29,6 @@ pub trait WeightInfo {
 	fn set_limits() -> Weight;
 	fn set_max_ti_correction() -> Weight;
 	fn deny_signed_once_migration_starts() -> Weight;
-	fn on_initialize_idle() -> Weight;
-	fn on_initialize_transition() -> Weight;
-	fn on_initialize_signal_ct() -> Weight;
-	fn on_initialize_accounts_init(r: u32, p: u32) -> Weight;
-	fn on_initialize_accounts_done(n: u32) -> Weight;
-	fn on_initialize_data_stage() -> Weight;
-	fn on_initialize_sweep() -> Weight;
-	fn on_initialize_ti_correction() -> Weight;
-	fn on_initialize_reap_manager() -> Weight;
-	fn withdraw_account() -> Weight;
-	fn migrate_proxy() -> Weight;
-	fn remove_announcement() -> Weight;
-	fn legacy_asset_traps() -> Weight;
-	fn move_legacy_trap() -> Weight;
-	fn move_held_trap() -> Weight;
-	fn sweep_dust_account() -> Weight;
-	fn clear_drained_delegator() -> Weight;
-	fn send_xcm() -> Weight;
 }
 
 /// No weight, for tests.
@@ -79,60 +61,6 @@ impl WeightInfo for () {
 		Weight::zero()
 	}
 	fn deny_signed_once_migration_starts() -> Weight {
-		Weight::zero()
-	}
-	fn on_initialize_idle() -> Weight {
-		Weight::zero()
-	}
-	fn on_initialize_transition() -> Weight {
-		Weight::zero()
-	}
-	fn on_initialize_signal_ct() -> Weight {
-		Weight::zero()
-	}
-	fn on_initialize_accounts_init(_r: u32, _p: u32) -> Weight {
-		Weight::zero()
-	}
-	fn on_initialize_accounts_done(_n: u32) -> Weight {
-		Weight::zero()
-	}
-	fn on_initialize_data_stage() -> Weight {
-		Weight::zero()
-	}
-	fn on_initialize_sweep() -> Weight {
-		Weight::zero()
-	}
-	fn on_initialize_ti_correction() -> Weight {
-		Weight::zero()
-	}
-	fn on_initialize_reap_manager() -> Weight {
-		Weight::zero()
-	}
-	fn withdraw_account() -> Weight {
-		Weight::zero()
-	}
-	fn migrate_proxy() -> Weight {
-		Weight::zero()
-	}
-	fn remove_announcement() -> Weight {
-		Weight::zero()
-	}
-	fn legacy_asset_traps() -> Weight {
-		Weight::zero()
-	}
-	fn move_legacy_trap() -> Weight {
-		Weight::zero()
-	}
-	fn move_held_trap() -> Weight {
-		Weight::zero()
-	}
-	fn sweep_dust_account() -> Weight {
-		Weight::zero()
-	}
-	fn clear_drained_delegator() -> Weight {
-		Weight::zero()
-	}
-	fn send_xcm() -> Weight {
 		Weight::zero()
 	}
 }
